@@ -1,0 +1,63 @@
+// Generated file, DON'T EDIT IT
+package "roadtest/device"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "roadtest/help",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Condition {
+  NetworkOff
+  Lock
+  Sleep
+  Kill
+  InputMethod
+  PermissionOff
+}
+pub fn Condition::all() -> Array[Self]
+pub impl @json.FromJson for Condition
+pub impl @json.ToJson for Condition
+pub impl @help.Table for Condition
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Platform {
+  Mac
+  IPhone
+}
+pub fn Platform::all() -> Array[Self]
+pub impl @json.FromJson for Platform
+pub impl @json.ToJson for Platform
+pub impl @help.Table for Platform
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Reach {
+  Local
+  Ssh
+  Usb
+}
+pub fn Reach::all() -> Array[Self]
+pub impl @json.FromJson for Reach
+pub impl @json.ToJson for Reach
+pub impl @help.Table for Reach
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Tier {
+  Free
+  Connect
+  Own
+}
+pub fn Tier::all() -> Array[Self]
+pub impl @json.FromJson for Tier
+pub impl @json.ToJson for Tier
+pub impl @help.Table for Tier
+
+// Type aliases
+
+// Traits

@@ -1,0 +1,22 @@
+// Generated file, DON'T EDIT IT
+package "roadtest/codes"
+
+import {
+  "moonbitlang/core/json",
+  "roadtest/help",
+}
+
+// Values
+pub fn[T : @help.Table] find(Array[T], String) -> T?
+
+pub fn[T : @help.Table] read(Array[T], @json.Json, @json.DecodeContext, String) -> T raise @json.JsonDecodeError
+
+pub fn[T : @help.Table] values(Array[T]) -> Array[(String, String)]
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

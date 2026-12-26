@@ -1,5 +1,3 @@
-// tide-cli skeleton 54, 98295e3c5d74d4b7: tide-cli upgrade rewrites this file while the hash matches the rest of it; delete this line to keep your edits.
-
 ///|
 /// Who runs a command: the agent.
 let by_the_agent : String = "Run by the agent"
@@ -8,9 +6,53 @@ let by_the_agent : String = "Run by the agent"
 /// The binary's commands, each answering its help.
 enum Command {
   Doctor
+  Device
+  Project
+  Run
+  Next
+  Result
+  App
+  State
+  Undo
+  Disturb
+  Flow
+  Evidence
+  Measure
+  Finding
+  Report
   Changes
   Db
   Help
+}
+
+///|
+/// The device a command acts on.
+fn device_arg(help : String, verbs~ : Array[String] = []) -> @help.Arg {
+  @help.Arg::option("device", help~, value_name="NAME", field=Text, verbs~)
+}
+
+///|
+/// The far side, for an app that works between two devices.
+fn far_arg(verbs~ : Array[String] = []) -> @help.Arg {
+  @help.Arg::option(
+    "far",
+    help="The far side: the registered device a result is read on, for an app that works between two.",
+    value_name="NAME",
+    field=Optional(Text),
+    verbs~,
+  )
+}
+
+///|
+/// The project of a command that works without a run.
+fn project_arg(verbs~ : Array[String] = []) -> @help.Arg {
+  @help.Arg::option(
+    "project",
+    help="The directory of the app's repository, which holds `roadtest/`; when not given, the open run's, else the current one.",
+    value_name="DIR",
+    field=Optional(Text),
+    verbs~,
+  )
 }
 
 ///|
@@ -21,10 +63,406 @@ impl @help.Command for Command with fn help(self) {
         "doctor",
         group=by_the_agent,
         text=(
-          #|Says whether this machine can run `roadtest`: opens the store, migrating it, and changes nothing else.
-          #|
-          #|Answers `{"findings": [{"finding": "…", "fix": "…"}]}`, empty when there is nothing to fix.
+          #|Says what this machine lacks to run `roadtest`, which tests that leaves out, and the fix.
         ),
+        args=[project_arg()],
+      )
+    Device =>
+      @help.CommandHelp::new(
+        "device",
+        group=by_the_agent,
+        text=(
+          #|Registers the real devices tests may touch, each with the tier its person gave it.
+        ),
+        args=[
+          @help.Arg::positional("verb", help="What to do.", values=[
+            ("add", "Registers a device."),
+            ("list", "Lists the registered devices."),
+            ("remove", "Forgets a device; the device itself is not touched."),
+            (
+              "check", "Reads whether a device answers, and changes nothing on it.",
+            ),
+          ]),
+          @help.Arg::positional(
+            "name",
+            help="The name it is registered by.",
+            required=false,
+            field=Text,
+            verbs=["add", "remove", "check"],
+          ),
+          @help.Arg::option(
+            "platform",
+            help="What kind of device it is.",
+            values=@codes.values(@device.Platform::all()),
+            field=Code("@device.Platform"),
+            verbs=["add"],
+          ),
+          @help.Arg::option(
+            "tier",
+            help="What may be done to it, as its person says.",
+            values=@codes.values(@device.Tier::all()),
+            field=Code("@device.Tier"),
+            verbs=["add"],
+          ),
+          @help.Arg::option(
+            "reach",
+            help="How it is spoken to.",
+            values=@codes.values(@device.Reach::all()),
+            field=Code("@device.Reach"),
+            verbs=["add"],
+          ),
+          @help.Arg::option(
+            "address",
+            help="Where it is: `user@host` or an SSH alias for `ssh`, the iPhone's identifier for `usb`.",
+            field=Optional(Text),
+            verbs=["add"],
+          ),
+          @help.Arg::option(
+            "password-command",
+            help="A command of this machine that prints the device's password; run only by a test that must type it. Never the password itself.",
+            value_name="COMMAND",
+            field=Optional(Text),
+            verbs=["add"],
+          ),
+          @help.Arg::flag(
+            "dry-run",
+            help="Answer what it would do, and write nothing.",
+            field=Switch,
+            verbs=["add", "remove"],
+          ),
+        ],
+      )
+    Project =>
+      @help.CommandHelp::new(
+        "project",
+        group=by_the_agent,
+        text=(
+          #|Reads what the app's repository says to test, `roadtest/app.json`, and names every fault in it.
+        ),
+        args=[
+          @help.Arg::positional("verb", help="What to do.", values=[
+            ("check", "Reads and checks the project's files, changing nothing."),
+          ]),
+          project_arg(),
+        ],
+      )
+    Run =>
+      @help.CommandHelp::new(
+        "run",
+        group=by_the_agent,
+        text=(
+          #|Starts, shows or ends a run: one go at testing one version of the app.
+        ),
+        args=[
+          @help.Arg::positional("verb", help="What to do.", values=[
+            ("start", "Starts a run of one version."),
+            ("show", "Shows a run: its cases, outcomes and verdict."),
+            ("end", "Ends the open run."),
+          ]),
+          @help.Arg::positional(
+            "id",
+            help="For `show`, the run; the open one, else the last, when not given.",
+            required=false,
+            field=Optional(Whole),
+            verbs=["show"],
+          ),
+          @help.Arg::option(
+            "kind",
+            help="What the run is for.",
+            values=@codes.values(@run.Kind::all()),
+            field=Code("@run.Kind"),
+            verbs=["start"],
+          ),
+          @help.Arg::option(
+            "version",
+            help="The version of the app under test.",
+            field=Text,
+            verbs=["start"],
+          ),
+          device_arg("The registered device the app is tested on.", verbs=[
+            "start",
+          ]),
+          far_arg(verbs=["start"]),
+          project_arg(verbs=["start"]),
+        ],
+      )
+    Next =>
+      @help.CommandHelp::new(
+        "next",
+        group=by_the_agent,
+        text=(
+          #|Answers the one thing to do now, with its command or the topic to read.
+        ),
+        args=[project_arg()],
+      )
+    Result =>
+      @help.CommandHelp::new(
+        "result",
+        group=by_the_agent,
+        text=(
+          #|Records what became of a case of the open run.
+        ),
+        args=[
+          @help.Arg::positional("case", help="The case, by its id.", field=Text),
+          @help.Arg::option(
+            "outcome",
+            help="What became of it.",
+            values=@codes.values(@run.Outcome::all()),
+            field=Code("@run.Outcome"),
+          ),
+          @help.Arg::option(
+            "why",
+            help="Why it is untested, or what was seen.",
+            value_name="TEXT",
+            field=Optional(Text),
+          ),
+          @help.Arg::option(
+            "finding",
+            help="The finding a failed case left.",
+            value_name="ID",
+            field=Optional(Whole),
+          ),
+        ],
+      )
+    App =>
+      @help.CommandHelp::new(
+        "app",
+        group=by_the_agent,
+        text=(
+          #|Installs or removes the app under test on a device, or reads its version there.
+        ),
+        args=[
+          @help.Arg::positional("verb", help="What to do.", values=[
+            ("install", "Installs the app from its package, as a user would."),
+            ("remove", "Removes the app, once a verified copy is kept."),
+            ("version", "Reads the version installed."),
+          ]),
+          @help.Arg::positional(
+            "path",
+            help="For `install`, the package that will be released.",
+            required=false,
+            field=Text,
+            verbs=["install"],
+          ),
+          device_arg("The registered device."),
+          project_arg(),
+        ],
+      )
+    State =>
+      @help.CommandHelp::new(
+        "state",
+        group=by_the_agent,
+        text=(
+          #|Moves the app's data on a device aside, so that it starts as for a new user, and puts it back.
+        ),
+        args=[
+          @help.Arg::positional("verb", help="What to do.", values=[
+            ("aside", "Moves the data to a verified copy."),
+            ("restore", "Puts the data back and verifies it."),
+            ("status", "Says what is aside, changing nothing."),
+          ]),
+          device_arg("The registered device."),
+          project_arg(),
+        ],
+      )
+    Undo =>
+      @help.CommandHelp::new(
+        "undo",
+        group=by_the_agent,
+        text=(
+          #|Lists the open undos, or puts back what commands changed on devices, last first.
+        ),
+        args=[
+          @help.Arg::positional("verb", help="What to do.", values=[
+            ("list", "Lists the open undos, the next to be done first."),
+            ("all", "Does each open undo, last first."),
+          ]),
+          @help.Arg::option(
+            "device",
+            help="Only this device's; every device's when not given.",
+            value_name="NAME",
+            field=Optional(Text),
+          ),
+        ],
+      )
+    Disturb =>
+      @help.CommandHelp::new(
+        "disturb",
+        group=by_the_agent,
+        text=(
+          #|Puts a device in trouble on purpose, for a time, with its way back set first.
+        ),
+        args=[
+          @help.Arg::positional(
+            "condition",
+            help="The disturbance.",
+            values=@codes.values(@device.Condition::all()),
+            field=Code("@device.Condition"),
+          ),
+          device_arg("The registered device."),
+          @help.Arg::option(
+            "seconds",
+            help="How long, before it is put back.",
+            value_name="SECONDS",
+            field=Optional(Whole),
+          ),
+          project_arg(),
+        ],
+      )
+    Flow =>
+      @help.CommandHelp::new(
+        "flow",
+        group=by_the_agent,
+        text=(
+          #|Checks, plays or records a flow: a file of steps, each checked by its result.
+        ),
+        args=[
+          @help.Arg::positional("verb", help="What to do.", values=[
+            (
+              "check", "Reads the project's flows and names every fault, playing nothing.",
+            ),
+            ("play", "Plays a flow on the open run's devices."),
+            ("record", "Writes a flow from what is done in the app."),
+          ]),
+          @help.Arg::positional(
+            "name",
+            help="The flow, by its file's name; for `check`, every flow when not given.",
+            required=false,
+            field=Optional(Text),
+          ),
+          project_arg(),
+        ],
+      )
+    Evidence =>
+      @help.CommandHelp::new(
+        "evidence",
+        group=by_the_agent,
+        text=(
+          #|Takes a quick series of pictures, and the app's status, from every device of a case.
+        ),
+        args=[
+          @help.Arg::positional("verb", help="What to do.", values=[
+            ("take", "Takes the pictures and the status now."),
+          ]),
+          device_arg("The registered device."),
+          far_arg(),
+          @help.Arg::option(
+            "count",
+            help="How many pictures of each device.",
+            value_name="N",
+            default="5",
+            field=Whole,
+          ),
+          project_arg(),
+        ],
+      )
+    Measure =>
+      @help.CommandHelp::new(
+        "measure",
+        group=by_the_agent,
+        text=(
+          #|Measures the app beside its bare line, and compares its figures with another version's.
+        ),
+        args=[
+          @help.Arg::positional("verb", help="What to do.", values=[
+            ("take", "Measures the app on the open run's devices."),
+            ("compare", "Compares the open run's figures with a version's."),
+          ]),
+          @help.Arg::option(
+            "seconds",
+            help="How long each repeat measures.",
+            value_name="N",
+            default="20",
+            field=Whole,
+            verbs=["take"],
+          ),
+          @help.Arg::option(
+            "repeat",
+            help="How many times, which the margin comes from.",
+            value_name="N",
+            default="5",
+            field=Whole,
+            verbs=["take"],
+          ),
+          @help.Arg::option(
+            "against",
+            help="The version to compare with.",
+            value_name="VERSION",
+            field=Text,
+            verbs=["compare"],
+          ),
+          project_arg(),
+        ],
+      )
+    Finding =>
+      @help.CommandHelp::new(
+        "finding",
+        group=by_the_agent,
+        text=(
+          #|Records a problem so that another agent can see it again, and follows it to its retest.
+        ),
+        args=[
+          @help.Arg::positional("verb", help="What to do.", values=[
+            ("add", "Records a finding, read as one JSON object."),
+            ("list", "Lists the findings not closed."),
+            ("show", "Shows one finding whole."),
+            ("waiting", "Says a version fixes it: it waits for its retest."),
+            ("retest", "Records its own case played again on its own device."),
+            ("withdraw", "Takes back a finding that was none."),
+          ]),
+          @help.Arg::positional(
+            "id",
+            help="The finding.",
+            required=false,
+            field=Whole,
+            verbs=["show", "waiting", "retest", "withdraw"],
+          ),
+          @help.Arg::option(
+            "from",
+            help="The file holding the record; `-` is stdin.",
+            value_name="PATH",
+            default="-",
+            field=Text,
+            verbs=["add"],
+          ),
+          @help.Arg::option(
+            "version",
+            help="The version that holds the fix.",
+            field=Text,
+            verbs=["waiting"],
+          ),
+          @help.Arg::option(
+            "outcome",
+            help="What became of the retest: only `passed` closes the finding.",
+            values=@codes.values([@run.Outcome::Passed, Failed]),
+            field=Code("@run.Outcome"),
+            verbs=["retest"],
+          ),
+          @help.Arg::option(
+            "why",
+            help="Why it is no finding.",
+            value_name="TEXT",
+            field=Text,
+            verbs=["withdraw"],
+          ),
+        ],
+      )
+    Report =>
+      @help.CommandHelp::new(
+        "report",
+        group=by_the_agent,
+        text=(
+          #|Writes the one page a person reads after a run, its verdict first, and answers its path.
+        ),
+        args=[
+          @help.Arg::option(
+            "language",
+            help="The person's language, such as `en` or `zh-Hans`.",
+            value_name="TAG",
+            field=Optional(Text),
+          ),
+          project_arg(),
+        ],
       )
     Changes =>
       @help.CommandHelp::new(
@@ -86,7 +524,7 @@ fn manual() -> @help.Help[Command] {
   @help.Help::new(
     @core.binary,
     text=(
-      #|Say here, in a sentence or two, what `roadtest` does and for whom.
+      #|Tests an installed macOS or iOS app on real devices before a release, for an agent: it installs, plays the app's flows, puts a device in trouble on purpose, reads the result where it shows, measures, puts everything back, and says whether the version is ready.
       #|
       #|It keeps its data in its own SQLite store, `$XDG_DATA_HOME/roadtest/roadtest.db` (`~/.local/share` when unset), or `--db`, or `ROADTEST_DB`; opening it migrates it. Every write is one `BEGIN IMMEDIATE` transaction, and its `--dry-run` runs it and rolls it back. A read answers the store's cursor, which `roadtest changes --since` follows on from.
       #|
@@ -109,6 +547,20 @@ fn manual() -> @help.Help[Command] {
     commands=[
       // in the order `help` lists them
       Doctor,
+      Device,
+      Project,
+      Run,
+      Next,
+      Result,
+      App,
+      State,
+      Undo,
+      Disturb,
+      Flow,
+      Evidence,
+      Measure,
+      Finding,
+      Report,
       Changes,
       Db,
       Help,

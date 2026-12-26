@@ -1,0 +1,64 @@
+// Generated file, DON'T EDIT IT
+package "roadtest/run"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "roadtest/help",
+}
+
+// Values
+pub fn judge(Kind, cases~ : FixedArray[Outcome], problems~ : FixedArray[Problem], figures~ : FixedArray[Judged]) -> Verdict
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Judged {
+  Held
+  Worse
+  UnderFloor
+  NotComparable
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Kind {
+  Quick
+  Full
+}
+pub fn Kind::all() -> Array[Self]
+pub impl @json.FromJson for Kind
+pub impl @json.ToJson for Kind
+pub impl @help.Table for Kind
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Outcome {
+  Passed
+  Failed
+  Untested
+}
+pub fn Outcome::all() -> Array[Self]
+pub impl @json.FromJson for Outcome
+pub impl @json.ToJson for Outcome
+pub impl @help.Table for Outcome
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Problem {
+  grave : Bool
+  unsolved : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Verdict {
+  Ready
+  NotReady
+  CannotSay
+}
+pub fn Verdict::all() -> Array[Self]
+pub impl @json.FromJson for Verdict
+pub impl @json.ToJson for Verdict
+pub impl @help.Table for Verdict
+
+// Type aliases
+
+// Traits

@@ -1,0 +1,8 @@
+// A run, its cases' outcomes and its figures: pure.
+import {
+  "roadtest/codes",
+  "roadtest/help",
+  "moonbitlang/core/json",
+}
+
+proof_enabled = true

@@ -1,0 +1,39 @@
+///|
+predicate passed(o : Outcome) {
+  match o { Passed => true; _ => false }
+}
+
+///|
+predicate failed(o : Outcome) {
+  match o { Failed => true; _ => false }
+}
+
+///|
+predicate held(j : Judged) {
+  match j { Held => true; _ => false }
+}
+
+///|
+predicate fell(j : Judged) {
+  match j { Worse => true; UnderFloor => true; _ => false }
+}
+
+///|
+predicate stops(p : Problem) {
+  p.grave && p.unsolved
+}
+
+///|
+predicate ready(v : Verdict) {
+  match v { Ready => true; _ => false }
+}
+
+///|
+predicate not_ready(v : Verdict) {
+  match v { NotReady => true; _ => false }
+}
+
+///|
+predicate full(k : Kind) {
+  match k { Full => true; Quick => false }
+}

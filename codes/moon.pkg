@@ -1,0 +1,5 @@
+// A closed list of codes, read back from JSON: pure.
+import {
+  "roadtest/help",
+  "moonbitlang/core/json",
+}

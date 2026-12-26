@@ -1,0 +1,8 @@
+// Devices, their tiers, and what a tier allows: pure.
+import {
+  "roadtest/codes",
+  "roadtest/help",
+  "moonbitlang/core/json",
+}
+
+proof_enabled = true

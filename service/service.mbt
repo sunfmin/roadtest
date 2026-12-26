@@ -1,4 +1,10 @@
-// tide-cli skeleton 54, 777867207d22e4da: tide-cli upgrade rewrites this file while the hash matches the rest of it; delete this line to keep your edits.
+///|
+/// What a command reads besides its request: the store, open for this one
+/// request, and the environment.
+priv struct World {
+  store : @db.Store
+  env : Map[String, String]
+}
 
 ///|
 /// Answers every command: the one function the binary carries a `Request` to.
@@ -10,8 +16,27 @@ pub async fn handle(request : @core.Request, db~ : String) -> @core.Answer {
   try {
     let store = @db.open(db, migrations=@core.migrations)
     defer store.close()
+    let world = { store, env: @env.get_env_vars(), }
     match request {
-      Doctor => Doctor(findings=[])
+      Doctor(project~) => answer_doctor(world, project~)
+      Run(verb) => answer_run(world, verb)
+      Next(project~) => answer_next(world, project~)
+      Result(case~, outcome~, why~, finding~) =>
+        answer_result(world, case~, outcome~, why~, finding~)
+      App(verb, device~, project~) => answer_app(world, verb, device~, project~)
+      State(verb, device~, project~) =>
+        answer_state(world, verb, device~, project~)
+      Disturb(condition~, device~, seconds~, project~) =>
+        answer_disturb(world, condition~, device~, seconds~, project~)
+      Flow(verb, name~, project~) => answer_flow(world, verb, name~, project~)
+      Evidence(verb, device~, far~, count~, project~) =>
+        answer_evidence(world, verb, device~, far~, count~, project~)
+      Measure(verb, project~) => answer_measure(world, verb, project~)
+      Finding(verb) => answer_finding(world, verb)
+      Report(language~, project~) => answer_report(world, language~, project~)
+      Device(verb) => answer_device(world, verb)
+      Project(verb, project~) => answer_project(world, verb, project~)
+      Undo(verb, device~) => answer_undo(world, verb, device~)
       Changes(since~) => {
         let (changes, cursor) = store.changes(since)
         Changes(
@@ -29,9 +54,38 @@ pub async fn handle(request : @core.Request, db~ : String) -> @core.Answer {
 }
 
 ///|
+/// The answer of a command that is declared and does nothing yet.
+fn not_built(command : String) -> @core.Answer {
+  @core.Answer::refuse(
+    NotBuilt,
+    "`\{@core.binary} \{command}` is not built yet",
+    "upgrade `\{@core.binary}` when a version that has it is out",
+  )
+}
+
+///|
+/// Raised where a command finds it must be refused, however deep:
+/// `handle` answers it.
+priv suberror Refuse {
+  Refuse(@core.Answer)
+}
+
+///|
+/// Refuses the command: for `code`, `message` what happened, `fix` what to
+/// do.
+fn[T] refuse(
+  code : @core.Refusal,
+  message : String,
+  fix : String,
+) -> T raise Refuse {
+  raise Refuse(@core.Answer::refuse(code, message, fix))
+}
+
+///|
 /// The answer refusing for `error`, the store at `db`.
-fn refused(error : @db.StoreError, db : String) -> @core.Answer {
+fn refused(error : Error, db : String) -> @core.Answer {
   match error {
+    Refuse(answer) => answer
     @db.Newer(version~, known~) =>
       @core.Answer::refuse(
         StoreNewer,
@@ -53,6 +107,12 @@ fn refused(error : @db.StoreError, db : String) -> @core.Answer {
         BadStore,
         "the store `\{db}` cannot be opened, read or written: \{why}",
         "check its directory is writable, or point `--db` at another file",
+      )
+    error =>
+      @core.Answer::refuse(
+        Failed,
+        "a step failed: \{error}",
+        "run `\{@core.binary} undo list` for what it left to put back, then the command again",
       )
   }
 }

@@ -1,13 +1,15 @@
-// tide-cli skeleton 54, f10e2b549c598a61: tide-cli upgrade rewrites this file while the hash matches the rest of it; delete this line to keep your edits.
 // The store's driver, SQLite's C amalgamation or Postgres's sockets, is
 // native only.
 supported_targets = "+native"
 
 import {
+  "roadtest/codes",
   "roadtest/core",
   "roadtest/db",
+  "roadtest/device",
   "roadtest/help",
   "roadtest/output",
+  "roadtest/run",
   "roadtest/service",
   "moonbitlang/core/argparse",
   "moonbitlang/core/env",

@@ -1,5 +1,3 @@
-// tide-cli skeleton 54, b183f14567978d59: tide-cli upgrade rewrites this file while the hash matches the rest of it; delete this line to keep your edits.
-
 ///|
 /// The binary's name, as its messages write it.
 pub let binary : String = "roadtest"
@@ -24,12 +22,16 @@ pub(all) enum Refusal {
   StoreNewer
   /// `changes --since` names a cursor older than the changes kept.
   CursorExpired
+  /// The command is declared, and does nothing yet.
+  NotBuilt
+  /// A step on this machine or a device failed.
+  Failed
 }
 
 ///|
 /// Every refusal, in the order the manual lists them.
 pub fn Refusal::all() -> Array[Refusal] {
-  [Usage, BadStore, StoreNewer, CursorExpired]
+  [Usage, BadStore, StoreNewer, CursorExpired, NotBuilt, Failed]
 }
 
 ///|
@@ -39,6 +41,8 @@ pub impl @help.Table for Refusal with fn code(self) {
     BadStore => "bad_store"
     StoreNewer => "store_newer"
     CursorExpired => "cursor_expired"
+    NotBuilt => "not_built"
+    Failed => "failed"
   }
 }
 
@@ -53,6 +57,9 @@ pub impl @help.Table for Refusal with fn help(self) {
       "The store is at a version newer than this binary knows: upgrade `roadtest`; an older binary never writes it."
     CursorExpired =>
       "`changes --since` names a cursor older than the changes the store keeps: read the store whole again, then follow on from the cursor it answers."
+    NotBuilt => "This `roadtest` declares the command and cannot do it yet."
+    Failed =>
+      "A step on this machine or a device failed: the message says which, and why."
   }
 }
 
@@ -120,6 +127,8 @@ pub fn Refusal::exit_code(
     BadStore => ExitCode::new(3)
     StoreNewer => ExitCode::new(4)
     CursorExpired => ExitCode::new(5)
+    NotBuilt => ExitCode::new(6)
+    Failed => ExitCode::new(7)
   }
 }
 

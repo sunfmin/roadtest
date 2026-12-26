@@ -1,5 +1,3 @@
-// tide-cli skeleton 54, a3e146aa3613cee7: tide-cli upgrade rewrites this file while the hash matches the rest of it; delete this line to keep your edits.
-
 // Generated from the manual by `ROADTEST_REQUEST=write moon test --target native -p roadtest/cmd/main`: never edit it by hand.
 
 ///|
@@ -8,11 +6,156 @@
 #derive(Eq, Debug)
 pub(all) enum Request {
   /// `doctor`, as `--help` says.
-  Doctor
+  Doctor(project~ : String?)
+  /// `device`, as `--help` says.
+  Device(DeviceVerb)
+  /// `project`, as `--help` says.
+  Project(ProjectVerb, project~ : String?)
+  /// `run`, as `--help` says.
+  Run(RunVerb)
+  /// `next`, as `--help` says.
+  Next(project~ : String?)
+  /// `result`, as `--help` says.
+  Result(case~ : String, outcome~ : @run.Outcome, why~ : String?, finding~ : Int32?)
+  /// `app`, as `--help` says.
+  App(AppVerb, device~ : String, project~ : String?)
+  /// `state`, as `--help` says.
+  State(StateVerb, device~ : String, project~ : String?)
+  /// `undo`, as `--help` says.
+  Undo(UndoVerb, device~ : String?)
+  /// `disturb`, as `--help` says.
+  Disturb(condition~ : @device.Condition, device~ : String, seconds~ : Int32?, project~ : String?)
+  /// `flow`, as `--help` says.
+  Flow(FlowVerb, name~ : String?, project~ : String?)
+  /// `evidence`, as `--help` says.
+  Evidence(EvidenceVerb, device~ : String, far~ : String?, count~ : Int32, project~ : String?)
+  /// `measure`, as `--help` says.
+  Measure(MeasureVerb, project~ : String?)
+  /// `finding`, as `--help` says.
+  Finding(FindingVerb)
+  /// `report`, as `--help` says.
+  Report(language~ : String?, project~ : String?)
   /// `changes`, as `--help` says.
   Changes(since~ : String?)
   /// `db`, as `--help` says.
   Db(DbVerb)
+}
+
+///|
+/// The verbs of `device`.
+#derive(Eq, Debug)
+pub(all) enum DeviceVerb {
+  /// `device add`: Registers a device.
+  Add(name~ : String, platform~ : @device.Platform, tier~ : @device.Tier, reach~ : @device.Reach, address~ : String?, password_command~ : String?, dry_run~ : Bool)
+  /// `device list`: Lists the registered devices.
+  List
+  /// `device remove`: Forgets a device; the device itself is not touched.
+  Remove(name~ : String, dry_run~ : Bool)
+  /// `device check`: Reads whether a device answers, and changes nothing on it.
+  Check(name~ : String)
+}
+
+///|
+/// The verbs of `project`.
+#derive(Eq, Debug)
+pub(all) enum ProjectVerb {
+  /// `project check`: Reads and checks the project's files, changing nothing.
+  Check
+}
+
+///|
+/// The verbs of `run`.
+#derive(Eq, Debug)
+pub(all) enum RunVerb {
+  /// `run start`: Starts a run of one version.
+  Start(kind~ : @run.Kind, version~ : String, device~ : String, far~ : String?, project~ : String?)
+  /// `run show`: Shows a run: its cases, outcomes and verdict.
+  Show(id~ : Int32?)
+  /// `run end`: Ends the open run.
+  End
+}
+
+///|
+/// The verbs of `app`.
+#derive(Eq, Debug)
+pub(all) enum AppVerb {
+  /// `app install`: Installs the app from its package, as a user would.
+  Install(path~ : String)
+  /// `app remove`: Removes the app, once a verified copy is kept.
+  Remove
+  /// `app version`: Reads the version installed.
+  Version
+}
+
+///|
+/// The verbs of `state`.
+#derive(Eq, Debug)
+pub(all) enum StateVerb {
+  /// `state aside`: Moves the data to a verified copy.
+  Aside
+  /// `state restore`: Puts the data back and verifies it.
+  Restore
+  /// `state status`: Says what is aside, changing nothing.
+  Status
+}
+
+///|
+/// The verbs of `undo`.
+#derive(Eq, Debug)
+pub(all) enum UndoVerb {
+  /// `undo list`: Lists the open undos, the next to be done first.
+  List
+  /// `undo all`: Does each open undo, last first.
+  All
+}
+
+///|
+/// The verbs of `flow`.
+#derive(Eq, Debug)
+pub(all) enum FlowVerb {
+  /// `flow check`: Reads the project's flows and names every fault, playing
+  /// nothing.
+  Check
+  /// `flow play`: Plays a flow on the open run's devices.
+  Play
+  /// `flow record`: Writes a flow from what is done in the app.
+  Record
+}
+
+///|
+/// The verbs of `evidence`.
+#derive(Eq, Debug)
+pub(all) enum EvidenceVerb {
+  /// `evidence take`: Takes the pictures and the status now.
+  Take
+}
+
+///|
+/// The verbs of `measure`.
+#derive(Eq, Debug)
+pub(all) enum MeasureVerb {
+  /// `measure take`: Measures the app on the open run's devices.
+  Take(seconds~ : Int32, repeat~ : Int32)
+  /// `measure compare`: Compares the open run's figures with a version's.
+  Compare(against~ : String)
+}
+
+///|
+/// The verbs of `finding`.
+#derive(Eq, Debug)
+pub(all) enum FindingVerb {
+  /// `finding add`: Records a finding, read as one JSON object.
+  Add(from~ : String)
+  /// `finding list`: Lists the findings not closed.
+  List
+  /// `finding show`: Shows one finding whole.
+  Show(id~ : Int32)
+  /// `finding waiting`: Says a version fixes it: it waits for its retest.
+  Waiting(id~ : Int32, version~ : String)
+  /// `finding retest`: Records its own case played again on its own device.
+  Retest(id~ : Int32, outcome~ : @run.Outcome)
+  /// `finding withdraw`: Takes back a finding that was none.
+  Withdraw(id~ : Int32, why~ : String)
 }
 
 ///|
@@ -28,7 +171,69 @@ pub(all) enum DbVerb {
 /// its fields beside them, an optional field `null` when `None`.
 pub impl ToJson for Request with fn to_json(self) {
   match self {
-    Doctor => @help.tagged("doctor", [])
+    Doctor(project~) =>
+      @help.tagged("doctor", [("project", @help.nullable(project))])
+    Device(Add(name~, platform~, tier~, reach~, address~, password_command~, dry_run~)) =>
+      @help.tagged("device", [("name", ToJson::to_json(name)), ("platform", ToJson::to_json(platform)), ("tier", ToJson::to_json(tier)), ("reach", ToJson::to_json(reach)), ("address", @help.nullable(address)), ("password_command", @help.nullable(password_command)), ("dry_run", ToJson::to_json(dry_run))], verb="add")
+    Device(List) => @help.tagged("device", [], verb="list")
+    Device(Remove(name~, dry_run~)) =>
+      @help.tagged("device", [("name", ToJson::to_json(name)), ("dry_run", ToJson::to_json(dry_run))], verb="remove")
+    Device(Check(name~)) =>
+      @help.tagged("device", [("name", ToJson::to_json(name))], verb="check")
+    Project(Check, project~) =>
+      @help.tagged("project", [("project", @help.nullable(project))], verb="check")
+    Run(Start(kind~, version~, device~, far~, project~)) =>
+      @help.tagged("run", [("kind", ToJson::to_json(kind)), ("version", ToJson::to_json(version)), ("device", ToJson::to_json(device)), ("far", @help.nullable(far)), ("project", @help.nullable(project))], verb="start")
+    Run(Show(id~)) =>
+      @help.tagged("run", [("id", @help.nullable(id))], verb="show")
+    Run(End) => @help.tagged("run", [], verb="end")
+    Next(project~) =>
+      @help.tagged("next", [("project", @help.nullable(project))])
+    Result(case~, outcome~, why~, finding~) =>
+      @help.tagged("result", [("case", ToJson::to_json(case)), ("outcome", ToJson::to_json(outcome)), ("why", @help.nullable(why)), ("finding", @help.nullable(finding))])
+    App(Install(path~), device~, project~) =>
+      @help.tagged("app", [("path", ToJson::to_json(path)), ("device", ToJson::to_json(device)), ("project", @help.nullable(project))], verb="install")
+    App(Remove, device~, project~) =>
+      @help.tagged("app", [("device", ToJson::to_json(device)), ("project", @help.nullable(project))], verb="remove")
+    App(Version, device~, project~) =>
+      @help.tagged("app", [("device", ToJson::to_json(device)), ("project", @help.nullable(project))], verb="version")
+    State(Aside, device~, project~) =>
+      @help.tagged("state", [("device", ToJson::to_json(device)), ("project", @help.nullable(project))], verb="aside")
+    State(Restore, device~, project~) =>
+      @help.tagged("state", [("device", ToJson::to_json(device)), ("project", @help.nullable(project))], verb="restore")
+    State(Status, device~, project~) =>
+      @help.tagged("state", [("device", ToJson::to_json(device)), ("project", @help.nullable(project))], verb="status")
+    Undo(List, device~) =>
+      @help.tagged("undo", [("device", @help.nullable(device))], verb="list")
+    Undo(All, device~) =>
+      @help.tagged("undo", [("device", @help.nullable(device))], verb="all")
+    Disturb(condition~, device~, seconds~, project~) =>
+      @help.tagged("disturb", [("condition", ToJson::to_json(condition)), ("device", ToJson::to_json(device)), ("seconds", @help.nullable(seconds)), ("project", @help.nullable(project))])
+    Flow(Check, name~, project~) =>
+      @help.tagged("flow", [("name", @help.nullable(name)), ("project", @help.nullable(project))], verb="check")
+    Flow(Play, name~, project~) =>
+      @help.tagged("flow", [("name", @help.nullable(name)), ("project", @help.nullable(project))], verb="play")
+    Flow(Record, name~, project~) =>
+      @help.tagged("flow", [("name", @help.nullable(name)), ("project", @help.nullable(project))], verb="record")
+    Evidence(Take, device~, far~, count~, project~) =>
+      @help.tagged("evidence", [("device", ToJson::to_json(device)), ("far", @help.nullable(far)), ("count", ToJson::to_json(count)), ("project", @help.nullable(project))], verb="take")
+    Measure(Take(seconds~, repeat~), project~) =>
+      @help.tagged("measure", [("seconds", ToJson::to_json(seconds)), ("repeat", ToJson::to_json(repeat)), ("project", @help.nullable(project))], verb="take")
+    Measure(Compare(against~), project~) =>
+      @help.tagged("measure", [("against", ToJson::to_json(against)), ("project", @help.nullable(project))], verb="compare")
+    Finding(Add(from~)) =>
+      @help.tagged("finding", [("from", ToJson::to_json(from))], verb="add")
+    Finding(List) => @help.tagged("finding", [], verb="list")
+    Finding(Show(id~)) =>
+      @help.tagged("finding", [("id", ToJson::to_json(id))], verb="show")
+    Finding(Waiting(id~, version~)) =>
+      @help.tagged("finding", [("id", ToJson::to_json(id)), ("version", ToJson::to_json(version))], verb="waiting")
+    Finding(Retest(id~, outcome~)) =>
+      @help.tagged("finding", [("id", ToJson::to_json(id)), ("outcome", ToJson::to_json(outcome))], verb="retest")
+    Finding(Withdraw(id~, why~)) =>
+      @help.tagged("finding", [("id", ToJson::to_json(id)), ("why", ToJson::to_json(why))], verb="withdraw")
+    Report(language~, project~) =>
+      @help.tagged("report", [("language", @help.nullable(language)), ("project", @help.nullable(project))])
     Changes(since~) =>
       @help.tagged("changes", [("since", @help.nullable(since))])
     Db(Export) => @help.tagged("db", [], verb="export")
@@ -41,7 +246,61 @@ pub impl ToJson for Request with fn to_json(self) {
 pub impl @json.FromJson for Request with fn from_json(json, path) {
   let fields = @help.Fields::new(json, path)
   let request : Request = match (fields.command(), fields.verb()) {
-    ("doctor", None) => Doctor
+    ("doctor", None) => Doctor(project=fields.optional("project"))
+    ("device", Some("add")) =>
+      Device(Add(name=fields.need("name"), platform=fields.need("platform"), tier=fields.need("tier"), reach=fields.need("reach"), address=fields.optional("address"), password_command=fields.optional("password_command"), dry_run=fields.or("dry_run", false)))
+    ("device", Some("list")) => Device(List)
+    ("device", Some("remove")) =>
+      Device(Remove(name=fields.need("name"), dry_run=fields.or("dry_run", false)))
+    ("device", Some("check")) => Device(Check(name=fields.need("name")))
+    ("project", Some("check")) =>
+      Project(Check, project=fields.optional("project"))
+    ("run", Some("start")) =>
+      Run(Start(kind=fields.need("kind"), version=fields.need("version"), device=fields.need("device"), far=fields.optional("far"), project=fields.optional("project")))
+    ("run", Some("show")) => Run(Show(id=fields.optional("id")))
+    ("run", Some("end")) => Run(End)
+    ("next", None) => Next(project=fields.optional("project"))
+    ("result", None) =>
+      Result(case=fields.need("case"), outcome=fields.need("outcome"), why=fields.optional("why"), finding=fields.optional("finding"))
+    ("app", Some("install")) =>
+      App(Install(path=fields.need("path")), device=fields.need("device"), project=fields.optional("project"))
+    ("app", Some("remove")) =>
+      App(Remove, device=fields.need("device"), project=fields.optional("project"))
+    ("app", Some("version")) =>
+      App(Version, device=fields.need("device"), project=fields.optional("project"))
+    ("state", Some("aside")) =>
+      State(Aside, device=fields.need("device"), project=fields.optional("project"))
+    ("state", Some("restore")) =>
+      State(Restore, device=fields.need("device"), project=fields.optional("project"))
+    ("state", Some("status")) =>
+      State(Status, device=fields.need("device"), project=fields.optional("project"))
+    ("undo", Some("list")) => Undo(List, device=fields.optional("device"))
+    ("undo", Some("all")) => Undo(All, device=fields.optional("device"))
+    ("disturb", None) =>
+      Disturb(condition=fields.need("condition"), device=fields.need("device"), seconds=fields.optional("seconds"), project=fields.optional("project"))
+    ("flow", Some("check")) =>
+      Flow(Check, name=fields.optional("name"), project=fields.optional("project"))
+    ("flow", Some("play")) =>
+      Flow(Play, name=fields.optional("name"), project=fields.optional("project"))
+    ("flow", Some("record")) =>
+      Flow(Record, name=fields.optional("name"), project=fields.optional("project"))
+    ("evidence", Some("take")) =>
+      Evidence(Take, device=fields.need("device"), far=fields.optional("far"), count=fields.or("count", 5), project=fields.optional("project"))
+    ("measure", Some("take")) =>
+      Measure(Take(seconds=fields.or("seconds", 20), repeat=fields.or("repeat", 5)), project=fields.optional("project"))
+    ("measure", Some("compare")) =>
+      Measure(Compare(against=fields.need("against")), project=fields.optional("project"))
+    ("finding", Some("add")) => Finding(Add(from=fields.or("from", "-")))
+    ("finding", Some("list")) => Finding(List)
+    ("finding", Some("show")) => Finding(Show(id=fields.need("id")))
+    ("finding", Some("waiting")) =>
+      Finding(Waiting(id=fields.need("id"), version=fields.need("version")))
+    ("finding", Some("retest")) =>
+      Finding(Retest(id=fields.need("id"), outcome=fields.need("outcome")))
+    ("finding", Some("withdraw")) =>
+      Finding(Withdraw(id=fields.need("id"), why=fields.need("why")))
+    ("report", None) =>
+      Report(language=fields.optional("language"), project=fields.optional("project"))
     ("changes", None) => Changes(since=fields.optional("since"))
     ("db", Some("export")) => Db(Export)
     (command, verb) => raise fields.unknown(command, verb)

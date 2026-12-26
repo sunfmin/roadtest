@@ -1,5 +1,3 @@
-// tide-cli skeleton 54, 8767ed2dc4764128: tide-cli upgrade rewrites this file while the hash matches the rest of it; delete this line to keep your edits.
-
 ///|
 /// `value` written as JSON, then read back.
 fn[T : ToJson + @json.FromJson] round_trip(value : T) -> T raise {
@@ -8,8 +6,11 @@ fn[T : ToJson + @json.FromJson] round_trip(value : T) -> T raise {
 
 ///|
 test "a request is its command under `command`" {
-  let doctor = @core.Request::Doctor
-  assert_eq(ToJson::to_json(doctor).stringify(), "{\"command\":\"doctor\"}")
+  let doctor = @core.Request::Doctor(project=None)
+  assert_eq(
+    ToJson::to_json(doctor).stringify(),
+    "{\"command\":\"doctor\",\"project\":null}",
+  )
   assert_eq(round_trip(doctor), doctor)
 }
 
