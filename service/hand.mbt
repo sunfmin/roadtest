@@ -549,7 +549,11 @@ let hand_actions : String =
   #|  'input-look' => \&inputs, 'permit-look' => sub { +{ holds(installed(@_)) } },
   #|  'asks-after-sleep' => sub { my (undef, $o, $e) = said('sysadminctl', '-screenLock', 'status'); "$o$e" =~ /screenLock is off/i ? JSON::PP::false : JSON::PP::true },
   #|  'can-admin' => sub { admin('/usr/bin/true'); 1 },
-  #|  'can-unlock' => sub { my $shot = ($ENV{TMPDIR} // '/tmp') . "/roadtest-$$.png"; my $ok = eval { vnc('shot', $shot); 1 }; my $why = $@; unlink $shot; $ok or die $why; 1 },
+  #|  'can-unlock' => sub {
+  #|    require File::Temp;
+  #|    my $dir = File::Temp::tempdir('roadtest-XXXXXXXX', DIR => ($ENV{TMPDIR} // '/tmp'), CLEANUP => 1);
+  #|    vnc('shot', "$dir/screen.png");
+  #|    unlink "$dir/screen.png" or die "cannot remove the screen sharing check\n"; 1 },
   #|);
   #|my %does = (
   #|  quit => sub { quit(installed(@_)) }, aside => \&aside, place => \&place,

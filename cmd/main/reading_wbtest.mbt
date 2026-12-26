@@ -198,3 +198,25 @@ async test "a permission reply for another app never authorizes changing this on
     )
   })
 }
+
+///|
+async test "the screen sharing check takes its picture privately without replacing an existing file" {
+  with_bench(async fn(bench) {
+    bench.on_call(
+      "cua-driver",
+      1,
+      (
+        #|test "$3" = shot
+        #|echo keep > "$HOME/previous"
+        #|ln "$HOME/previous" "$HOME/../tmp/roadtest-$PPID.png"
+        #|stat -f %Lp "$(dirname "$4")" > "$HOME/mode"
+        #|printf %s "$4" > "$HOME/picture"
+      ),
+    )
+    bench.did(disturb_on_bench("lock")) |> ignore
+    assert_eq(bench.undo(), 0)
+    assert_eq(bench.sh("cat home/previous"), "keep\n")
+    assert_eq(bench.sh("cat home/mode"), "700\n")
+    assert_false(@fs.exists(@fs.read_text("\{bench.root}/home/picture")))
+  })
+}
