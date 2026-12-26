@@ -1,0 +1,29 @@
+///|
+predicate closes(step : Step) {
+  match step { To(state) => match state { Closed => true; _ => false }; No(_) => false }
+}
+
+///|
+predicate waits(step : Step) {
+  match step { To(state) => match state { Waiting => true; _ => false }; No(_) => false }
+}
+
+///|
+predicate moves(step : Step) {
+  match step { To(_) => true; No(_) => false }
+}
+
+///|
+predicate waiting(state : State) {
+  match state { Waiting => true; _ => false }
+}
+
+///|
+predicate is_open(state : State) {
+  match state { Open => true; _ => false }
+}
+
+///|
+predicate over(state : State) {
+  match state { Closed => true; Withdrawn => true; _ => false }
+}

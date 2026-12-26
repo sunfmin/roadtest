@@ -1,0 +1,71 @@
+// Generated file, DON'T EDIT IT
+package "roadtest/finding"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "roadtest/help",
+}
+
+// Values
+pub let fields : Array[(String, String)]
+
+pub fn newer(String, than~ : String) -> Bool
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct Record {
+  title : String
+  grave : Bool
+  case_id : String
+  device : String
+  version : String
+  situation : String
+  steps : FixedArray[String]
+  seen : String
+  expected : String
+  evidence : FixedArray[String]
+  fixed_means : String
+}
+pub fn Record::read(@json.Json) -> Result[Self, Array[String]]
+pub impl @json.ToJson for Record
+
+#derive(Eq, @debug.Debug)
+pub(all) enum State {
+  Open
+  Waiting
+  Closed
+  Withdrawn
+}
+pub fn State::all() -> Array[Self]
+pub fn State::fixed(Self, newer~ : Bool) -> Step
+pub fn State::retested(Self, same_case~ : Bool, same_device~ : Bool, newer~ : Bool, passed~ : Bool) -> Step
+pub fn State::unsolved(Self) -> Bool
+pub fn State::withdrawn(Self, reason~ : Bool) -> Step
+pub impl @json.FromJson for State
+pub impl @json.ToJson for State
+pub impl @help.Table for State
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Step {
+  To(State)
+  No(Why)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Why {
+  Over
+  AlreadyWaiting
+  NotWaiting
+  OtherCase
+  OtherDevice
+  NotNewer
+  NoReason
+}
+pub fn Why::words(Self) -> (String, String)
+
+// Type aliases
+
+// Traits

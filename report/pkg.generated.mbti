@@ -1,0 +1,86 @@
+// Generated file, DON'T EDIT IT
+package "roadtest/report"
+
+import {
+  "moonbitlang/core/debug",
+  "roadtest/run",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+#derive(@debug.Debug)
+pub(all) struct Case {
+  title : String
+  outcome : @run.Outcome
+  why : String?
+}
+
+#derive(@debug.Debug)
+pub(all) struct Figure {
+  name : String
+  now : String
+  before : String?
+  judged : @run.Judged
+  why : String?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Language {
+  English
+  Chinese
+}
+pub fn Language::from_tag(String) -> Self?
+pub fn Language::tag(Self) -> String
+
+#derive(@debug.Debug)
+pub(all) struct Page {
+  language : Language
+  app : String
+  version : String
+  kind : @run.Kind
+  day : String
+  verdict : @run.Verdict
+  reasons : Array[@run.Reason]
+  problems : Array[Problem]
+  previous : String?
+  figures : Array[Figure]
+  cases : Array[Case]
+  excused : Array[(String, String)]
+  limits : Array[String]
+}
+pub fn Page::html(Self) -> String
+
+#derive(@debug.Debug)
+pub(all) struct Picture {
+  mime : String
+  base64 : String
+}
+
+#derive(@debug.Debug)
+pub(all) struct Problem {
+  id : Int32
+  title : String
+  grave : Bool
+  stage : Stage
+  version : String
+  situation : String
+  steps : Array[String]
+  seen : String
+  expected : String
+  fixed_means : String
+  picture : Picture?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Stage {
+  Open
+  Waiting
+  Solved
+}
+
+// Type aliases
+
+// Traits

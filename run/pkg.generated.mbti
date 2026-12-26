@@ -10,6 +10,8 @@ import {
 // Values
 pub fn judge(Kind, cases~ : FixedArray[Outcome], problems~ : FixedArray[Problem], figures~ : FixedArray[Judged]) -> Verdict
 
+pub fn reasons(Kind, cases~ : FixedArray[Outcome], problems~ : FixedArray[Problem], figures~ : FixedArray[Judged]) -> Array[Reason]
+
 // Errors
 
 // Types and methods
@@ -47,6 +49,19 @@ pub(all) struct Problem {
   grave : Bool
   unsolved : Bool
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Reason {
+  CasesFailed(Int32)
+  GraveUnsolved(Int32)
+  FiguresWorse(Int32)
+  FiguresUnderFloor(Int32)
+  CasesUntested(Int32)
+  FiguresNotComparable(Int32)
+  OnlyQuick
+}
+pub fn Reason::code(Self) -> (String, Int32)
+pub impl @json.ToJson for Reason
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Verdict {

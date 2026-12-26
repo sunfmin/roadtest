@@ -1,0 +1,11 @@
+// The one page a person reads after a run, as HTML: pure. Its pictures
+// arrive scaled and encoded.
+import {
+  "roadtest/run",
+}
+
+import {
+  "moonbitlang/core/env",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+} for "test"

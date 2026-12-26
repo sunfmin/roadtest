@@ -1,0 +1,8 @@
+// A problem seen in a run, and the moves it may make: pure.
+import {
+  "roadtest/codes",
+  "roadtest/help",
+  "moonbitlang/core/json",
+}
+
+proof_enabled = true
