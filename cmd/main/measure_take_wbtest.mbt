@@ -315,3 +315,204 @@ async test "the figures of a release are kept in the project, small and without 
     |> ignore
   })
 }
+
+///|
+/// Write a previous release into this test's project. Its registration
+/// keys come through the binary, as do the take and the comparison.
+async fn Measuring::beside(
+  self : Measuring,
+  median~ : Int32 = 2,
+  spread~ : Int32 = 0,
+  line~ : Json = { "kind": "local" },
+  swapped~ : Bool = false,
+) -> Json {
+  let store = self.ask(["db", "export"])
+  guard store is { "tables": { "devices": Array(rows), .. }, .. } else {
+    fail("no registrations")
+  }
+  let keys : Map[String, String] = Map([])
+  for row in rows {
+    guard row is { "name": String(name), "figure_key": String(key), .. } else {
+      fail("a device without a key")
+    }
+    keys[name] = key
+  }
+  let near = keys["private-one"]
+  let far = keys.get("private-two").unwrap_or("")
+  let figures : Json = {
+    "devices": Json(if swapped { far + near } else { near + far }),
+    "line": line,
+    "values": {
+      "lag": {
+        "unit": "ms",
+        "better": "lower",
+        "median": Json(median),
+        "count": 3,
+        "spread": Json(spread),
+        "margin": 9999,
+      },
+    },
+  }
+  let release : Json = {
+    "kind": "roadtest.release",
+    "version": 1,
+    "app_version": "1.0",
+    "figures": figures,
+  }
+  let dir = "\{self.root}/roadtest/releases"
+  @fs.mkdir(dir, allow_existing=true)
+  @fs.write_text(
+    "\{dir}/1.0.json",
+    release.stringify(),
+    create_mode=CreateOrTruncate,
+  )
+  let answer = self.ask(["measure", "compare"])
+  guard answer
+    is { "against": String("1.0"), "comparisons": { "lag": lag, .. }, .. } else {
+    fail(answer.stringify())
+  }
+  lag
+}
+
+///|
+async test "measure compare compares only the same devices, the same kind of line and a like bare line" {
+  measuring(far=true, async fn(m) {
+    m.start("2.0", far=true)
+    guard m.take(3) is { "line": Object(line), .. } else {
+      fail("no bare line")
+    }
+    assert_true(
+      m.beside(line=Json(line)) is { "comparison": String("worse"), .. },
+    )
+    let other = m.beside(line=Json(line), swapped=true)
+    assert_true(
+      other
+      is { "comparison": String("not_comparable"), "reason": String(why), .. } &&
+      why.contains("devices"),
+    )
+    let different : Array[(String, Json, String)] = [
+      ("kind", "ethernet", "kinds"),
+      ("p50_us", 15000, "p50"),
+      ("p95_us", 30000, "p95"),
+      ("kib_s", 1, "speed"),
+      ("elapsed_ms", 60001, "not measured"),
+    ]
+    for change in different {
+      let before = line.copy()
+      before[change.0] = change.1
+      let answer = m.beside(line=Json(before))
+      assert_true(
+        answer
+        is { "comparison": String("not_comparable"), "reason": String(why), .. } &&
+        why.contains(change.2),
+        msg=answer.stringify(),
+      )
+    }
+  })
+}
+
+///|
+async test "otherwise measure compare answers not_comparable, neither better nor worse" {
+  measuring(far=true, async fn(m) {
+    m.start("2.0", far=true)
+    m.env["SSH_CONNECTION"] = "no endpoint"
+    assert_true(
+      m.take(3) is { "line": Null, "line_reason": String(why), .. } &&
+      why.contains("SSH"),
+    )
+    for earlier in [1, 1000] {
+      let lag = m.beside(median=earlier, line=Json::null())
+      assert_true(
+        lag
+        is {
+          "comparison": String("not_comparable"),
+          "under_floor": False,
+          "reason": String(why),
+          ..
+        } &&
+        why.contains("bare line"),
+        msg=lag.stringify(),
+      )
+    }
+  })
+}
+
+///|
+async test "measure compare takes the margin from repeated runs, never from a guess" {
+  measuring(async fn(m) {
+    m.start("2.0")
+    m.take(3) |> ignore
+    let first = m.beside(spread=5)
+    assert_true(
+      first
+      is {
+        "now": 6,
+        "before": 2,
+        "margin": 5,
+        "comparison": String("same"),
+        ..
+      },
+      msg=first.stringify(),
+    )
+    let second = m.beside(spread=1)
+    assert_true(
+      second
+      is {
+        "now": 6,
+        "before": 2,
+        "margin": 2,
+        "comparison": String("worse"),
+        ..
+      },
+      msg=second.stringify(),
+    )
+  })
+}
+
+///|
+async test "with too few repeats there is no margin and measure compare says so" {
+  measuring(async fn(m) {
+    m.start("2.0")
+    m.take(1) |> ignore
+    let last = m.take(2)
+    assert_true(
+      last
+      is {
+        "too_short": True,
+        "figures": { "lag": { "margin": Null, "count": 2, .. }, .. },
+        ..
+      },
+    )
+    let lag = m.beside()
+    assert_true(
+      lag
+      is {
+        "comparison": String("not_comparable"),
+        "margin": Null,
+        "reason": String(why),
+        ..
+      } &&
+      why.contains("too few repeats for a margin (2 of 3)"),
+      msg=lag.stringify(),
+    )
+  })
+}
+
+///|
+async test "a project's floor holds whatever the margin in measure compare" {
+  measuring(async fn(m) {
+    m.start("2.0")
+    @fs.write_text("\{m.root}/near/base", "16", create_mode=CreateOrTruncate)
+    m.take(1) |> ignore
+    assert_true(
+      m.beside(median=15) is { "margin": Null, "under_floor": True, .. },
+    )
+    m.take(3) |> ignore
+    let lag = m.beside(median=15, spread=8)
+    assert_true(
+      lag
+      is { "comparison": String("same"), "margin": 8, "under_floor": True, .. },
+      msg=lag.stringify(),
+    )
+  })
+}
