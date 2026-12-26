@@ -12,13 +12,14 @@ priv struct Bench {
 /// the real one.
 let stood_in : Array[String] = [
   "networksetup", "ifconfig", "sudo", "pmset", "sysctl", "sysadminctl", "ioreg",
-  "osascript", "caffeinate", "cua-driver", "macpermit", "open", "defaults",
+  "osascript", "caffeinate", "cua-driver", "macpermit", "open", "defaults", "launchctl",
+  "nc", "dseditgroup",
 ]
 
 ///|
 /// The Mac the stand-ins start from.
 let a_mac : String =
-  #|{"log":[],"wifi":{"en0":1},"services":[{"name":"Wi-Fi","port":"Wi-Fi","dev":"en0","on":1,"ip":"192.0.2.2"},{"name":"Office VPN","port":"com.example.vpn","dev":"","on":1}],"password":"open sesame","admin":1,"wakes":[],"slept":0,"asks":1,"locked":0,"sharing":1,"input":"com.example.abc","inputs":["com.example.abc","com.example.pinyin"],"permits":{"accessibility":"on","screen_recording":"on"}}
+  #|{"log":[],"wifi":{"en0":1},"services":[{"name":"Wi-Fi","port":"Wi-Fi","dev":"en0","on":1,"ip":"192.0.2.2"},{"name":"Office VPN","port":"com.example.vpn","dev":"","on":1}],"password":"open sesame","admin":1,"wakes":[],"slept":0,"asks":1,"locked":0,"jobs":{},"sharing":1,"input":"com.example.abc","inputs":["com.example.abc","com.example.pinyin"],"permits":{"accessibility":"on","screen_recording":"on"}}
 
 ///|
 /// The app: it writes to its data as it opens, as for a new user, and stays.
@@ -666,6 +667,110 @@ async test "a screen is locked only where it can be unlocked with nobody there, 
     assert_true(bench.did(lock) is { "changed": False, .. })
     assert_eq(bench.undo(), 0)
     assert_true(bench.mac() is { "locked": Number(0, ..), .. })
+    // The driver would refuse to type for want of its log: seen beforehand.
+    bench.set_mac("$s->{no_log} = 1")
+    let (code, json) = bench.tell(lock)
+    assert_eq((code, code_of(json)), (14, "no_password"))
+    assert_true(json.stringify().contains("approval log"), msg=json.stringify())
+    assert_true(
+      bench.mac() is { "locked": Number(0, ..), "jobs": Object(jobs), .. } &&
+      jobs.is_empty(),
+    )
+    assert_true(bench.did(["undo", "list"]) is { "undos": [], .. })
+    assert_false(bench.mac() is { "typed_unlocked": _, .. })
+  })
+}
+
+///|
+async test "over SSH a screen is locked by a job of its own session, gone after; a refusal says the number macOS answered" {
+  with_bench(async fn(bench) {
+    let lock = ["disturb", "lock", "--device", "spare"]
+    let left = "ls home/.local/share/roadtest/kept/*/ | grep -v '^$'"
+    bench.did(lock) |> ignore
+    let mac = bench.mac()
+    guard mac is { "log": Array(log), "jobs": Object(jobs), .. } else {
+      fail(mac.stringify())
+    }
+    assert_true(mac is { "locked": Number(1, ..), .. })
+    assert_true(jobs.is_empty(), msg=mac.stringify())
+    // The change's id is the job's label.
+    guard log.iter().find_first(it => it is [_, String("bootstrap"), ..])
+      is Some([_, _, String(domain), String(_)]) else {
+      fail(mac.stringify())
+    }
+    assert_true(domain.has_prefix("gui/"), msg=domain)
+    assert_true(
+      log
+      .iter()
+      .any(it => {
+        it is [_, String("bootout"), String(label)] &&
+        label.has_prefix("\{domain}/roadtest-")
+      }),
+      msg=mac.stringify(),
+    )
+    assert_eq(bench.sh(left), "")
+    assert_eq(bench.undo(), 0)
+    assert_eq(bench.sh("ls home/.local/share/roadtest/kept"), "")
+    bench.set_mac("$s->{lock_answer} = 5")
+    let (code, json) = bench.tell(lock)
+    assert_eq((code, code_of(json)), (7, "failed"))
+    assert_true(json.stringify().contains("answered 5"), msg=json.stringify())
+    assert_true(
+      bench.mac() is { "jobs": Object(jobs), "locked": Number(0, ..), .. } &&
+      jobs.is_empty(),
+    )
+    assert_true(bench.did(["undo", "list"]) is { "undos": [], .. })
+    assert_eq(bench.sh("ls home/.local/share/roadtest/kept"), "")
+  })
+}
+
+///|
+async test "a dry run of a lock or a sleep says what is missing, with no password asked for and nothing typed" {
+  with_bench(async fn(bench) {
+    // Asked for, the password would be refused: there is none now.
+    @fs.write_text("\{bench.root}/password", "", create_mode=CreateOrTruncate)
+    for condition in ["lock", "sleep"] {
+      let dry = ["disturb", condition, "--device", "spare", "--dry-run"]
+      bench.did(dry) |> ignore
+      for
+        entry in [
+          ("no_driver", "1", "0", "cua-driver"),
+          ("sharing", "0", "1", "Screen Sharing"),
+        ] {
+        let (key, missing, there, word) = entry
+        bench.set_mac("$s->{\{key}} = \{missing}")
+        let (code, json) = bench.tell(dry)
+        assert_eq((key, code, code_of(json)), (key, 14, "no_password"))
+        assert_true(json.stringify().contains(word), msg=json.stringify())
+        bench.set_mac("$s->{\{key}} = \{there}")
+      }
+    }
+    // Sleep is an administrator's; one that asks for nothing after needs no unlock.
+    let sleep = ["disturb", "sleep", "--device", "spare", "--dry-run"]
+    bench.set_mac("$s->{admin} = 0")
+    let (code, fix) = bench.refused(sleep)
+    assert_eq(code, "no_password")
+    assert_true(fix.contains("administrator"), msg=fix)
+    bench.set_mac("$s->{admin} = 1; $s->{asks} = 0; $s->{no_driver} = 1")
+    bench.did(sleep) |> ignore
+    let mac = bench.mac()
+    assert_true(mac is { "locked": Number(0, ..), "slept": Number(0, ..), .. })
+    assert_false(mac.stringify().contains("\"vnc\""))
+    assert_false(mac.stringify().contains("\"sudo\""))
+    assert_false(@fs.exists("\{bench.root}/home/.local"))
+    // Without a password command there is nothing to unlock it with.
+    bench.did([
+      "device", "add", "bare", "--platform", "mac", "--tier", "free", "--reach",
+      "local",
+    ])
+    |> ignore
+    for condition in ["lock", "sleep"] {
+      let (code, fix) = bench.refused([
+        "disturb", condition, "--device", "bare", "--dry-run",
+      ])
+      assert_eq((condition, code), (condition, "no_password"))
+      assert_true(fix.contains("--password-command"), msg=fix)
+    }
   })
 }
 
@@ -679,7 +784,13 @@ async test "a password a program takes from its environment alone is there for t
     assert_true(mac is { "locked": Number(0, ..), "log": _, .. })
     assert_false(mac is { "leaked": _, .. }, msg=mac.stringify())
     guard mac is { "log": log, .. } else { fail("no log") }
-    assert_true(log.stringify().contains("type-env"))
+    assert_true(log.stringify().contains("\"type-env\",\"CUA_VNC_PASSWORD\""))
+    // The log it typed under is gone, and nothing was typed at an open screen.
+    assert_false(mac is { "typed_unlocked": _, .. }, msg=mac.stringify())
+    assert_eq(
+      bench.sh("ls home/.local/share/roadtest/kept tmp; ls home/.cache"),
+      "home/.local/share/roadtest/kept:\n\ntmp:\n",
+    )
     assert_false(log.stringify().contains("sesame"))
     assert_eq(bench.sh("grep -rl sesame home store.db* tmp scratch"), "")
   })

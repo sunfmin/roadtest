@@ -99,6 +99,7 @@ async fn Trouble::make(
   back~ : (String, Array[String]),
   expected~ : String,
   password~ : Bool = false,
+  first~ : async () -> Unit = () => (),
   fix? : String,
 ) -> @core.Answer {
   if self.dry_run {
@@ -119,6 +120,7 @@ async fn Trouble::make(
     agreed=self.agreed,
     expected~,
     async fn(_) {
+      first()
       self.world.by_hand(
         self.device,
         verb.0,
@@ -241,18 +243,28 @@ async fn Trouble::permission_off(
 }
 
 ///|
-/// Check that the screen can be unlocked with nobody there.
-async fn Trouble::unlocks(self : Trouble) -> Unit {
-  self.world.by_hand(
-    self.device,
-    "can-unlock",
-    [],
-    what="seeing that the screen could be unlocked again",
-    secret=self.world.password(self.device),
-    code=NoPassword,
-    fix="ask its person to turn on Screen Sharing there (System Settings, General, Sharing) for their own user, and to install Cua Driver: the password is typed through both; until then record the case `untested`",
-  )
-  |> ignore
+/// Check that the screen can be unlocked with nobody there: with the
+/// `secret` all that it needs is tried, but nothing typed; without, for a dry
+/// run, only what can be read is.
+async fn Trouble::unlocks(self : Trouble, secret : Secret?) -> Unit {
+  let see = async fn(verb, rest, secret : Secret?) {
+    self.world.by_hand(
+      self.device,
+      verb,
+      rest,
+      what="seeing that the screen could be unlocked again",
+      secret?,
+      code=NoPassword,
+      fix="ask its person to turn on Screen Sharing there (System Settings, General, Sharing) for their own user, and to install Cua Driver: the password is typed through both; until then record the case `untested`",
+    )
+    |> ignore
+  }
+  if secret is None {
+    see("unlock-look", [], None)
+  } else {
+    see("can-unlock", [self.id], secret)
+    see("can-type", [self.id], None)
+  }
 }
 
 ///|
@@ -273,8 +285,9 @@ async fn Trouble::lock(self : Trouble) -> @core.Answer {
   if self.screen() == "locked" {
     return self.told("the screen was locked already", changed=false)
   }
-  if !self.dry_run {
-    self.unlocks()
+  let secret = self.secret()
+  if self.dry_run {
+    self.unlocks(None)
   }
   self.make(
     ("lock", []),
@@ -284,6 +297,8 @@ async fn Trouble::lock(self : Trouble) -> @core.Answer {
     back=("unlock", []),
     password=true,
     expected="unlocked\n",
+    // In the change, so that what a check cut off leaves there is put away.
+    first=() => self.unlocks(secret),
   )
 }
 
@@ -368,7 +383,7 @@ async fn Trouble::network_off(self : Trouble) -> @core.Answer {
   let secret = if things.iter().all(thing => thing.has_prefix("wifi:")) {
     None
   } else {
-    Some(self.administers())
+    self.administers()
   }
   let change = by_hand_change(
     self.id,
@@ -405,15 +420,32 @@ async fn Trouble::network_off(self : Trouble) -> @core.Answer {
 }
 
 ///|
-/// The device's password, once it is seen to be an administrator's there.
-async fn Trouble::administers(self : Trouble) -> Secret {
-  let secret = self.world.password(self.device)
+/// The device's password; `None` in a dry run, which asks for none and only
+/// sees that there is a command for it.
+async fn Trouble::secret(self : Trouble) -> Secret? {
+  if self.dry_run {
+    password_command(self.device) |> ignore
+    None
+  } else {
+    Some(self.world.password(self.device))
+  }
+}
+
+///|
+/// The device's password, once it is seen to be an administrator's there. A
+/// dry run only reads whether its user is one.
+async fn Trouble::administers(self : Trouble) -> Secret? {
+  let secret = self.secret()
   self.world.by_hand(
     self.device,
-    "can-admin",
+    if secret is Some(_) {
+      "can-admin"
+    } else {
+      "admin-look"
+    },
     [],
     what="acting as an administrator",
-    secret~,
+    secret?,
     code=NoPassword,
     fix="ask its person to make the user it is reached as an administrator, or for the right password command; until then record the case `untested`",
   )
@@ -426,9 +458,6 @@ async fn Trouble::administers(self : Trouble) -> Secret {
 async fn Trouble::sleep(self : Trouble) -> @core.Answer {
   let seconds = self.seconds.unwrap_or(0)
   let read = "asleep, and awake again after \{seconds} s"
-  if self.dry_run {
-    return self.told(read)
-  }
   let secret = self.administers()
   let locked = self.screen()
   let asks = self.world.asked(
@@ -437,8 +466,12 @@ async fn Trouble::sleep(self : Trouble) -> @core.Answer {
     [],
     what="reading whether it asks for a password after sleep",
   )
-  if locked == "unlocked" && asks is True {
-    self.unlocks()
+  let unlocking = locked == "unlocked" && asks is True
+  if self.dry_run {
+    if unlocking {
+      self.unlocks(None)
+    }
+    return self.told(read)
   }
   let change = by_hand_change(
     self.id,
@@ -450,12 +483,15 @@ async fn Trouble::sleep(self : Trouble) -> @core.Answer {
   )
   let expected = "\{locked}, wake not set\n"
   self.world.change(self.device, Disturb(Sleep), change, expected~, _ => {
+    if unlocking {
+      self.unlocks(secret)
+    }
     self.world.by_hand(
       self.device,
       "sleep",
       [self.id, seconds.to_string()],
       what="setting when it wakes",
-      secret~,
+      secret?,
     )
     |> ignore
     let slept = self.until_said(

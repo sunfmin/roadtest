@@ -232,13 +232,7 @@ async fn World::must(
 /// Refuses `no_password` where there is no such command or it prints none;
 /// what the command said is never told, since that may be the password.
 async fn World::password(self : World, device : @device.Device) -> Secret {
-  guard device.password_command is Some(command) else {
-    refuse(
-      NoPassword,
-      "`\{device.name}` is registered without a password command",
-      "ask its person for a command that prints it, and register the device again with `--password-command`; until then record the case `untested`",
-    )
-  }
+  let command = password_command(device)
   let ran = @async.with_timeout_opt(30000, () => {
     piped(["/bin/sh", "-c", command], b"", self.env)
   })
@@ -256,6 +250,19 @@ async fn World::password(self : World, device : @device.Device) -> Secret {
     "the password command of `\{device.name}` must print one password on one line",
     "run it by hand to see why; it may be waiting for its person to unlock where the password is kept",
   )
+}
+
+///|
+/// The command that prints the password of `device`, or a refusal.
+fn password_command(device : @device.Device) -> String raise {
+  guard device.password_command is Some(command) else {
+    refuse(
+      NoPassword,
+      "`\{device.name}` is registered without a password command",
+      "ask its person for a command that prints it, and register the device again with `--password-command`; until then record the case `untested`",
+    )
+  }
+  command
 }
 
 ///|

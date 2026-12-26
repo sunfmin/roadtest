@@ -1,11 +1,13 @@
 #!/usr/bin/perl
 # Stands in for the programs that change a Mac for real, each a link to this
 # file: networksetup, ifconfig, sudo, pmset, sysctl, sysadminctl, ioreg,
-# osascript, caffeinate, cua-driver, macpermit, open and defaults. What the Mac is like
-# is the JSON file ROADTEST_MAC names; every call is written down in `log`,
-# its arguments only. As awkward as the real ones: networksetup tells
-# its errors on stdout, sudo reads the password from stdin, a cut network takes SSH
-# with it, and a file that is not there is an error and never the real Mac.
+# osascript, caffeinate, cua-driver, macpermit, open, defaults, launchctl, nc
+# and dseditgroup. What the Mac is like is the JSON file ROADTEST_MAC names;
+# every call is written down in `log`, its arguments only. As awkward as the
+# real ones: networksetup tells its errors on stdout, sudo reads the password
+# from stdin, a cut network takes SSH with it, and a file that is not there is
+# an error and never the real Mac. Its caller is in the launchd domain
+# `Background`, as over SSH: only a job of the gui domain can lock the screen.
 # The real defaults writes to its user's own preferences whatever HOME says;
 # this one keeps each domain as a file under HOME, and answers an empty
 # dictionary for one that is not there, as the real one does.
@@ -13,6 +15,7 @@ use strict;
 use warnings;
 use Fcntl qw(:flock);
 use File::Basename;
+use File::Path qw(make_path);
 use JSON::PP;
 use POSIX ();
 
@@ -96,17 +99,37 @@ if ($me eq 'networksetup') {
 } elsif ($me eq 'ioreg') {
   print "<key>IOConsoleLocked</key>\n\t<", $s->{locked} ? 'true' : 'false', "/>\n";
 } elsif ($me eq 'osascript') {
-  if ("@ARGV" =~ /SACLockScreenImmediate/) { with($file, sub { $_[0]{locked} = 1 }) }
+  if ("@ARGV" =~ /SACLockScreenImmediate/) {
+    my $answer = ($ENV{STANDIN_DOMAIN} // '') eq 'Aqua' ? $s->{lock_answer} // 0 : 22;
+    with($file, sub { $_[0]{locked} = 1 }) if !$answer;
+    print "$answer\n";
+  }
   elsif ($ARGV[-1] eq 'look') {
     my ($other) = grep { $_ ne $s->{input} } @{ $s->{inputs} };
     print $json->encode({ now => $s->{input}, other => $other }), "\n";
   } else { with($file, sub { $_[0]{input} = $ARGV[-1] }) }
 } elsif ($me eq 'cua-driver') {
+  exit 127 if $s->{no_driver}; # As a shell says of a program that is not there.
+  if ("@ARGV" eq '--version') { print "cua-driver 0.86.0\n"; exit 0 }
   fails("cua-driver stand-in: @ARGV") if "@ARGV[0, 1]" ne 'permissions vnc';
-  fails('connection refused by 127.0.0.1:5900') if !$s->{sharing};
+  my $no = sub { fails("cua-driver permissions vnc: $_[0]") };
+  # Before it connects, `type-env` opens its log and makes it private.
+  if ($ARGV[2] eq 'type-env') {
+    $no->("environment variable $ARGV[3] is not set") if !defined $ENV{ $ARGV[3] };
+    my $log = $ENV{CUA_VNC_LOG} // "$ENV{HOME}/.cache/cua-driver/vnc-approvals.log";
+    $no->("cannot open the approval log $log: Operation not permitted (os error 1)") if $s->{no_log} || -e $log && !-f _;
+    make_path(dirname($log));
+    open(my $f, '>>', $log) && chmod(0600, $log) or $no->("cannot open the approval log $log: $!");
+  }
+  my (undef, $port) = split /:/, $ENV{CUA_VNC_SERVER} // '';
+  $no->('VNC connection failed: Connection refused (os error 61)') if !$s->{sharing} || ($port // 5900) != 5900;
   fails('the server refused the user or the password') if ($ENV{CUA_VNC_PASSWORD} // '') ne $s->{password};
   if ($ARGV[2] eq 'shot') { open(my $f, '>', $ARGV[3]) or die; print $f 'png' }
-  else { with($file, sub { $_[0]{locked} = 0 }) if ($ENV{ $ARGV[3] } // '') eq $s->{password} }
+  else {
+    # What is typed at an unlocked screen goes to whatever is open there.
+    with($file, sub { $_[0]{locked} or $_[0]{typed_unlocked} = 1; $_[0]{locked} = 0 if ($ENV{ $ARGV[3] } // '') eq $s->{password} });
+    open(my $f, '>>', $ENV{CUA_VNC_LOG}) or die; print $f "typed the value of $ARGV[3]\n";
+  }
 } elsif ($me eq 'macpermit') {
   my (undef, $verb, $app, @flags) = @ARGV;
   my @named = map { s/^--//r =~ tr/-/_/r } @flags;
@@ -148,4 +171,45 @@ if ($me eq 'networksetup') {
     if (!-e $at) { open(my $f, '>', $at) or die; print $f $empty; close $f }
     exec '/usr/bin/plutil', '-replace', $rest[0], $rest[1], $rest[2], $at;
   } else { fails("defaults stand-in: $verb") }
+} elsif ($me eq 'launchctl') {
+  my ($verb, $target, $plist) = @ARGV;
+  my $gui = "gui/$<";
+  if ($verb eq 'managername') { print $ENV{STANDIN_DOMAIN} // 'Background', "\n" }
+  elsif ($verb eq 'bootstrap') {
+    fails('Could not find domain for user gui: ' . $target =~ s{^gui/}{}r, 112) if $target ne $gui || $s->{no_console};
+    my $text = -f $plist ? `/usr/bin/plutil -convert json -o - '$plist'` : '';
+    my $job = eval { $json->decode($text) };
+    fails("Bootstrap failed: 5: Input/output error\nTry re-running the command as root for richer errors.", 5) if !$job || exists $s->{jobs}{ $job->{Label} };
+    # By a full path it would be the real program, and lock this very Mac.
+    my @run = @{ $job->{ProgramArguments} };
+    fails("launchctl stand-in: @run") if $run[0] ne '/bin/sh' || "@run[1 .. $#run]" =~ m{/osascript};
+    with($file, sub { $_[0]{jobs}{ $job->{Label} } = 0; 1 });
+    exit 0 if !$job->{RunAtLoad};
+    defined(my $pid = fork) or die "fork: $!\n";
+    if (!$pid) {
+      POSIX::setsid();
+      delete @ENV{qw(PERL5OPT PERL5LIB)};
+      @ENV{qw(STANDIN_DOMAIN PATH)} = ('Aqua', dirname($0) . ':/usr/bin:/bin');
+      open(STDIN, '<', '/dev/null');
+      open(STDOUT, '>>', $job->{StandardOutPath} // '/dev/null');
+      open(STDERR, '>>', $job->{StandardErrorPath} // '/dev/null');
+      with($file, sub { exists $_[0]{jobs}{ $job->{Label} } and $_[0]{jobs}{ $job->{Label} } = $$ }) or exit;
+      exec @run;
+    }
+  } else {
+    my $label = $target =~ s{^\Q$gui\E/}{}r;
+    if (!exists $s->{jobs}{$label}) {
+      fails('Boot-out failed: 3: No such process', 3) if $verb eq 'bootout';
+      fails("Bad request.\nCould not find service \"$label\" in domain for user gui: $<", 113);
+    }
+    if ($verb eq 'bootout') { my $pid = with($file, sub { delete $_[0]{jobs}{$label} }); kill TERM => -$pid if $pid }
+    elsif ($verb eq 'print') { print "$target = {\n}\n" }
+    else { fails("launchctl stand-in: $verb") }
+  }
+} elsif ($me eq 'nc') {
+  exit($ARGV[-1] == 5900 && $s->{sharing} ? 0 : 1);
+} elsif ($me eq 'dseditgroup') {
+  my $user = $ARGV[3];
+  if ($user eq 'nobody' || !$s->{admin}) { print "no $user is NOT a member of admin\n"; exit 67 }
+  print "yes $user is a member of admin\n";
 } elsif ($me ne 'caffeinate') { fails("no stand-in for $me") }

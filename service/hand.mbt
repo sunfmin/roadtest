@@ -483,13 +483,67 @@ let hand : String =
   #|  @states == 1 or die "cannot read whether the screen is locked\n";
   #|  $states[0] eq 'true'
   #|}
-  #|sub vnc { local @ENV{qw(CUA_VNC_SERVER CUA_VNC_USER CUA_VNC_PASSWORD CUA_VNC_LOG)} = ('127.0.0.1', (getpwuid $<)[0], $secret, '/dev/null');
-  #|  must('cua-driver', 'permissions', 'vnc', @_) }
+  #|# Only a program in the screen's own session can lock it, and one that came
+  #|# over SSH is in another. So the call is made by a job of that session, its
+  #|# file here and its label the change's id. It is looked up by its bare name:
+  #|# launchd gives a job the system's own PATH.
+  #|my $lock_call = q[ObjC.import('Foundation'); $.NSBundle.bundleWithPath('/System/Library/PrivateFrameworks/login.framework').load; ObjC.bindFunction('SACLockScreenImmediate', ['int', []]); $.SACLockScreenImmediate()];
+  #|sub job { hold("$kept/lock.plist", '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Label</key>' . join('',
+  #|    text($id), '<key>ProgramArguments</key><array>', (map { text($_) } '/bin/sh', '-c', 'osascript -l JavaScript -e "$1"; echo "ended $?"', 'sh', $lock_call),
+  #|    '</array><key>RunAtLoad</key><true/>', map { "<key>$_</key>" . text("$kept/lock.said") } 'StandardOutPath', 'StandardErrorPath') . '</dict></plist>') }
+  #|sub text { my $s = shift; my %as = ('&' => '&amp;', '<' => '&lt;', '>' => '&gt;'); $s =~ s/([&<>])/$as{$1}/g; "<string>$s</string>" }
+  #|# The file goes out of the way first: a launchctl still on its way finds none.
+  #|sub unload {
+  #|  !there("$kept/lock.plist") || rename("$kept/lock.plist", "$kept/lock.off") or die "cannot take the lock's job away: $!\n";
+  #|  return unless there("$kept/lock.off");
+  #|  my $job = "gui/$</$id"; said('launchctl', 'bootout', $job);
+  #|  until_so(10, sub { (said('launchctl', 'print', $job))[0] }) or die "the job that locks the screen is still there\n";
+  #|  gone_file($_) for "$kept/lock.said", "$kept/lock.off";
+  #|}
+  #|sub gone_file { my $p = shift; !there($p) || unlink($p) or die "$p: $!\n" }
+  #|sub lock_screen {
+  #|  make_path($kept, { mode => 0700 }); job(); my $said = '';
+  #|  my $ok = eval {
+  #|    must('launchctl', 'bootstrap', "gui/$<", "$kept/lock.plist");
+  #|    until_so(20, sub { $said = held("$kept/lock.said") if there("$kept/lock.said"); $said =~ /^ended \d+$/m }) or die "macOS did not run the job that locks the screen\n";
+  #|    $said =~ /^(-?\d+)$/m or die 'the call that locks the screen gave no answer: ' . ((split /\n/, $said)[0]) . "\n";
+  #|    !$1 or die "macOS refused to lock the screen: it answered $1\n";
+  #|    until_so(10, \&locked) or die "macOS did not lock the screen\n"; 1
+  #|  };
+  #|  my $why = $@; unload(); $ok or die $why;
+  #|}
+  #|# Screen Sharing's client keeps a log of what it types, and will not type
+  #|# without one it can make private. It and a picture are in a directory of
+  #|# the change's own, gone after; one cut off leaves it to `clean`.
+  #|sub sharing {
+  #|  my $do = shift; my $dir = "$kept/vnc"; gone($dir); make_path($kept, $dir, { mode => 0700 });
+  #|  my $ok = eval { $do->($dir); 1 }; my $why = $@; gone($dir); $ok or die $why;
+  #|}
+  #|sub vnc { my ($dir, $server, $password, @what) = @_;
+  #|  local @ENV{qw(CUA_VNC_SERVER CUA_VNC_USER CUA_VNC_PASSWORD CUA_VNC_LOG)} = ($server, (getpwuid $<)[0], $password, "$dir/log");
+  #|  must('cua-driver', 'permissions', 'vnc', @what) }
+  #|# All that unlocking needs, with nothing typed. A picture proves the
+  #|# server, the user and the password.
+  #|sub can_unlock { sharing(sub { my $dir = shift;
+  #|  vnc($dir, '127.0.0.1', $secret, 'shot', "$dir/screen.png");
+  #|  unlink "$dir/screen.png" or die "cannot remove the screen sharing check\n" }) }
+  #|# `type-env` opens its log before it connects: sent with no password to a
+  #|# port where nothing answers, it fails there, and the log it leaves proves
+  #|# the rest. Apart from the above, since what fails with a password is told
+  #|# without its words.
+  #|sub can_type { sharing(sub { my $dir = shift; local $ENV{ROADTEST_NOTHING} = 'nothing';
+  #|  eval { vnc($dir, '127.0.0.1:1', 'none', 'type-env', 'ROADTEST_NOTHING') };
+  #|  there("$dir/log") or die $@ || "`cua-driver` kept no log of its own\n" }) }
+  #|# What of it can be read with neither the password nor a file made.
+  #|sub unlock_look {
+  #|  (said('cua-driver', '--version'))[0] and die "`cua-driver` is not there\n";
+  #|  (said('nc', '-z', '-G', '3', '127.0.0.1', '5900'))[0] and die "Screen Sharing is not on\n"; 1
+  #|}
   #|sub unlock {
-  #|  return unless locked();
+  #|  unload(); return unless locked();
   #|  said('caffeinate', '-u', '-t', '2');
   #|  return unless locked(); # Its person may already have unlocked it while waking.
-  #|  vnc('type-env', 'CUA_VNC_PASSWORD');
+  #|  sharing(sub { vnc($_[0], '127.0.0.1', $secret, 'type-env', 'CUA_VNC_PASSWORD') });
   #|  until_so(15, sub { !locked() }) or die "the screen is still locked\n";
   #|}
   #|sub wake_set { must('pmset', '-g', 'sched') =~ /by '\Q$id\E'/ }
@@ -559,11 +613,8 @@ let hand : String =
   #|  'input-look' => \&inputs, 'permit-look' => sub { +{ holds(installed(@_)) } },
   #|  'asks-after-sleep' => sub { my (undef, $o, $e) = said('sysadminctl', '-screenLock', 'status'); "$o$e" =~ /screenLock is off/i ? JSON::PP::false : JSON::PP::true },
   #|  'can-admin' => sub { admin('/usr/bin/true'); 1 },
-  #|  'can-unlock' => sub {
-  #|    require File::Temp;
-  #|    my $dir = File::Temp::tempdir('roadtest-XXXXXXXX', DIR => ($ENV{TMPDIR} // '/tmp'), CLEANUP => 1);
-  #|    vnc('shot', "$dir/screen.png");
-  #|    unlink "$dir/screen.png" or die "cannot remove the screen sharing check\n"; 1 },
+  #|  'admin-look' => sub { my $user = (getpwuid $<)[0]; (said('dseditgroup', '-o', 'checkmember', '-m', $user, 'admin'))[0] and die "its user is not an administrator\n"; 1 },
+  #|  'unlock-look' => \&unlock_look,
   #|);
   #|my %does = (
   #|  quit => sub { quit(installed(@_)) }, aside => \&aside, place => \&place,
@@ -584,8 +635,7 @@ let hand : String =
   #|      hold("$kept/net", $cut && $back ? 'back' : 'failed to cut and restore the network');
   #|    }) },
   #|  'net-said' => sub { print -e "$kept/net" ? held("$kept/net") : 'set' },
-  #|  lock => sub { must('osascript', '-l', 'JavaScript', '-e', q{ObjC.import('Foundation'); $.NSBundle.bundleWithPath('/System/Library/PrivateFrameworks/login.framework').load; ObjC.bindFunction('SACLockScreenImmediate', ['int', []]); $.SACLockScreenImmediate()});
-  #|    until_so(10, \&locked) or die "macOS did not lock the screen\n" },
+  #|  'can-unlock' => \&can_unlock, 'can-type' => \&can_type, lock => \&lock_screen,
   #|  sleep => sub { my $seconds = shift; make_path($kept, { mode => 0700 });
   #|    my $when = POSIX::strftime('%m/%d/%y %H:%M:%S', localtime(time + $seconds));
   #|    hold("$kept/wake", $when); hold("$kept/slept", sleeptime());
@@ -620,7 +670,7 @@ let hand : String =
   #|        sum("$kept/replacement") eq held("$kept/installed") or die "the replacement app in `$kept` has changed\n";
   #|      }
   #|    }
-  #|    stop_apart(); make_path(dirname($ended), { mode => 0700 }); hold($ended, ''); gone($kept); unlink "$mark.new";
+  #|    stop_apart(); unload(); make_path(dirname($ended), { mode => 0700 }); hold($ended, ''); gone($kept); unlink "$mark.new";
   #|    for (changes_in(dirname($ended))) {
   #|      my $old = "$root/ended/$_"; unlink $old if there($old) && -f _ && -z _ && -M _ > 7
   #|    } },

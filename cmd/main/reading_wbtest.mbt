@@ -177,7 +177,9 @@ async test "a screen unlocked while waking is never sent the password" {
     assert_eq(bench.undo(), 0)
     let mac = bench.mac()
     assert_true(mac is { "locked": Number(0, ..), .. })
-    assert_false(mac.stringify().contains("type-env"))
+    // Before it locked, `type-env` was tried with no password and no server.
+    assert_false(mac.stringify().contains("\"type-env\",\"CUA_VNC_PASSWORD\""))
+    assert_false(mac is { "typed_unlocked": _, .. })
   })
 }
 
