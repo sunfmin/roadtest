@@ -127,8 +127,9 @@ async fn[T] World::change(
   change : Change,
   body : async () -> T,
   agreed~ : Bool = false,
+  expected? : String,
 ) -> T {
-  self.change_from(device, act, change, agreed~, _ => body())
+  self.change_from(device, act, change, agreed~, expected?, _ => body())
 }
 
 ///|
@@ -141,6 +142,7 @@ async fn[T] World::change_from(
   change : Change,
   body : async (String) -> T,
   agreed~ : Bool = false,
+  expected? : String,
 ) -> T {
   if self.device(device.name, act, agreed~) != device {
     refuse(
@@ -157,6 +159,15 @@ async fn[T] World::change_from(
     what="reading what is to be changed",
     limit=undo_limit,
   )
+  // The way back was chosen from a previous reading. It must still
+  // describe exactly what we are about to record.
+  if expected is Some(was) && before != was {
+    refuse(
+      Failed,
+      "the state of `\{device.name}` changed before it could be recorded",
+      "check its current state before trying again",
+    )
+  }
   let owner = self.me()
   // Two commands at once: the store lets one of them in.
   let undo = self.store.write(dry_run=false, tx => {

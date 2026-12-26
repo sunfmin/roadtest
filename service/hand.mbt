@@ -438,12 +438,18 @@ let hand_actions : String =
   #|  $ok
   #|}
   #|
-  #|sub locked { must('ioreg', '-n', 'Root', '-d1', '-a') =~ m{<key>IOConsoleLocked</key>\s*<true/>} }
+  #|sub locked {
+  #|  my @states = must('ioreg', '-n', 'Root', '-d1', '-a') =~ m{<key>IOConsoleLocked</key>\s*<(true|false)\s*/>}g;
+  #|  @states == 1 or die "cannot read whether the screen is locked\n";
+  #|  $states[0] eq 'true'
+  #|}
   #|sub vnc { local @ENV{qw(CUA_VNC_SERVER CUA_VNC_USER CUA_VNC_PASSWORD CUA_VNC_LOG)} = ('127.0.0.1', (getpwuid $<)[0], $secret, '/dev/null');
   #|  must('cua-driver', 'permissions', 'vnc', @_) }
   #|sub unlock {
   #|  return unless locked();
-  #|  said('caffeinate', '-u', '-t', '2'); vnc('type-env', 'CUA_VNC_PASSWORD');
+  #|  said('caffeinate', '-u', '-t', '2');
+  #|  return unless locked(); # Its person may already have unlocked it while waking.
+  #|  vnc('type-env', 'CUA_VNC_PASSWORD');
   #|  until_so(15, sub { !locked() }) or die "the screen is still locked\n";
   #|}
   #|sub wake_set { must('pmset', '-g', 'sched') =~ /by '\Q$id\E'/ }
@@ -464,8 +470,11 @@ let hand_actions : String =
   #|  return JSON.stringify({ now, other: other ? other.id : null });
   #|}
   #|JS
-  #|sub inputs { $json->decode(must('osascript', '-l', 'JavaScript', '-e', $input, 'look')) }
-  #|sub choose { my $to = shift; must('osascript', '-l', 'JavaScript', '-e', $input, 'select', $to);
+  #|sub inputs { my $a = $json->decode(must('osascript', '-l', 'JavaScript', '-e', $input, 'look'));
+  #|  length($a->{now} // '') or die "cannot read the current input method\n"; $a }
+  #|sub choose { my ($to, $from) = @_; my $now = inputs()->{now};
+  #|  return if $now eq $to; $now eq $from or die "the input method changed again\n";
+  #|  must('osascript', '-l', 'JavaScript', '-e', $input, 'select', $to);
   #|  until_so(5, sub { inputs()->{now} eq $to }) or die "the input method `$to` was not taken\n"; }
   #|
   #|# macpermit's answer; 40 is one that stopped short and says why.
@@ -474,7 +483,20 @@ let hand_actions : String =
   #|  if ($code) { my ($p) = grep { $_->{why} } @{ $a->{permissions} // [] };
   #|    die 'macpermit: ' . ($p ? "$p->{why}; $p->{left}" : $a->{error} // "it exited $code") . "\n" }
   #|  $a }
-  #|sub holds { my $app = shift; map { ($_->{permission} => $_->{state}) } @{ permit('status', $app)->{holds} // [] } }
+  #|sub holds {
+  #|  my $app = shift; my $a = permit('status', $app);
+  #|  if (defined(my $path = $a->{app}{path})) {
+  #|    utf8::encode($path); $path eq $app or die "macpermit reported another app's permissions\n";
+  #|  }
+  #|  ref $a->{holds} eq 'ARRAY' or die "macpermit did not report the app's permissions\n";
+  #|  my %states;
+  #|  for (@{ $a->{holds} }) {
+  #|    my ($p, $s) = @$_{qw(permission state)};
+  #|    length($p // '') && length($s // '') && !exists $states{$p} or die "unclear permission status\n";
+  #|    $states{$p} = $s;
+  #|  }
+  #|  %states
+  #|}
   #|
   #|my %reads = (
   #|  placed => \&placed,
@@ -526,7 +548,9 @@ let hand_actions : String =
   #|    apart(sub { sleep 1; said('pmset', 'sleepnow') }) },
   #|  slept => sub { print sleeptime() > held("$kept/slept") && !wake_set() ? 'yes' : 'no' },
   #|  'input-other' => \&choose,
-  #|  'permit-off' => sub { my $app = installed(splice @_, 0, 3); my @p = @_; permit('off', $app, map { "--$_" } map { tr/_/-/r } @p);
+  #|  'permit-off' => sub { my $app = installed(splice @_, 0, 3); my @p = @_; my %before = holds($app);
+  #|    ($before{$_} // '') eq 'on' or die "a permission changed before it could be switched off\n" for @p;
+  #|    permit('off', $app, map { "--$_" } map { tr/_/-/r } @p);
   #|    my %h = holds($app); /^(off|absent)$/ or die "a permission is still on\n" for map { $h{$_} // 'absent' } @p },
   #|);
   #|my %backs = (
@@ -536,7 +560,10 @@ let hand_actions : String =
   #|  unlock => \&unlock,
   #|  'sleep-back' => sub { stop_apart(); admin('pmset', 'schedule', 'cancel', 'wake', held("$kept/wake"), $id) if -e "$kept/wake" && wake_set(); unlock() if $_[0] eq 'unlocked' },
   #|  'input-back' => \&choose,
-  #|  'permit-on' => sub { my $app = installed(splice @_, 0, 3); permit('on', $app, map { "--$_" } map { tr/_/-/r } @_) },
+  #|  'permit-on' => sub { my $app = installed(splice @_, 0, 3); my %h = holds($app);
+  #|    my @off = grep { ($h{$_} // '') ne 'on' } @_;
+  #|    ($h{$_} // 'absent') =~ /^(off|absent)\z/ or die "a permission changed again; check it by hand\n" for @off;
+  #|    permit('on', $app, map { "--$_" } map { tr/_/-/r } @off) if @off },
   #|  # Only once all is back; a change that comes to it later finds the door shut.
   #|  clean => sub {
   #|    !there($mark) && !there("$kept/manifest") or die "it is still aside\n";
@@ -701,7 +728,7 @@ async fn World::close_app(
     back=("open", [..which, move]),
     left=true,
   )
-  self.change(device, act, change, agreed~, () => {
+  self.change(device, act, change, agreed~, expected="open\n", () => {
     self.by_hand(device, "quit", [id, ..which], what="closing the app")
     |> ignore
   })

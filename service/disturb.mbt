@@ -89,6 +89,7 @@ async fn Trouble::make(
   change : Change,
   verb : (String, Array[String]),
   read : String,
+  expected~ : String,
   fix? : String,
 ) -> @core.Answer {
   if self.dry_run {
@@ -99,6 +100,7 @@ async fn Trouble::make(
     Disturb(self.condition),
     change,
     agreed=self.agreed,
+    expected~,
     async fn() {
       self.world.by_hand(
         self.device,
@@ -134,7 +136,12 @@ async fn Trouble::kill(self : Trouble) -> @core.Answer {
     back=("open", self.which),
     left=self.seconds is None,
   )
-  self.make(change, ("kill", self.which), "its processes ended")
+  self.make(
+    change,
+    ("kill", self.which),
+    "its processes ended",
+    expected="open\n",
+  )
 }
 
 ///|
@@ -157,10 +164,15 @@ async fn Trouble::input_method(self : Trouble) -> @core.Answer {
     self.id,
     what="the input method was `\{now}`, and is `\{other}`",
     read=("input", []),
-    back=("input-back", [now]),
+    back=("input-back", [now, other]),
     left=self.seconds is None,
   )
-  self.make(change, ("input-other", [other]), "the input method is `\{other}`")
+  self.make(
+    change,
+    ("input-other", [other, now]),
+    "the input method is `\{other}`",
+    expected="\{now}\n",
+  )
 }
 
 ///|
@@ -225,6 +237,7 @@ async fn Trouble::permission_off(
     change,
     ("permit-off", [..self.which, ..on]),
     "\{names} off; the app sees it once it is opened again",
+    expected=on.map(name => "\{name} on\n").join(""),
     fix=by_hand,
   )
 }
@@ -270,7 +283,7 @@ async fn Trouble::lock(self : Trouble) -> @core.Answer {
     password=true,
     left=self.seconds is None,
   )
-  self.make(change, ("lock", []), "the screen is locked")
+  self.make(change, ("lock", []), "the screen is locked", expected="unlocked\n")
 }
 
 ///|
@@ -364,7 +377,8 @@ async fn Trouble::network_off(self : Trouble) -> @core.Answer {
     password=secret is Some(_),
     left=false,
   )
-  self.world.change(self.device, Disturb(NetworkOff), change, async fn() {
+  let expected = things.map(thing => "\{thing} on\n").join("")
+  self.world.change(self.device, Disturb(NetworkOff), change, expected~, async fn() {
     self.world.by_hand(
       self.device,
       "net-cut",
@@ -441,7 +455,8 @@ async fn Trouble::sleep(self : Trouble) -> @core.Answer {
     password=true,
     left=false,
   )
-  self.world.change(self.device, Disturb(Sleep), change, async fn() {
+  let expected = "\{locked}, wake not set\n"
+  self.world.change(self.device, Disturb(Sleep), change, expected~, async fn() {
     self.world.by_hand(
       self.device,
       "sleep",
