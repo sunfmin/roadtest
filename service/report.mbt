@@ -21,82 +21,58 @@ async fn World::compared(
   run : RunRow,
   app : @project.App,
 ) -> Compared {
-  let rows = self.store.read(tx => figures_rows(tx, run.id))
-  let row = run.counted(rows)
-  let taken = row.bind(row => @measure.Figures::read(row.figures))
-  let last = last_release(run.project, run.version)
+  let (raw, other) = self.latest_take(run)
+  let taken = @measure.Figures::read(raw)
+  let last = release_for(run)
+  let found = observers_of(raw)
   let figures : Array[@report.Figure] = []
-  if row is None &&
-    rows.last() is Some(other) &&
-    @measure.Figures::read(other.figures) is Some(uncounted) {
-    for value in uncounted.values {
+  let missing = (name, why, before) => {
+    if !figures.iter().any(it => it.name == name) {
       figures.push({
-        name: value.name,
+        name,
         title: None,
         now: None,
-        before: None,
+        before,
         judged: NotComparable,
-        why: Some(OtherBuild),
+        why: Some(why),
       })
+    }
+  }
+  if other is Some(row) &&
+    @measure.Figures::read(row.figures) is Some(uncounted) {
+    for value in uncounted.values {
+      missing(value.name, OtherBuild, None)
     }
   }
   if taken is Some(taken) {
     for value in taken.values {
       figures.push(beside(value, taken.conditions, last, app))
     }
-    if taken.values.length() == 0 &&
-      row is Some(row) &&
-      row.figures is { "without": Object(without), .. } {
-      let found = observers_of(row.figures)
+  }
+  if raw is { "without": Object(without), .. } {
+    if taken is Some(taken) && taken.values.length() == 0 {
       for name, _ in without {
-        if !observed_by(found, line=app.of_line(name)) {
-          continue
+        if observed_by(found, line=app.of_line(name)) {
+          missing(name, Observed, None)
         }
-        figures.push({
-          name,
-          title: None,
-          now: None,
-          before: None,
-          judged: NotComparable,
-          why: Some(Observed),
-        })
+      }
+    }
+    // A lost reading counts against a full run. A missed repeat alone does not.
+    if run.kind is Full && last is Some((_, earlier)) {
+      for old in earlier.values {
+        if without.contains(old.name) {
+          missing(old.name, NotMeasured, Some((old.repeats.median, old.unit)))
+        }
       }
     }
   }
-  // A reading lost this time must not disappear from the verdict.
-  // One missed repeat alone does not mean the figure was lost.
-  if run.kind is Full &&
-    row is Some(row) &&
-    row.figures is { "without": Object(without), .. } &&
-    last is Some((_, earlier)) {
-    for old in earlier.values {
-      if without.contains(old.name) &&
-        !figures.iter().any(it => it.name == old.name) {
-        figures.push({
-          name: old.name,
-          title: None,
-          now: None,
-          before: Some((old.repeats.median, old.unit)),
-          judged: NotComparable,
-          why: Some(NotMeasured),
-        })
-      }
-    }
-  }
-  for floor in app.floors {
-    if run.kind is Full && !figures.iter().any(it => it.name == floor.figure) {
-      figures.push({
-        name: floor.figure,
-        title: None,
-        now: None,
-        before: None,
-        judged: NotComparable,
-        why: Some(NotMeasured),
-      })
+  if run.kind is Full {
+    for floor in app.floors {
+      missing(floor.figure, NotMeasured, None)
     }
   }
   let observers : Array[String] = []
-  for it in row.map_or([], row => observers_of(row.figures)) {
+  for it in found {
     if it is { "process": String(name), .. } && !observers.contains(name) {
       observers.push(name)
     }
@@ -110,12 +86,6 @@ async fn World::compared(
 }
 
 ///|
-/// The newest of `rows` taken on the build of the run.
-fn RunRow::counted(self : RunRow, rows : Array[FiguresRow]) -> FiguresRow? {
-  rows.filter(row => self.uncounted(row.build) is None).last()
-}
-
-///|
 /// `value` beside the last release's.
 fn beside(
   value : @measure.Figure,
@@ -123,15 +93,7 @@ fn beside(
   last : (String, @measure.Figures)?,
   app : @project.App,
 ) -> @report.Figure {
-  let floor = app.floors
-    .iter()
-    .find_first(it => it.figure == value.name)
-    .map(it => @measure.Floor::{ at_least: it.at_least, at_most: it.at_most, })
-  let before = last.map_or(now, it => it.1.conditions)
-  let old = last.bind(it => {
-    it.1.values.iter().find_first(old => old.name == value.name)
-  })
-  let compared = @measure.compare(value, old, now~, before~, floor?)
+  let (old, _, compared) = comparison(value, now, last, app)
   let judged : @run.Judged = if compared.under_floor {
     UnderFloor
   } else {
@@ -158,7 +120,8 @@ fn beside(
         Some(NotBefore)
       } else if few(value) || (old is Some(old) && few(old)) {
         Some(TooFew)
-      } else if now.devices != before.devices {
+      } else if last is Some((_, prior)) &&
+        now.devices != prior.conditions.devices {
         Some(OtherDevices)
       } else {
         Some(OtherLine)
@@ -172,41 +135,6 @@ fn beside(
     judged,
     why,
   }
-}
-
-///|
-/// Where a project keeps what its releases measured, under its repository.
-let releases_path : String = "roadtest/releases"
-
-///|
-/// The newest release of the project `dir` before `version` that has
-/// figures, and these. A file that is no release is passed over.
-async fn last_release(
-  dir : String,
-  version : String,
-) -> (String, @measure.Figures)? {
-  let at = "\{dir}/\{releases_path}"
-  if !@fs.exists(at) {
-    return None
-  }
-  let mut last : (String, @measure.Figures)? = None
-  for file in @fs.readdir(at) {
-    guard file.has_suffix(".json") else { continue }
-    let json = @json.parse(@fs.read_text("\{at}/\{file}")) catch {
-      error if @async.is_being_cancelled() => raise error
-      _ => continue
-    }
-    guard json is { "app_version": String(one), "figures": kept, .. } &&
-      @finding.newer(version, than=one) &&
-      @measure.Figures::read(kept) is Some(figures) else {
-      continue
-    }
-    if last is None ||
-      (last is Some((best, _)) && @finding.newer(one, than=best)) {
-      last = Some((one, figures))
-    }
-  }
-  last
 }
 
 ///|

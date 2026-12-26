@@ -30,81 +30,123 @@ async fn answer_measure(
 }
 
 ///|
-/// Only a named file under the project's releases. No file named by
-/// the caller can lead out of it.
-async fn release_for(
-  dir : String,
-  version : String,
-) -> (String, @measure.Figures) {
-  guard @run.file_name(version) is Some(file) else {
-    refuse(
-      Usage,
-      "the version cannot name a release file",
-      "give `--against` a version or leave it out for the last release",
-    )
-  }
-  let json = @json.parse(@fs.read_text("\{dir}/\{releases_path}/\{file}")) catch {
+let releases_path : String = "roadtest/releases"
+
+///|
+async fn read_release(path : String) -> (String, @measure.Figures)? {
+  let json = @json.parse(@fs.read_text(path)) catch {
     error if @async.is_being_cancelled() => raise error
-    _ => Json::null()
+    _ => return None
   }
-  guard json is { "app_version": String(found), "figures": kept, .. } &&
-    found == version &&
-    @measure.Figures::read(kept) is Some(figures) else {
-    refuse(
-      NotThere,
-      "no figures for version \{version} in \{releases_path}/\{file}",
-      "name a release with figures or leave out `--against` for the last one",
-    )
+  guard json is { "app_version": String(version), "figures": kept, .. } else {
+    return None
   }
-  (version, figures)
+  @measure.Figures::read(kept).map(figures => (version, figures))
 }
 
 ///|
-/// As in the report, compare what was measured last. Never pool
-/// repeats from separate takes whose bare lines may have changed.
+/// The latest earlier release with figures, or exactly the version named.
+/// Only a release file name can come from the caller.
+async fn release_for(
+  run : RunRow,
+  version~ : String = "last",
+) -> (String, @measure.Figures)? {
+  let at = "\{run.project}/\{releases_path}"
+  if version != "last" {
+    guard @run.file_name(version) is Some(file) else {
+      refuse(
+        Usage,
+        "the version cannot name a release file",
+        "give `--against` a version or leave it out for the last release",
+      )
+    }
+    guard read_release("\{at}/\{file}") is Some((found, figures)) &&
+      found == version else {
+      refuse(
+        NotThere,
+        "no figures for version \{version} in \{releases_path}/\{file}",
+        "name a release with figures or leave out `--against` for the last one",
+      )
+    }
+    return Some((version, figures))
+  }
+  if !@fs.exists(at) {
+    return None
+  }
+  let mut last : (String, @measure.Figures)? = None
+  for file in @fs.readdir(at) {
+    guard file.has_suffix(".json") &&
+      read_release("\{at}/\{file}") is Some((one, figures)) &&
+      @finding.newer(run.version, than=one) else {
+      continue
+    }
+    if last is None ||
+      (last is Some((best, _)) && @finding.newer(one, than=best)) {
+      last = Some((one, figures))
+    }
+  }
+  last
+}
+
+///|
+/// The latest take on the run's build. If none counts, keep the latest
+/// other take to explain why. Never pool repeats from separate takes.
+fn World::latest_take(self : World, run : RunRow) -> (Json, FiguresRow?) raise {
+  let rows = self.store.read(tx => figures_rows(tx, run.id))
+  for row in rows.rev_iter() {
+    if run.uncounted(row.build) is None {
+      return (row.figures, None)
+    }
+  }
+  (Json::null(), rows.last())
+}
+
+///|
+fn comparison(
+  value : @measure.Figure,
+  now : @measure.Conditions,
+  last : (String, @measure.Figures)?,
+  app : @project.App,
+) -> (@measure.Figure?, @project.Floor?, @measure.Comparison) {
+  let old = last.bind(it => {
+    it.1.values.iter().find_first(f => f.name == value.name)
+  })
+  let floor = app.floors.iter().find_first(it => it.figure == value.name)
+  let limit = floor.map(f => @measure.Floor::{
+    at_least: f.at_least,
+    at_most: f.at_most,
+  })
+  let before = last.map_or(now, it => it.1.conditions)
+  (old, floor, @measure.compare(value, old, now~, before~, floor?=limit))
+}
+
+///|
 async fn World::compare_figures(
   self : World,
   run : RunRow,
   app : @project.App,
   against : String,
 ) -> @core.Answer {
-  let rows = self.store.read(tx => figures_rows(tx, run.id))
-  let counted = run.counted(rows)
-  if counted is None &&
-    rows.last() is Some(row) &&
-    run.uncounted(row.build) is Some(why) {
+  let (raw, other) = self.latest_take(run)
+  if other is Some(row) && run.uncounted(row.build) is Some(why) {
     refuse(
       OtherBuild,
       "the figures of this run do not count: \{why}",
       "install the build of the run, then `\{@core.binary} measure take`",
     )
   }
-  guard counted is Some(row) &&
-    @measure.Figures::read(row.figures) is Some(taken) else {
+  guard @measure.Figures::read(raw) is Some(taken) else {
     refuse(
       NotThere,
       "no figures were taken in this run",
       "run `\{@core.binary} measure take` first",
     )
   }
-  let last = if against == "last" {
-    last_release(run.project, run.version)
-  } else {
-    Some(release_for(run.project, against))
-  }
+  let last = release_for(run, version=against)
   let now = taken.conditions
-  let before = last.map_or(now, it => it.1.conditions)
   let comparisons : Map[String, Json] = Map([])
   for value in taken.values {
-    let old = last.bind(it => {
-      it.1.values.iter().find_first(f => f.name == value.name)
-    })
-    let floor = app.floors.iter().find_first(it => it.figure == value.name)
-    let limit = floor.map(f => @measure.Floor::{
-      at_least: f.at_least,
-      at_most: f.at_most,
-    })
-    let c = @measure.compare(value, old, now~, before~, floor?=limit)
+    let (old, floor, c) = comparison(value, now, last, app)
     comparisons[value.name] = {
       "unit": Json(value.unit),
       "better": Json(value.better),
@@ -124,7 +166,7 @@ async fn World::compare_figures(
       "under_floor": Json(c.under_floor),
     }
   }
-  if row.figures is { "without": Object(without), .. } {
+  if raw is { "without": Object(without), .. } {
     for name, why in without {
       if !comparisons.contains(name) {
         let old = last.bind(it => {
@@ -160,7 +202,7 @@ async fn World::compare_figures(
     "line": Json(now.line),
     "previous_line": @help.nullable(last.map(it => it.1.conditions.line)),
     "observed": Json(taken.observed()),
-    "observers": Json(observers_of(row.figures)),
+    "observers": Json(observers_of(raw)),
     "fix": if taken.observed() {
       Json(observer_fix)
     } else if last is Some((_, old)) && old.observed() {
