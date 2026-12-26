@@ -9,7 +9,7 @@ test "median and spread are in the original unit even near the largest reading" 
 }
 
 ///|
-test "no margin until three repeats, then the measured spread even when zero" {
+test "the margin of a figure comes from repeated runs, never from a guess" {
   assert_eq(@measure.repeats([]), None)
   assert_eq(@measure.repeats([1, -1, 2]), None)
   guard @measure.repeats([0]) is Some(one) &&
