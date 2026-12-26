@@ -15,7 +15,7 @@ async fn Measuring::scene(
 ///|
 async test "before it measures and as it ends the tool looks on each device for observers" {
   measuring(far=true, async fn(m) {
-    m.start("2.0", far=true)
+    m.start("2.0")
     let take = m.take(1)
     assert_true(
       take
@@ -68,7 +68,7 @@ async test "the tool names the observer here and never ends another's session" {
 async test "a process moving much over the line on the far side is an observer" {
   measuring(far=true, async fn(m) {
     m.scene("busy", far=true)
-    m.start("1.0", far=true)
+    m.start("1.0")
     let take = m.take(1)
     guard take
       is {

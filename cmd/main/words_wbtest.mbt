@@ -1,20 +1,4 @@
 ///|
-/// What the real binary answers `args` alone, no `--json` added: its exit
-/// code, stdout and stderr. Its own, not `run`'s, so it compiles beside a
-/// `main_wbtest.mbt` the tool keeps.
-async fn in_words(args : Array[String]) -> (Int32, String, String) {
-  let ran = @process.run(
-    binary(),
-    args,
-    stdin=Empty,
-    stdout=Collect,
-    stderr=Collect,
-    accepted_exit_code=_ => true,
-  )
-  (ran.exit_code, ran.stdout_text(), ran.stderr_text())
-}
-
-///|
 async test "an empty list is answered in words" {
   with_store(db => {
     for
@@ -24,15 +8,15 @@ async test "an empty list is answered in words" {
         "undo all": "nothing to put back\n",
       } {
       let args = args.split(" ").map(word => word.to_owned()).collect()
-      assert_eq(in_words([..args, "--db", db]), (0, words, ""))
+      assert_eq(run([..args, "--db", db], words=true), (0, words, ""))
     }
   })
 }
 
 ///|
 async test "a refusal in words is an error and a fix line, a text of several lines as many, the exit code --json's" {
-  assert_eq(in_words(["nosuch"]).0, 2)
-  let (code, out, err) = in_words(["help", "no\nsuch"])
+  assert_eq(run(["nosuch"], words=true).0, 2)
+  let (code, out, err) = run(["help", "no\nsuch"], words=true)
   assert_eq((code, err), (2, ""))
   let lines = out.split("\n").map(line => line.to_owned()).collect()
   assert_eq(lines[:2].to_owned(), ["error:", "  no topic `no"])

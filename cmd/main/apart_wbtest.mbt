@@ -23,7 +23,7 @@ async fn Bench::cut_during(
   self.sh(
     (
       $|cd project
-      $|\{@device.quoted(self.exe)} --json disturb \{condition} --device spare &
+      $|\{@device.quoted(binary.wait())} --json disturb \{condition} --device spare &
       $|pid=$!
       $|for i in $(seq 200); do test -e "$HOME/begun" && break; sleep 0.05; done
       $|kill -KILL "$pid"

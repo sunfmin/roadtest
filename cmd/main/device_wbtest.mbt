@@ -1,27 +1,17 @@
 ///|
-/// What the binary answers `args` with `--json` on the store `db`, this
-/// test's stand-ins alone on its `PATH`: its exit code and its JSON.
+/// Run on a scratch store with only this test's stand-ins in reach.
 async fn told(
-  exe : String,
   db : String,
   args : Array[String],
-  path~ : String = "/usr/bin:/bin",
+  env~ : Map[String, String] = { "PATH": "/usr/bin:/bin" },
 ) -> (Int32, Json) {
-  let ran = @process.run(
-    exe,
-    ["--json", "--db", db, ..args],
-    extra_env={ "PATH": path },
-    stdin=Empty,
-    stdout=Collect,
-    stderr=Collect,
-    accepted_exit_code=_ => true,
-  )
-  assert_eq(ran.stderr_text(), "")
-  let json = @json.parse(ran.stdout_text())
+  let (code, out, err) = run(["--db", db, ..args], env~)
+  assert_eq(err, "")
+  let json = @json.parse(out)
   // Every answer reads back as the one it is.
   let answer : @core.Answer = @json.from_json(json)
   assert_eq(ToJson::to_json(answer), json)
-  (ran.exit_code, json)
+  (code, json)
 }
 
 ///|
@@ -35,16 +25,15 @@ fn code_of(json : Json) -> String {
 
 ///|
 async test "a device is added once, listed, and removed, each write answering the command that takes it back" {
-  let exe = binary()
   with_store(async fn(db) {
     let add = [
       "device", "add", "spare", "--platform", "mac", "--tier", "free", "--reach",
       "local",
     ]
-    let (_, dry) = told(exe, db, [..add, "--dry-run"])
+    let (_, dry) = told(db, [..add, "--dry-run"])
     assert_true(dry is { "would": { "changed": True, .. }, .. })
-    assert_true(told(exe, db, ["device", "list"]).1 is { "devices": [], .. })
-    let (code, first) = told(exe, db, add)
+    assert_true(told(db, ["device", "list"]).1 is { "devices": [], .. })
+    let (code, first) = told(db, add)
     assert_eq(code, 0)
     assert_true(
       first
@@ -56,18 +45,18 @@ async test "a device is added once, listed, and removed, each write answering th
       },
       msg=first.stringify(),
     )
-    let (_, again) = told(exe, db, add)
+    let (_, again) = told(db, add)
     assert_true(
       again is { "changed": False, .. } && !again.stringify().contains("undo"),
     )
-    let (code, other) = told(exe, db, [
+    let (code, other) = told(db, [
       "device", "add", "spare", "--platform", "mac", "--tier", "own", "--reach",
       "local",
     ])
     assert_eq((code, code_of(other)), (9, "device_exists"))
-    let (_, checked) = told(exe, db, ["device", "check", "spare"])
+    let (_, checked) = told(db, ["device", "check", "spare"])
     assert_true(checked is { "answers": True, "why": Null, .. })
-    let (_, removed) = told(exe, db, ["device", "remove", "spare"])
+    let (_, removed) = told(db, ["device", "remove", "spare"])
     assert_true(
       removed
       is {
@@ -80,14 +69,13 @@ async test "a device is added once, listed, and removed, each write answering th
       },
       msg=removed.stringify(),
     )
-    let (code, gone) = told(exe, db, ["device", "check", "spare"])
+    let (code, gone) = told(db, ["device", "check", "spare"])
     assert_eq((code, code_of(gone)), (8, "unknown_device"))
   })
 }
 
 ///|
 async test "which devices there are is in the host's store and never in the project" {
-  let exe = binary()
   @scratch.with_dir("project", async fn(root) {
     let (db, project) = ("\{root}/store.db", "\{root}/project")
     @fs.mkdir("\{project}/roadtest", recursive=true)
@@ -98,14 +86,12 @@ async test "which devices there are is in the host's store and never in the proj
       create_mode=CreateNew,
     )
     let before = @fs.read_text(file)
-    told(exe, db, [
+    told(db, [
       "device", "add", "spare", "--platform", "mac", "--tier", "free", "--reach",
       "local",
     ])
     |> ignore
-    let (code, checked) = told(exe, db, [
-      "project", "check", "--project", project,
-    ])
+    let (code, checked) = told(db, ["project", "check", "--project", project])
     assert_eq(code, 0)
     assert_true(
       checked is { "app": { "name": String("Example"), .. }, .. },
@@ -119,11 +105,10 @@ async test "which devices there are is in the host's store and never in the proj
 
 ///|
 async test "a project with faults is refused with one for each, a directory that is none no_project" {
-  let exe = binary()
   @scratch.with_dir("project", async fn(root) {
     let db = "\{root}/store.db"
     let check = ["project", "check", "--project", root]
-    let (code, none) = told(exe, db, check)
+    let (code, none) = told(db, check)
     assert_eq((code, code_of(none)), (15, "no_project"))
     @fs.mkdir("\{root}/roadtest")
     @fs.write_text(
@@ -131,11 +116,11 @@ async test "a project with faults is refused with one for each, a directory that
       "{\"kind\":\"roadtest.app\",\"version\":1,\"platform\":\"iphone\",\"bundle_id\":\"com.example.app\",\"spare\":1}",
       create_mode=CreateNew,
     )
-    let (code, bad) = told(exe, db, check)
+    let (code, bad) = told(db, check)
     assert_eq((code, code_of(bad)), (16, "bad_project"))
     assert_true(bad is { "faults": [_, _], .. }, msg=bad.stringify())
     // `doctor` names them too.
-    let (code, lacks) = told(exe, db, ["doctor", "--project", root])
+    let (code, lacks) = told(db, ["doctor", "--project", root])
     assert_eq(code, 0)
     assert_true(lacks.stringify().contains("there is no `spare`"))
   })
@@ -143,12 +128,11 @@ async test "a project with faults is refused with one for each, a directory that
 
 ///|
 async test "undo all with nothing open does nothing, and an unknown device is refused" {
-  let exe = binary()
   with_store(async fn(db) {
-    assert_eq(told(exe, db, ["undo", "all"]), (0, { "done": [], "left": [] }))
-    let (_, undos) = told(exe, db, ["undo", "list"])
+    assert_eq(told(db, ["undo", "all"]), (0, { "done": [], "left": [] }))
+    let (_, undos) = told(db, ["undo", "list"])
     assert_true(undos is { "undos": [], .. })
-    let (code, refused) = told(exe, db, ["undo", "list", "--device", "nosuch"])
+    let (code, refused) = told(db, ["undo", "list", "--device", "nosuch"])
     assert_eq((code, code_of(refused)), (8, "unknown_device"))
   })
 }

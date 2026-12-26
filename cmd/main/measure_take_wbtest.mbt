@@ -3,7 +3,7 @@
 /// stand-in. Each end of the SSH reach has its own home and counters.
 priv struct Measuring {
   root : String
-  program : String
+  far : Bool
   env : Map[String, String]
 }
 
@@ -13,25 +13,13 @@ async fn Measuring::ask(
   args : Array[String],
   refused? : String,
 ) -> Json {
-  let ran = @process.run(
-    self.program,
-    ["--json", "--db", "\{self.root}/store.db", ..args],
-    extra_env=self.env,
-    stdin=Empty,
-    stdout=Collect,
-    stderr=Collect,
-    accepted_exit_code=_ => true,
-  )
-  assert_eq(ran.stderr_text(), "")
-  let json = @json.parse(ran.stdout_text())
-  let answer : @core.Answer = @json.from_json(json)
-  assert_eq(Json(answer), json)
+  let (exit, json) = told("\{self.root}/store.db", args, env=self.env)
   match refused {
     Some(code) => {
-      assert_true(ran.exit_code != 0)
+      assert_true(exit != 0)
       assert_eq(code_of(json), code, msg=json.stringify())
     }
-    None => assert_eq(ran.exit_code, 0, msg=json.stringify())
+    None => assert_eq(exit, 0, msg=json.stringify())
   }
   json
 }
@@ -40,7 +28,6 @@ async fn Measuring::ask(
 async fn Measuring::start(
   self : Measuring,
   version : String,
-  far~ : Bool = false,
   there~ : String = version,
 ) -> Unit {
   for home, version in { "near": version, "far": there } {
@@ -62,7 +49,7 @@ async fn Measuring::start(
       "private-one",
       "--project",
       self.root,
-      ..if far {
+      ..if self.far {
         ["--far", "private-two"]
       } else {
         []
@@ -168,13 +155,8 @@ async fn measuring(
   running~ : Bool = true,
   far~ : Bool = false,
 ) -> Unit {
-  let exe = binary()
-  @scratch.with_dir("measure", async fn(root) {
-    let root = @fs.realpath(root)
-    @fs.mkdir("\{root}/bin")
+  with_fixture("measure", async fn(root) {
     @fs.mkdir("\{root}/roadtest")
-    @fs.symlink(target=@fs.realpath("tests/standins/ssh"), "\{root}/bin/ssh")
-    assert_true(@fs.can_execute("\{root}/bin/ssh"))
     for
       name in [
         "pgrep", "ps", "open", "kill", "cua-driver", "fixture-status", "route", "networksetup",
@@ -211,7 +193,7 @@ async fn measuring(
     }
     @fs.write_text("\{root}/ssh.json", remote.stringify())
     let m : Measuring = {
-      program: exe,
+      far,
       root,
       env: {
         "PATH": "\{root}/bin:/usr/bin:/bin",
@@ -267,7 +249,7 @@ async test "measure take counts the app and its helpers and puts a fresh launch 
 ///|
 async test "measure take measures the bare line in the same minute as the app" {
   measuring(far=true, async fn(m) {
-    m.start("1.0", far=true)
+    m.start("1.0")
     let take = m.take(1)
     guard take
       is {
@@ -309,7 +291,7 @@ async test "measure take measures the bare line in the same minute as the app" {
 ///|
 async test "the far side's build is kept with the figures and never held to the run's" {
   measuring(far=true, async fn(m) {
-    m.start("2.0", far=true, there="1.0")
+    m.start("2.0", there="1.0")
     let take = m.take(1)
     assert_true(
       take
@@ -469,7 +451,7 @@ async fn Measuring::beside(
 ///|
 async test "measure compare compares only the same devices, the same kind of line and a like bare line" {
   measuring(far=true, async fn(m) {
-    m.start("2.0", far=true)
+    m.start("2.0")
     guard m.take(3) is { "line": Object(line), .. } else {
       fail("no bare line")
     }
@@ -506,7 +488,7 @@ async test "measure compare compares only the same devices, the same kind of lin
 ///|
 async test "otherwise measure compare answers not_comparable, neither better nor worse" {
   measuring(far=true, async fn(m) {
-    m.start("2.0", far=true)
+    m.start("2.0")
     m.env["SSH_CONNECTION"] = "no endpoint"
     assert_true(
       m.take(3) is { "line": Null, "line_reason": String(why), .. } &&

@@ -4,7 +4,6 @@
 /// the real one.
 priv struct Bench {
   root : String
-  exe : String
   env : Map[String, String]
 }
 
@@ -42,10 +41,8 @@ let an_app : String =
 /// two directories and a defaults domain, the project, and the stand-ins.
 let bench_script : String =
   #|set -eu
-  #|cd "$1"; standins=$2
-  #|mkdir -p bin tmp home/Library/Preferences home/Library/Caches home/Applications new project/roadtest scratch
-  #|for name in $3; do ln -s "$standins/mac" "bin/$name"; done
-  #|ln -s "$standins/ssh" bin/ssh
+  #|cd "$1"
+  #|mkdir -p tmp home/Library/Preferences home/Library/Caches home/Applications new project/roadtest scratch
   #|/usr/bin/cc -x c -o example app.c
   #|app() {
   #|  mkdir -p "$1/Contents/MacOS" "$1/Contents/Resources"
@@ -89,26 +86,19 @@ async fn with_bench(
   body : async (Bench) -> Unit,
   tier~ : String = "free",
 ) -> Unit {
-  let exe = binary()
-  @scratch.with_dir("trouble", async fn(root) {
-    let root = @fs.realpath(root)
+  with_fixture("trouble", async fn(root) {
     @fs.write_text("\{root}/app.c", an_app, create_mode=CreateNew)
     let made = @process.run(
       "/bin/sh",
-      [
-        "-c",
-        bench_script,
-        "sh",
-        root,
-        @fs.realpath("tests/standins"),
-        stood_in.join(" "),
-      ],
+      ["-c", bench_script, "sh", root],
       stdout=Collect,
       stderr=Collect,
       accepted_exit_code=_ => true,
     )
     assert_eq((made.exit_code, made.stderr_text()), (0, ""))
+    let mac = @fs.realpath("tests/standins/mac")
     for name in stood_in {
+      @fs.symlink(target=mac, "\{root}/bin/\{name}")
       guard @fs.can_execute("\{root}/bin/\{name}") else {
         fail("the real `\{name}` would run")
       }
@@ -121,7 +111,6 @@ async fn with_bench(
     )
     let bench : Bench = {
       root,
-      exe,
       env: {
         "PATH": "\{root}/bin:/usr/bin:/bin",
         "HOME": "\{root}/home",
@@ -197,22 +186,13 @@ async fn Bench::tell(
   for key, value in more {
     env[key] = value
   }
-  let ran = @process.run(
-    self.exe,
-    ["--json", ..args],
-    extra_env=env,
-    cwd="\{self.root}/project",
-    stdin=Empty,
-    stdout=Collect,
-    stderr=Collect,
-    accepted_exit_code=_ => true,
-  )
-  let json = @json.parse(ran.stdout_text()) catch { _ => Json::null() }
+  let (code, out, _) = run(args, env~, cwd="\{self.root}/project")
+  let json = @json.parse(out) catch { _ => Json::null() }
   if json is Object(_) {
     let answer : @core.Answer = @json.from_json(json)
     assert_eq(ToJson::to_json(answer), json)
   }
-  (ran.exit_code, json)
+  (code, json)
 }
 
 ///|
@@ -476,15 +456,20 @@ async test "a package that is not the project's app by its identifier or signatu
 ///|
 async test "an app that is a part of macOS is read, and neither installed nor removed" {
   with_bench(async fn(bench) {
-    @fs.write_text(
-      "\{bench.root}/project/roadtest/app.json",
-      (
-        #|{"kind":"roadtest.app","version":1,"name":"TextEdit","platform":"mac","bundle_id":"com.apple.TextEdit","installed":"/System/Applications/TextEdit.app"}
-      ),
-      create_mode=TruncateExisting,
+    bench.project_file(
+      bench_project.replace(old="~/Applications/", new="/System/Applications/"),
     )
-    let read = bench.did(["app", "version", "--device", "spare"])
-    assert_true(read is { "app": { "installed": true, .. }, .. })
+    // Only the device sees the system path as the bench's installed copy.
+    @fs.write_text(
+      "\{bench.root}/SystemApp.pm",
+      (
+        #|for (@ARGV) { $_ = "$ENV{HOME}/Applications/Example.app" if $_ eq "/System/Applications/Example.app" }
+        #|1;
+      ),
+    )
+    bench.env["PERL5LIB"] = bench.root
+    bench.env["PERL5OPT"] = "-MSystemApp"
+    assert_eq(bench.version(), "1.0")
     for args in [["remove"], ["install", "\{bench.root}/new/Example.app"]] {
       let (code, fix) = bench.refused(["app", ..args, "--device", "spare"])
       assert_eq(code, "failed")
@@ -583,7 +568,7 @@ async test "a change that cuts the way to the device carries its own return on i
     @async.with_task_group(group => {
       group.spawn_bg(allow_failure=true, () => bench.tell(cut) |> ignore)
       bench.sh(
-        "for i in $(seq 200); do grep -q '\"en0\":0' mac.json && break; sleep 0.05; done; /usr/bin/pkill -KILL -f '^\{bench.exe} --json disturb network-off --device far'",
+        "for i in $(seq 200); do grep -q '\"en0\":0' mac.json && break; sleep 0.05; done; /usr/bin/pkill -KILL -f '^\{binary.wait()} --json disturb network-off --device far'",
       )
       |> ignore
     })

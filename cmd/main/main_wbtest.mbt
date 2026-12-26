@@ -1,61 +1,58 @@
 ///|
-/// The path of [binary], once a test has built it.
-let built : Ref[String?] = Ref(None)
-
-///|
-/// The binary built for native, once for all tests: the path of its
-/// executable.
-async fn binary() -> String {
-  if built.val is Some(path) {
-    return path
-  }
+/// All tests in the process wait for the same build.
+let binary : @async.Lazy[String] = @async.Lazy(() => {
   let ran = @process.run(
     "moon",
     ["build", "--target", "native", "cmd/main"],
     stdout=Collect,
     stderr=Collect,
   )
-  let path = ran
-    .stdout_text()
-    .split("\n")
-    .filter_map(line => {
-      let line = line.trim()
-      if line.has_suffix("main.exe") {
-        line.split(" ").to_array().last().map(path => path.to_owned())
-      } else {
-        None
-      }
-    })
-  guard path.next() is Some(path) else {
-    fail("`moon build` named no main.exe: \{ran.stdout_text()}")
+  for line in ran.stdout_text().split("\n") {
+    if line.trim().has_suffix("main.exe") &&
+      line.trim().split(" ").to_array().last() is Some(path) {
+      return @fs.realpath(path)
+    }
   }
-  built.val = Some(path)
-  path
-}
+  fail("`moon build` named no main.exe: \{ran.stdout_text()}")
+})
 
 ///|
-/// What the real binary answers `args`: its exit code, stdout and stderr.
-/// Asked for JSON, with `--json` before them, unless in `words`, `args`
-/// alone. `exe` is the binary already built, when a test has it.
 async fn run(
   args : Array[String],
-  exe? : String,
   words~ : Bool = false,
+  env~ : Map[String, String] = Map([]),
+  cwd? : StringView,
 ) -> (Int32, String, String) {
   let args = if words { args } else { ["--json", ..args] }
-  let exe = match exe {
-    Some(exe) => exe
-    None => binary()
-  }
   let ran = @process.run(
-    exe,
+    binary.wait(),
     args,
+    extra_env=env,
+    cwd?,
     stdin=Empty,
     stdout=Collect,
     stderr=Collect,
     accepted_exit_code=_ => true,
   )
   (ran.exit_code, ran.stdout_text(), ran.stderr_text())
+}
+
+///|
+/// Count every scratch device, including setup in each lane of a cut test.
+/// More than the runner's ten tests at once can starve timed readings.
+let at_once : @semaphore.Semaphore = @semaphore.Semaphore(10)
+
+///|
+async fn with_fixture(name : String, body : async (String) -> Unit) -> Unit {
+  at_once.acquire()
+  defer at_once.release()
+  @scratch.with_dir(name, async fn(dir) {
+    let root = @fs.realpath(dir)
+    @fs.mkdir("\{root}/bin")
+    @fs.symlink(target=@fs.realpath("tests/standins/ssh"), "\{root}/bin/ssh")
+    assert_true(@fs.can_execute("\{root}/bin/ssh"))
+    body(root)
+  })
 }
 
 ///|

@@ -1,9 +1,4 @@
 ///|
-/// The points worked on at once, over all these tests: as many as the test
-/// runner has tests at once. More of them only make each other slower.
-let at_once : @semaphore.Semaphore = @semaphore.Semaphore(10)
-
-///|
 /// How many points a command was cut at: every one there is, shared out
 /// among `lanes`, each on a bench of its own: about ten to a lane, so that
 /// no command's are still at work long after the others'.
@@ -26,8 +21,6 @@ async fn every_point(
       let before = (bench.home(), told_of(bench.mac()))
       let mut at = first
       while true {
-        at_once.acquire()
-        defer at_once.release()
         ready(bench)
         // With CUT_ONLY, a previous process can still be counting its
         // last points while this command starts.
