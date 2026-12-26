@@ -394,3 +394,56 @@ async test "what a cut-off command still does on the device after it was read is
     assert_eq(open(world).length(), 0)
   })
 }
+
+///|
+async test "a late change is put back even when clean succeeds" {
+  on_a_device((world, spare, dir) => {
+    @fs.write_text("\{dir}/copy", "as it was", create_mode=CreateNew)
+    // A lock, input change or permission can land after the first read
+    // without leaving a file that would make clean refuse.
+    let late =
+      #|cd "$1" && if [ ! -e late ]; then touch late && printf changed > thing; fi
+    let change = {
+      ..thing(dir, true),
+      clean: ["/bin/sh", "-c", late, "sh", dir],
+    }
+    world.change(spare, Disturb(InputMethod), change, () => ())
+    guard answer_undo(world, All(dry_run=false), device=None)
+      is Undone(left~, ..) else {
+      fail("no answer")
+    }
+    assert_eq(left.length(), 0)
+    assert_eq(@fs.read_text("\{dir}/thing"), "as it was")
+  })
+}
+
+///|
+async test "a second change after clean leaves the undo halfway" {
+  on_a_device((world, spare, dir) => {
+    @fs.write_text("\{dir}/copy", "as it was", create_mode=CreateNew)
+    let change = {
+      ..thing(dir, true),
+      clean: ["/bin/sh", "-c", "printf changed > \"$1\"", "sh", "\{dir}/thing"],
+    }
+    world.change(spare, Disturb(Lock), change, () => ())
+    guard answer_undo(world, All(dry_run=false), device=None)
+      is Undone(done~, left~) else {
+      fail("no answer")
+    }
+    assert_eq((done.length(), left.length()), (0, 1))
+    assert_true(left[0].state is Halfway && left[0].problem != "")
+  })
+}
+
+///|
+async test "a failed reading leaves an undo open without acting on the device" {
+  on_a_device((world, _spare, dir) => {
+    left_halfway(world, "spare", "cannot read", ["/usr/bin/false"], "open", [
+      "/usr/bin/touch",
+      "\{dir}/acted",
+    ])
+    answer_undo(world, All(dry_run=false), device=None) |> ignore
+    assert_false(@fs.exists("\{dir}/acted"))
+    assert_eq(open(world).length(), 1)
+  })
+}

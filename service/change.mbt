@@ -235,8 +235,13 @@ async fn World::try_back(
   // Whatever its tier now says, what was changed is owed back.
   let device = self.registered(undo.device)
   let as_it_was = async fn() {
-    let now = self.run(device, [..undo.read], limit=undo_limit)
-    now.code == 0 && now.out == undo.before
+    let now = self.must(
+      device,
+      [..undo.read],
+      what="checking the device against its undo",
+      limit=undo_limit,
+    )
+    now == undo.before
   }
   if !as_it_was() {
     let secret = if undo.password { Some(self.password(device)) } else { None }
@@ -251,18 +256,23 @@ async fn World::try_back(
       )
     }
   }
-  if undo.clean.length() > 0 {
-    let ran = self.run(device, [..undo.clean], limit=undo_limit)
-    if ran.code != 0 {
-      // What a command cut off left at work on the device may have made its
-      // change after the reading above: that is put back too, once.
-      if again && !as_it_was() {
-        return self.try_back(undo, again=false)
-      }
-      return Some(
-        "it is back as it was, and its copy could not be deleted: \{last_line(ran.err)}",
-      )
+  let cleaned = if undo.clean.length() > 0 {
+    Some(self.run(device, [..undo.clean], limit=undo_limit))
+  } else {
+    None
+  }
+  // A process left behind can act between the last read and clean.
+  // Clean stops later acts but can succeed even after such a change.
+  if !as_it_was() {
+    if again {
+      return self.try_back(undo, again=false)
     }
+    return Some("the device changed again while its undo was being closed")
+  }
+  if cleaned is Some(ran) && ran.code != 0 {
+    return Some(
+      "it is back as it was, and its copy could not be deleted: \{last_line(ran.err)}",
+    )
   }
   None
 }
