@@ -257,3 +257,22 @@ async test "core/request.mbt is what the manual generates" {
     msg="\{request_path} is not what the manual generates: run `\{rewrite}`",
   )
 }
+
+///|
+async test "what has no undo is no command, and the manual tells the agent to ask the person each time" {
+  for
+    name in [
+      "trial", "pay", "buy", "unpair", "sign-in", "sign-out", "send", "message",
+      "invite", "call", "publish",
+    ] {
+    for args in [[name], ["app", name], ["state", name], ["disturb", name]] {
+      assert_eq((args, run(args).0), (args, 2))
+    }
+  }
+  let (code, out, _) = run(["help", "ask-first"], words=true)
+  assert_eq(code, 0)
+  for
+    part in ["Ask each time", "a trial", "paying", "unpairing", "a real person"] {
+    assert_true(out.contains(part), msg=part)
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "What this tool is for shows only later, on a real device: an install that fails, a slow picture, a tick that is not true.",
+  "source": "docs/adr/0001-installed-apps-on-real-devices.md:3",
+  "why": "says why the tool exists: what goes wrong on a real device, not what the tool does"
+}

@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "The costliest mistakes of the scripts were successes that were none: a control not found, a disabled one pressed, a confirmation nobody answered, a disconnect timed that never happened.",
+  "source": "docs/adr/0005-a-step-passes-by-its-result.md:3",
+  "why": "tells what went wrong with earlier scripts; what the tool does about it is played-until-read and failures-by-name"
+}

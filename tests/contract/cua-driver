@@ -1,0 +1,51 @@
+#!/bin/sh
+# Plays one scene, `cua-driver <program> <scene>`, against the stand-in
+# or the real Cua Driver, and prints what
+# `service/cua.mbt` and `service/doctor.mbt` read of it, so that truefit can
+# compare the two. Every scene only reads, and none looks into an app: the
+# process asked for is one that is not there.
+set -u
+program=$1
+scene=$2
+case $program in
+*/standins/*)
+  export CUA_STANDIN="$PWD"
+  echo '{"serial":1,"apps":[{"bundle_id":"com.example.sample","pid":501,"running":true}],"windows":[]}' >state.json
+  ;;
+esac
+session="roadtest-contract-$$"
+
+call() { # the tool $1 with the fields $2: the answer in answer.json
+  jq -cn --arg session "$session" "$2 + {session: \$session}" | "$program" call "$1" >answer.json
+  echo "exit $?"
+}
+
+case $scene in
+permissions)
+  "$program" permissions status --json | jq -c '[.daemon_running, .accessibility, .screen_recording | type]'
+  ;;
+apps)
+  # A running one: what tells the app's process.
+  echo '{}' | "$program" call list_apps | jq -c '[.apps[] | select(.running)][0] | [(.bundle_id, .pid, .running) | type]'
+  ;;
+no-windows)
+  call list_windows '{pid: 999999}'
+  jq -c '.windows' answer.json
+  ;;
+window-gone)
+  call get_window_state '{pid: 999999, window_id: 1, include_screenshot: false, full_output: true, timeout_ms: 3000}'
+  jq -c '[.code, .stale_pid_alive]' answer.json
+  ;;
+stale-token)
+  call click '{element_token: "s00000000:1"}'
+  jq -c '[.status, .refusal.code]' answer.json
+  ;;
+session-ended)
+  call list_windows '{pid: 999999}'
+  call end_session '{}'
+  jq -c '.active' answer.json
+  call list_windows '{pid: 999999}'
+  jq -c '[.status, .refusal.code]' answer.json
+  ;;
+*) exit 64 ;;
+esac

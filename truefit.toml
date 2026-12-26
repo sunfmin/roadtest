@@ -12,10 +12,607 @@ sources = ["docs/adr/*.md"]
 # check has run them already. A listing that fails fails `truefit check`.
 tests = "scripts/test-names.sh"
 
-# Each stand-in of a program the tool drives, declared as a [[standin]] with
-# the cases the real program answers (`truefit --help`, "truefit contract").
-# A stand-in goes in tests/standins/, where truefit looks unasked; one kept
-# anywhere else is found only once its directory is named here:
-#
-# [contract]
-# standins = ["<directory>"]
+[[promise]]
+name = "iphone-refused-by-name"
+says = "what an iPhone lacks is refused by name, never passed over"
+source = "docs/adr/0001-installed-apps-on-real-devices.md:8"
+check = ["test what an iPhone lacks is refused by name, never passed over"]
+
+[[promise]]
+name = "the-app-as-installed"
+says = "It tests the app as installed, from the package that will be released"
+source = "docs/adr/0001-installed-apps-on-real-devices.md:5"
+check = ["test the app is installed from a .app, a .zip and a .dmg, an older version too, and the one that was there comes back", "test a package that is not the project's app by its identifier or signature is refused, the device untouched"]
+
+[[promise]]
+name = "needs-what-every-mac-has"
+says = "What a test needs there is only what every Mac has: a shell and Remote Login."
+source = "docs/adr/0012-it-runs-ssh-itself.md:5"
+check = ["test arguments reach a program over SSH as they are, whatever the login shell", "test a change that cuts the way to the device carries its own return on it, set before the cut"]
+
+[[promise]]
+name = "no-name-in-the-tool"
+says = "No app and no machine is named there."
+source = "docs/adr/0002-how-what-and-which.md:5"
+kept = "a check would have to hold the names it looks for, and this repository is public"
+kept_forever = true
+
+[[promise]]
+name = "which-in-the-store"
+says = "It is in the tool's store and never in a repository."
+source = "docs/adr/0002-how-what-and-which.md:7"
+check = ["test which devices there are is in the host's store and never in the project"]
+
+[[promise]]
+name = "project-names-no-device"
+says = "they hold no device's name, user or address"
+source = "docs/adr/0002-how-what-and-which.md:9"
+check = ["test the project's files hold no device's name, user or address: a key that would name one is refused", "test only the verdict and the figures of a release are written into the project, with no device's name"]
+
+[[promise]]
+name = "no-status-is-said"
+says = "An app without a status command is judged by its windows alone, and the run says so."
+source = "docs/adr/0002-how-what-and-which.md:11"
+check = ["test the report stays on the host: one page beside the store, in the language asked for"]
+
+[[promise]]
+name = "tier-asked-first"
+says = "every command that acts asks the tier first, in one place"
+source = "docs/adr/0003-a-device-is-touched-by-its-tier.md:5"
+check = ["test every command that acts asks the tier first: nothing is run, read or recorded where it forbids"]
+
+[[promise]]
+name = "unregistered-refused"
+says = "A device that is not registered is refused."
+source = "docs/adr/0003-a-device-is-touched-by-its-tier.md:5"
+check = ["test a device that is not registered is refused and never touched"]
+
+[[promise]]
+name = "free-what-has-an-undo"
+says = "free: anything that has an undo."
+source = "docs/adr/0003-a-device-is-touched-by-its-tier.md:7"
+check = ["test a free device allows anything that can be put back"]
+
+[[promise]]
+name = "connect-untouched"
+says = "Nothing is installed, changed or pressed there."
+source = "docs/adr/0003-a-device-is-touched-by-its-tier.md:8"
+check = ["test on a connect device nothing is installed, changed or pressed", "test measure never opens a closed app on an own or connect device"]
+
+[[promise]]
+name = "own-not-interrupted"
+says = "No disturbance that interrupts the person."
+source = "docs/adr/0003-a-device-is-touched-by-its-tier.md:9"
+check = ["test on its person's own Mac no disturbance is allowed, and a step waits until they are idle", "test on its person's own Mac their yes allows putting data aside, removing the app and killing it, and nothing else"]
+
+[[promise]]
+name = "own-front-when-idle"
+says = "A step that needs the front waits until the keyboard and mouse have been idle, and is untested when that takes too long."
+source = "docs/adr/0003-a-device-is-touched-by-its-tier.md:9"
+check = ["test a step that needs the front of an own device waits for idle, and is untested when that takes too long", "test an own device in use is not fronted for a disabled control nor for a status item: the step is untested"]
+
+[[promise]]
+name = "yes-covers-one-call"
+says = "The command takes the yes as a flag, --agreed, that covers this one call; without it the refusal tells the agent what to ask."
+source = "docs/adr/0003-a-device-is-touched-by-its-tier.md:11"
+check = ["test on its person's own Mac their yes is asked for each time, and covers one call", "test without the person's yes the refusal tells the agent what to ask them"]
+
+[[promise]]
+name = "only-the-app-and-put-back"
+says = "Only the app under test is touched, and it is put back as soon as the walk ends."
+source = "docs/adr/0003-a-device-is-touched-by-its-tier.md:11"
+check = ["test another app at the installed path is left alone even with agreement", "test a directory or defaults of another app cannot be put aside", "test the data goes aside and comes back as it was, what a new user's walk made kept beside and never mixed in", "test next names what was left on purpose in every answer, until it is put back"]
+
+[[promise]]
+name = "tier-raised-by-a-person"
+says = "A tier is raised by a person's word only: the tool's refusal says so, and never offers the command as its fix."
+source = "docs/adr/0003-a-device-is-touched-by-its-tier.md:13"
+check = ["test a tier is raised by a person's word only: the refusal says so and never offers the command as its fix"]
+
+[[promise]]
+name = "undo-before-the-act"
+says = "each change writes its undo to the store, with what the device was before, and commits it before it acts"
+source = "docs/adr/0004-the-way-back-comes-first.md:5"
+check = ["test each change writes its undo to the store and commits it before it acts", "test cut off at any point, putting data aside is undone whole"]
+
+[[promise]]
+name = "undo-closes-when-it-matches"
+says = "The undo closes only when the device was read again and matches."
+source = "docs/adr/0004-the-way-back-comes-first.md:5"
+check = ["test an undo closes only when the device was read again and matches", "test only a device read again and found as it was closes an undo", "test a second change after clean leaves the undo halfway"]
+
+[[promise]]
+name = "halfway-refuses-changes"
+says = "While a device has a halfway one, commands that change it are refused; the fix names the command that puts it back."
+source = "docs/adr/0004-the-way-back-comes-first.md:7"
+check = ["test commands that change a device with an undo an ended command left halfway are refused, the fix naming what puts it back"]
+
+[[promise]]
+name = "kept-refuses-nothing"
+says = "A kept one refuses nothing, and roadtest next names it until it is undone."
+source = "docs/adr/0004-the-way-back-comes-first.md:7"
+check = ["test a change left on purpose does not refuse the next one", "test next names what was left on purpose in every answer, until it is put back"]
+
+[[promise]]
+name = "undos-last-first"
+says = "Undos are done last first. One that cannot be done stays open and is told; the others go on."
+source = "docs/adr/0004-the-way-back-comes-first.md:8"
+check = ["test undos are done last first; one that cannot be done stays open and is told, the others go on"]
+
+[[promise]]
+name = "copied-and-verified-first"
+says = "What is replaced or deleted is copied first, and the copy is verified."
+source = "docs/adr/0004-the-way-back-comes-first.md:9"
+check = ["test what is replaced or deleted is copied first, and the copy is verified"]
+
+[[promise]]
+name = "copy-outlives-the-return"
+says = "A copy is deleted only after the original is back and verified."
+source = "docs/adr/0004-the-way-back-comes-first.md:9"
+check = ["test a copy is deleted only after the original is back and verified"]
+
+[[promise]]
+name = "cut-carries-its-return"
+says = "A change that cuts the way to the device, such as its network, carries its own return on the device, set before the cut."
+source = "docs/adr/0004-the-way-back-comes-first.md:10"
+check = ["test a change that cuts the way to the device carries its own return on it, set before the cut"]
+
+[[promise]]
+name = "no-undo-no-command"
+says = "What has no undo is not a command here: starting a trial, paying, unpairing for good, writing to a real person. The manual tells the agent to ask the person each time."
+source = "docs/adr/0004-the-way-back-comes-first.md:11"
+check = ["test what has no undo is no command, and the manual tells the agent to ask the person each time"]
+
+[[promise]]
+name = "played-until-read"
+says = "a step that acts names what must then be true, and is played until that is read or its time is up"
+source = "docs/adr/0005-a-step-passes-by-its-result.md:5"
+check = ["test a step passes by its result, never by its press", "test a step is played until its result is read, or its time is up"]
+
+[[promise]]
+name = "read-on-the-far-side"
+says = "The result is read from the app's status or its window, and on the far side where there is one."
+source = "docs/adr/0005-a-step-passes-by-its-result.md:5"
+check = ["test a result is read on the far side where there is one"]
+
+[[promise]]
+name = "failures-by-name"
+says = "Not found, found twice, disabled, and covered by an unanswered dialog are failures, each with its own name."
+source = "docs/adr/0005-a-step-passes-by-its-result.md:7"
+check = ["test not found, found twice, disabled and covered are failures, and nothing is sent"]
+why = "one flow is played by one command, a step after the other"
+why_forever = true
+
+[[promise]]
+name = "no-result-no-play"
+says = "A flow with an act and no expected result is refused before it is played."
+source = "docs/adr/0005-a-step-passes-by-its-result.md:8"
+check = ["test a flow with an act and no expected result is refused before it is played, every fault at once"]
+
+[[promise]]
+name = "evidence-at-once"
+says = "On a failure the evidence is taken at once, a series and not one picture"
+source = "docs/adr/0005-a-step-passes-by-its-result.md:9"
+check = ["test on a failure the evidence is taken at once, a series and not one picture"]
+why = "one flow is played by one command, a step after the other"
+why_forever = true
+
+[[promise]]
+name = "likelier-cause-first"
+says = "A failure says first whether the script or the app is the likelier cause."
+source = "docs/adr/0005-a-step-passes-by-its-result.md:10"
+check = ["test a failure says whether the script or the app is the likelier cause"]
+
+[[promise]]
+name = "verdict-computed"
+says = "The verdict is computed from recorded outcomes; no command sets it."
+source = "docs/adr/0006-untested-is-not-passed.md:3"
+check = ["test the verdict is computed from what was recorded: untested, failed and grave each hold a release back"]
+
+[[promise]]
+name = "not-ready"
+says = "not_ready: a case failed, a grave finding is open, or a figure is worse beyond its margin or under its floor."
+source = "docs/adr/0006-untested-is-not-passed.md:5"
+check = ["test not_ready says every reason, and is never softened by what is untested"]
+
+[[promise]]
+name = "cannot-say"
+says = "cannot_say: nothing of that, but a required case is untested, or figures were not comparable."
+source = "docs/adr/0006-untested-is-not-passed.md:6"
+check = ["test ready is only answered by a full run with nothing untested, failed, grave, worse or not comparable", "test a figure missing this time is not comparable in the verdict as in measure compare"]
+
+[[promise]]
+name = "first-release"
+says = "its figures are held to the floors alone, and the report says there was nothing to compare them with"
+source = "docs/adr/0006-untested-is-not-passed.md:9"
+check = ["test the first release's figures are held to the floors alone, and the report says there was nothing to compare them with"]
+
+[[promise]]
+name = "areas-of-a-full-run"
+says = "The areas of a full run are a new user's first use, an upgrade from the version users have, each main function, trouble (network lost, app killed, sleep, a permission missing), and figures against the last release. An app between two devices adds mixed versions and a far side without the app."
+source = "docs/adr/0006-untested-is-not-passed.md:11"
+check = ["test a full run covers every area, and one without a case is untested", "test an app on one device has five areas to cover, one between two all seven"]
+why = "which areas a run has is counted in one pure function: nothing runs at once"
+why_forever = true
+
+[[promise]]
+name = "excused-in-the-report"
+says = "A project may add cases, or say why one does not apply; that reason is in the report."
+source = "docs/adr/0006-untested-is-not-passed.md:11"
+check = ["test the report stays on the host: one page beside the store, in the language asked for"]
+
+[[promise]]
+name = "quick-covers"
+says = "A quick run covers what changed, the findings waiting for a retest, and one main flow."
+source = "docs/adr/0006-untested-is-not-passed.md:13"
+check = ["test a quick run covers one main case, the retests waiting and what was recorded"]
+
+[[promise]]
+name = "quick-never-ready"
+says = "It never answers ready."
+source = "docs/adr/0006-untested-is-not-passed.md:13"
+check = ["test a quick run never answers ready", "test a quick run never answers ready, and writes no release"]
+
+[[promise]]
+name = "line-compared"
+says = "the bare line is measured in the same minute as the app, and a figure is compared only with one of the same devices, the same kind of line and a like bare line"
+source = "docs/adr/0007-figures-beside-the-bare-line.md:5"
+check = ["test measure take measures the bare line in the same minute as the app", "test measure compare compares only the same devices, the same kind of line and a like bare line"]
+
+[[promise]]
+name = "not-comparable"
+says = "Otherwise the comparison answers not_comparable, which is neither better nor worse."
+source = "docs/adr/0007-figures-beside-the-bare-line.md:5"
+check = ["test otherwise measure compare answers not_comparable, neither better nor worse"]
+
+[[promise]]
+name = "margin-from-repeats"
+says = "The margin of a figure comes from repeated runs, never from a guess: with too few repeats there is no margin, and the comparison says so."
+source = "docs/adr/0007-figures-beside-the-bare-line.md:7"
+check = ["test measure compare takes the margin from repeated runs, never from a guess", "test with too few repeats there is no margin and measure compare says so"]
+
+[[promise]]
+name = "floor-whatever-the-margin"
+says = "A project's floor holds whatever the margin."
+source = "docs/adr/0007-figures-beside-the-bare-line.md:7"
+check = ["test a project's floor holds whatever the margin in measure compare"]
+
+[[promise]]
+name = "release-figures-kept"
+says = "The figures of a release are kept in the project, small and without device names"
+source = "docs/adr/0007-figures-beside-the-bare-line.md:9"
+check = ["test the figures of a release are kept in the project, small and without device names, for measure compare"]
+
+[[promise]]
+name = "looks-for-observers"
+says = "before it measures, the tool looks on each device for observers: screen sharing and recording, its own evidence and transfers, and any other process that moves much over the line"
+source = "docs/adr/0007-figures-beside-the-bare-line.md:11"
+check = ["test before it measures and as it ends the tool looks on each device for observers", "test a process moving much over the line on the far side is an observer", "test a recording that starts midway is an observer when the take ends", "test an established server session and the tool's own evidence and transfers are observers"]
+
+[[promise]]
+name = "observer-named-not-ended"
+says = "It names what it finds and never ends another's session."
+source = "docs/adr/0007-figures-beside-the-bare-line.md:11"
+check = ["test the tool names the observer here and never ends another's session"]
+
+[[promise]]
+name = "observed-not-comparable"
+says = "Figures taken beside an observer are kept as observed, and compare as not_comparable."
+source = "docs/adr/0007-figures-beside-the-bare-line.md:11"
+check = ["test figures taken beside an observer are kept as observed and compare as not_comparable"]
+
+[[promise]]
+name = "finding-whole"
+says = "A finding is refused until it holds all of: the device and version, the situation, the steps to see it again, what was seen, what should be seen, its evidence, and what fixed means."
+source = "docs/adr/0008-a-finding-is-closed-by-its-own-case.md:5"
+check = ["test a finding is refused until it holds all of it, every fault at once", "test a finding is refused until it holds every part, all it lacks named at once"]
+
+[[promise]]
+name = "finding-printed-whole"
+says = "It prints the finding whole for whatever hands out work."
+source = "docs/adr/0008-a-finding-is-closed-by-its-own-case.md:7"
+check = ["test a finding is one record that reads back whole"]
+
+[[promise]]
+name = "retest-first"
+says = "A fix makes it waiting, and roadtest next puts it first once a newer version is installed."
+source = "docs/adr/0008-a-finding-is-closed-by-its-own-case.md:8"
+check = ["test next goes on where another session ended: the fix, the cases, the end, the report, and last the flow owed"]
+
+[[promise]]
+name = "closed-by-its-own-retest"
+says = "Only a passed retest closes it, of the same case on the same device."
+source = "docs/adr/0008-a-finding-is-closed-by-its-own-case.md:9"
+check = ["test a finding is closed only by a passed retest in a newer version on its own device", "test only a passed retest of the same case on the same device closes a finding"]
+why = "one command records one retest, in one write transaction of the store"
+why_forever = true
+
+[[promise]]
+name = "failed-retest-opens"
+says = "A failed one opens it again with the new evidence."
+source = "docs/adr/0008-a-finding-is-closed-by-its-own-case.md:9"
+check = ["test a failed retest opens the finding again with the new evidence"]
+
+[[promise]]
+name = "grave-becomes-a-flow"
+says = "When a grave finding is closed, its case is to become a flow of the project; until then roadtest next names it."
+source = "docs/adr/0008-a-finding-is-closed-by-its-own-case.md:10"
+check = ["test next goes on where another session ended: the fix, the cases, the end, the report, and last the flow owed"]
+
+[[promise]]
+name = "evidence-on-the-host"
+says = "pictures, logs and full records stay in the tool's data directory on the host, and the evidence of the oldest runs is removed as new ones come, never that of an open finding"
+source = "docs/adr/0009-evidence-stays-on-the-host.md:5"
+check = ["test pictures stay in the tool's data directory, and the project gets none", "test the evidence of the oldest runs is removed as new ones come, never that of an open finding"]
+
+[[promise]]
+name = "project-gets-the-verdict"
+says = "Only the verdict and the figures of a release are written into the project."
+source = "docs/adr/0009-evidence-stays-on-the-host.md:5"
+check = ["test only the verdict and the figures of a release are written into the project, with no device's name", "test pictures stay in the tool's data directory, and the project gets none"]
+
+[[promise]]
+name = "report-page"
+says = "The report is one self-contained page, made to be read on a phone"
+source = "docs/adr/0009-evidence-stays-on-the-host.md:7"
+check = ["test the report is one self-contained page"]
+
+[[promise]]
+name = "report-order"
+says = "the verdict and its reason, what the person must decide, grave findings with a picture each, figures beside the last release's, what was not tested and why, then the rest folded away"
+source = "docs/adr/0009-evidence-stays-on-the-host.md:7"
+check = ["test the report is in the order a person needs: verdict, decision, grave findings, figures, untested, the rest"]
+
+[[promise]]
+name = "report-language"
+says = "It is written in the person's language"
+source = "docs/adr/0009-evidence-stays-on-the-host.md:7"
+check = ["test the report is written in the person's language"]
+
+[[promise]]
+name = "report-path"
+says = "The tool writes the page and answers its path."
+source = "docs/adr/0009-evidence-stays-on-the-host.md:9"
+check = ["test the report stays on the host: one page beside the store, in the language asked for"]
+
+[[promise]]
+name = "few-needs"
+says = "Only Cua Driver, with its two permissions, is needed to begin."
+source = "docs/adr/0010-few-needs-and-no-secrets.md:3"
+check = ["test only Cua Driver is needed to begin: with it and a device doctor names nothing that keeps a flow from being played"]
+
+[[promise]]
+name = "doctor-names-what-is-missing"
+says = "roadtest doctor names what is missing, which tests that leaves out, and the fix; those tests are untested, never skipped in silence."
+source = "docs/adr/0010-few-needs-and-no-secrets.md:3"
+check = ["test doctor names what is missing, which tests that leaves out, and the fix", "test a full run covers every area, and one without a case is untested", "test the verdict is computed from what was recorded: untested, failed and grave each hold a release back"]
+
+[[promise]]
+name = "password-nowhere"
+says = "A password is never an argument, a stored value, a log line or in a picture."
+source = "docs/adr/0010-few-needs-and-no-secrets.md:5"
+check = ["test a password is never an argument, a stored value, a log line or in an answer", "test a password is never an argument, a stored value, a log line or in a picture", "test SSH failure during undo cannot put the password in its problem or the store"]
+
+[[promise]]
+name = "password-by-a-pipe"
+says = "its output goes through a pipe to the one program that needs it, and no picture is taken while it is being typed"
+source = "docs/adr/0010-few-needs-and-no-secrets.md:5"
+check = ["test a password is never an argument, a stored value, a log line or in an answer", "test a password is never an argument, a stored value, a log line or in a picture"]
+
+[[promise]]
+name = "password-in-one-environment"
+says = "Where that program takes a password only from its environment, as Cua Driver's Screen Sharing does, it is in the environment of that one process, for that one call."
+source = "docs/adr/0010-few-needs-and-no-secrets.md:5"
+check = ["test a password a program takes from its environment alone is there for that one call, and nowhere else"]
+
+[[promise]]
+name = "permissions-by-a-person"
+says = "Permissions are granted by a person, all asked for at once, with what each is for. The tool writes no permission record itself."
+source = "docs/adr/0010-few-needs-and-no-secrets.md:7"
+check = ["test the tool asks for no permission itself: doctor only reads what Cua Driver has, and the fix asks for all at once"]
+why = "at once is of one question to the person, in one text: nothing runs beside it"
+why_forever = true
+
+[[promise]]
+name = "macpermit-else-a-person"
+says = "macpermit presses the switches of the app under test when a test needs one off; where it cannot, the person is asked."
+source = "docs/adr/0010-few-needs-and-no-secrets.md:7"
+check = ["test a permission is switched off by macpermit and on again; what it cannot put back is not switched off"]
+
+[[promise]]
+name = "next-in-order"
+says = "It reads the run and answers the one thing to do now, with the exact command or the topic to read: halfway undos first, then retests, then the required cases not yet tested, then the report."
+source = "docs/adr/0011-commands-for-the-fixed-guidance-for-the-rest.md:7"
+check = ["test next answers open undos first, then retests, then the cases not tried, then the end, the report and the flow owed"]
+
+[[promise]]
+name = "next-keeps-nothing"
+says = "It keeps nothing in memory, so a new session goes on where another ended."
+source = "docs/adr/0011-commands-for-the-fixed-guidance-for-the-rest.md:7"
+check = ["test next goes on where another session ended: the fix, the cases, the end, the report, and last the flow owed"]
+
+[[promise]]
+name = "no-run-by-a-timer"
+says = "Nothing starts one on a timer."
+source = "docs/adr/0011-commands-for-the-fixed-guidance-for-the-rest.md:9"
+kept = "a command answers and ends: roadtest has no process that stays and no schedule to look at, and one a person sets is outside it"
+kept_forever = true
+
+[[promise]]
+name = "one-place-for-ssh"
+says = "service/host.mbt is the one place that builds an ssh command line"
+source = "docs/adr/0012-it-runs-ssh-itself.md:7"
+check = ["test one place builds an ssh command line"]
+
+[[promise]]
+name = "ssh-command-line"
+says = "It never prompts, quotes every argument so that the remote shell cannot change it, gives each program a time limit, and sends a secret by stdin alone."
+source = "docs/adr/0012-it-runs-ssh-itself.md:7"
+check = ["test arguments reach a program over SSH as they are, whatever the login shell", "test a program whose time is up is ended with all it started, here and over SSH", "test a password is never an argument, a stored value, a log line or in an answer", "test ssh is told never to prompt"]
+
+# Each stand-in of a program the tool drives, with the cases the real program
+# answers (`truefit --help`, "truefit contract"). Each case is a scene of a
+# script in tests/contract/, which prints only what the tool reads of the
+# answer, and never a name of the machine it runs on.
+
+[[standin]]
+name = "ssh"
+run = ["tests/contract/ssh", "tests/standins/ssh"]
+real = ["tests/contract/ssh", "ssh"]
+needs = "ssh, ssh-keygen and /usr/sbin/sshd, zsh the login shell: a server on the loopback for each case"
+version = ["sh", "-c", "ssh -V 2>&1"]
+faults = ["down"]
+
+[[standin.case]]
+name = "the-words-reach-the-login-shell"
+args = ["line"]
+
+[[standin.case]]
+name = "a-program-ends-as-itself"
+args = ["ends"]
+
+[[standin.case]]
+name = "a-device-away"
+args = ["unreachable"]
+fault = "down"
+
+# What `disturb` and `doctor` only read of a Mac: run anywhere.
+[[standin]]
+name = "mac-reads"
+run = ["tests/contract/mac", "tests/standins/mac"]
+real = ["tests/contract/mac", "env"]
+needs = "a Mac with Wi-Fi on, jq and macpermit"
+version = ["sw_vers", "-productVersion"]
+inputs = ["service/hand.mbt"]
+faults = ["no-wifi", "no-admin", "no-interface", "no-domain", "no-app"]
+
+[[standin.case]]
+name = "services"
+args = ["services"]
+
+[[standin.case]]
+name = "wifi-power"
+args = ["wifi-power"]
+
+[[standin.case]]
+name = "address"
+args = ["address"]
+
+[[standin.case]]
+name = "wakes"
+args = ["wakes"]
+
+[[standin.case]]
+name = "slept"
+args = ["slept"]
+
+[[standin.case]]
+name = "asks-after-sleep"
+args = ["asks-after-sleep"]
+
+[[standin.case]]
+name = "screen"
+args = ["screen"]
+
+[[standin.case]]
+name = "inputs"
+args = ["inputs"]
+
+[[standin.case]]
+name = "permits"
+args = ["permits"]
+
+[[standin.case]]
+name = "no-domain"
+args = ["no-domain"]
+
+[[standin.case]]
+name = "wifi-of-no-such"
+args = ["wifi-of-no-such"]
+fault = "no-wifi"
+
+[[standin.case]]
+name = "service-without-admin"
+args = ["service-without-admin"]
+fault = "no-admin"
+
+[[standin.case]]
+name = "address-of-no-such"
+args = ["address-of-no-such"]
+fault = "no-interface"
+
+[[standin.case]]
+name = "no-domain-to-delete"
+args = ["no-domain-to-delete"]
+fault = "no-domain"
+
+[[standin.case]]
+name = "no-app-to-open"
+args = ["no-app-to-open"]
+fault = "no-app"
+
+# What changes a Mac: on a spare one alone, by the label `spare-mac` in the
+# targets file of whoever has one.
+[[standin]]
+name = "mac-changes"
+run = ["tests/contract/mac", "tests/standins/mac"]
+real = ["tests/contract/mac", "env"]
+needs = "a spare Mac reached by SSH, its user an administrator with the password in ROADTEST_CONTRACT_PASSWORD"
+target = "spare-mac"
+ready = ["sh", "-c", "test -n \"$ROADTEST_CONTRACT_PASSWORD\""]
+version = ["sw_vers", "-productVersion"]
+faults = ["wrong-password"]
+
+[[standin.case]]
+name = "wake"
+args = ["wake"]
+
+[[standin.case]]
+name = "wifi-off-and-on"
+args = ["wifi-off-and-on"]
+
+[[standin.case]]
+name = "domain"
+args = ["domain"]
+
+[[standin.case]]
+name = "wrong-password"
+args = ["wrong-password"]
+fault = "wrong-password"
+
+[[standin]]
+name = "cua-driver"
+run = ["tests/contract/cua-driver", "tests/standins/cua-driver.sh"]
+real = ["tests/contract/cua-driver", "cua-driver"]
+needs = "Cua Driver running with its two permissions, and jq"
+ready = ["sh", "-c", "cua-driver permissions status --json | jq -e .accessibility"]
+version = ["cua-driver", "--version"]
+inputs = ["tests/standins/cua-driver/main.mbt"]
+faults = ["window-gone", "stale-token", "session-ended"]
+
+[[standin.case]]
+name = "its-permissions"
+args = ["permissions"]
+
+[[standin.case]]
+name = "the-apps"
+args = ["apps"]
+
+[[standin.case]]
+name = "no-windows"
+args = ["no-windows"]
+
+[[standin.case]]
+name = "a-window-gone"
+args = ["window-gone"]
+fault = "window-gone"
+
+[[standin.case]]
+name = "a-stale-token"
+args = ["stale-token"]
+fault = "stale-token"
+
+[[standin.case]]
+name = "an-ended-session"
+args = ["session-ended"]
+fault = "session-ended"

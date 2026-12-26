@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "Without this, someone with one Mac could never test a new user's first use.",
+  "source": "docs/adr/0003-a-device-is-touched-by-its-tier.md:11",
+  "why": "the reason for allowing it with the person's yes; the rule itself is the promise yes-covers-one-call"
+}

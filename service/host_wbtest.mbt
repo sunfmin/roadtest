@@ -229,3 +229,45 @@ async test "the tool asks for no permission itself: doctor only reads what Cua D
     assert_eq(@fs.read_text("\{dir}/cua"), "permissions status --json\n")
   })
 }
+
+///|
+async test "one place builds an ssh command line" {
+  let builds = []
+  for name in @fs.readdir("service") {
+    if name.has_suffix(".mbt") &&
+      !name.has_suffix("_wbtest.mbt") &&
+      @fs.read_text("service/\{name}").contains("\"ssh\"") {
+      builds.push(name)
+    }
+  }
+  assert_eq(builds, ["host.mbt"])
+}
+
+///|
+async test "ssh is told never to prompt" {
+  over_ssh((world, far, dir) => {
+    world.run(far, ["/usr/bin/true"], limit=5) |> ignore
+    let calls = @fs.read_text("\{dir}/ssh")
+    assert_true(calls.contains("BatchMode=yes"), msg=calls)
+  })
+}
+
+///|
+async test "only Cua Driver is needed to begin: with it and a device doctor names nothing that keeps a flow from being played" {
+  on_a_device((world, _spare, dir) => {
+    @fs.mkdir("\{dir}/bin")
+    @fs.write_text(
+      "\{dir}/bin/cua-driver",
+      "#!/bin/sh\necho '{\"daemon_running\":true,\"accessibility\":true,\"screen_recording\":true}'\n",
+      permission=0o755,
+    )
+    world.env["PATH"] = "\{dir}/bin:/usr/bin:/bin"
+    guard answer_doctor(world, project=None) is Doctor(findings~) else {
+      fail("no answer")
+    }
+    // The rest is asked for by the disturbances that use it.
+    for lack in findings {
+      assert_true(lack.leaves_out.contains("`disturb "), msg=lack.leaves_out)
+    }
+  })
+}

@@ -1,0 +1,30 @@
+{
+  "by": "truefit 0.1.57",
+  "cases": {
+    "address": "agree",
+    "address-of-no-such": "agree",
+    "asks-after-sleep": "agree",
+    "inputs": "agree",
+    "no-app-to-open": "agree",
+    "no-domain": "agree",
+    "no-domain-to-delete": "agree",
+    "permits": "agree",
+    "screen": "agree",
+    "service-without-admin": "agree",
+    "services": "agree",
+    "slept": "agree",
+    "wakes": "agree",
+    "wifi-of-no-such": "agree",
+    "wifi-power": "agree"
+  },
+  "date": "2026-12-26",
+  "digest": "9ff28a3297dc2d71d4304e597dc09bc1d06058a0a7a1d5740b8e3c2ae6832028",
+  "inputs": {
+    "service/hand.mbt": "380947d65919aa9202c7732f6f101a9dd73689781f5c8a55a0725d2aa49e2245",
+    "tests/contract/mac": "1b5ed6853cf136acee0c57252216687928c48940dd84eced6fe2f8e67ade2a94",
+    "tests/standins/mac": "27b0c60b047b8d08ff10a2550d2489bd1b803c0f993c9fb61e539ad34e3cbad3",
+    "truefit.toml [[standin]]": "04823bf2961ec487fa29ce080d6422257849530ecebe3c98afd1d52701f1785e"
+  },
+  "target": null,
+  "version": "27.3.1"
+}

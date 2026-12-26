@@ -48,6 +48,21 @@ test "not_ready says every reason, and is never softened by what is untested" {
       ],
     ),
   )
+  // What is wrong counts the same after something untested, in a quick run too.
+  for kind in [@run.Kind::Full, Quick] {
+    assert_eq(
+      judge(kind~, cases=[Untested, Failed], problems=[], figures=[]).0,
+      NotReady,
+    )
+    assert_eq(
+      judge(kind~, cases=[Untested], problems=[grave], figures=[]).0,
+      NotReady,
+    )
+    assert_eq(
+      judge(kind~, cases=[Untested], problems=[], figures=[NotComparable, Worse]).0,
+      NotReady,
+    )
+  }
 }
 
 ///|

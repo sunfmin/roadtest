@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "A Screen Sharing window left open to see the far side sent its screen over the same weak line, and every figure of that line was wrong for hours while several agents tuned the app against them.",
+  "source": "docs/adr/0007-figures-beside-the-bare-line.md:11",
+  "why": "tells of a day whose figures were spoilt; what the tool does about it is looks-for-observers"
+}

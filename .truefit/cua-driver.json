@@ -1,0 +1,21 @@
+{
+  "by": "truefit 0.1.57",
+  "cases": {
+    "a-stale-token": "agree",
+    "a-window-gone": "agree",
+    "an-ended-session": "agree",
+    "its-permissions": "agree",
+    "no-windows": "agree",
+    "the-apps": "agree"
+  },
+  "date": "2026-12-26",
+  "digest": "159796dce03abed3ceddfd208b81946c11733f976282cc9b2ab5eea0e319d184",
+  "inputs": {
+    "tests/contract/cua-driver": "f79ea8c04d7d3fef115ff1b439cbed4fe7fe2e627448d9140d52bdbb309f5a5c",
+    "tests/standins/cua-driver.sh": "b379de716229cb5b3a31ea7b7c00bd19d411cb8af86eda21b5eb8383f72e1609",
+    "tests/standins/cua-driver/main.mbt": "d07ebe4393d45d07ac8f7f1fb4e269736fcb0c6cea9e1ea80556fafcc0cb2f81",
+    "truefit.toml [[standin]]": "99317d124d5ee49c642ddceb8e4cfb3b9e7e09c4c8b99557480fecd750ec6783"
+  },
+  "target": null,
+  "version": "cua-driver 0.86.0"
+}

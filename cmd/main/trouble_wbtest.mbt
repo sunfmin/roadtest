@@ -656,6 +656,22 @@ async test "a screen is locked only where it can be unlocked with nobody there, 
 }
 
 ///|
+async test "a password a program takes from its environment alone is there for that one call, and nowhere else" {
+  with_bench(async fn(bench) {
+    bench.did(["disturb", "lock", "--device", "spare", "--seconds", "1"])
+    |> ignore
+    let mac = bench.mac()
+    // It unlocked the screen, so the one program had it.
+    assert_true(mac is { "locked": Number(0, ..), "log": _, .. })
+    assert_false(mac is { "leaked": _, .. }, msg=mac.stringify())
+    guard mac is { "log": log, .. } else { fail("no log") }
+    assert_true(log.stringify().contains("type-env"))
+    assert_false(log.stringify().contains("sesame"))
+    assert_eq(bench.sh("grep -rl sesame home store.db* tmp scratch"), "")
+  })
+}
+
+///|
 async test "a device sleeps once the time it wakes at is set, and is unlocked after" {
   with_bench(async fn(bench) {
     let sleep = ["disturb", "sleep", "--device", "spare"]

@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "Several fixes that passed every unit test did not hold on the device that had shown the problem.",
+  "source": "docs/adr/0008-a-finding-is-closed-by-its-own-case.md:3",
+  "why": "tells of earlier fixes that did not hold; what the tool does about it is closed-by-its-own-retest"
+}

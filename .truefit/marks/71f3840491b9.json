@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "tide-cli's rule is that a tool never runs ssh: a command that must act elsewhere is served there, or its caller connects.",
+  "source": "docs/adr/0012-it-runs-ssh-itself.md:3",
+  "why": "states another tool's rule, which this decision departs from"
+}

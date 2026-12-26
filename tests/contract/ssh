@@ -1,0 +1,75 @@
+#!/bin/sh
+# Plays one scene, `ssh <program> <scene>`, against the stand-in or the real
+# `ssh`, and prints what `service/host.mbt` reads of it, so that truefit can
+# compare the two. The real one meets a server of this scene's own, on the
+# loopback alone, with a key made for it: no other Mac and no key of the
+# person's is used.
+set -u
+program=$1
+scene=$2
+options='-T -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ClearAllForwardings=yes'
+case $program in
+*/standins/*)
+  export ROADTEST_SSH="$PWD/state.json"
+  mkdir home
+  printf '{"home":"%s/home","shell":"/bin/zsh","down":false,"log":[]}' "$PWD" >state.json
+  ;;
+*)
+  port=$((20000 + $$ % 20000))
+  ssh-keygen -q -t ed25519 -N '' -f host
+  ssh-keygen -q -t ed25519 -N '' -f key
+  cat >server <<CONF
+Port $port
+ListenAddress 127.0.0.1
+HostKey $PWD/host
+AuthorizedKeysFile $PWD/key.pub
+StrictModes no
+UsePAM no
+PidFile none
+CONF
+  cat >client <<CONF
+Host contract
+  HostName 127.0.0.1
+  Port $port
+  IdentityFile $PWD/key
+  IdentitiesOnly yes
+  IdentityAgent none
+  UserKnownHostsFile $PWD/known
+  StrictHostKeyChecking accept-new
+  LogLevel ERROR
+CONF
+  options="-F $PWD/client $options"
+  if [ "$scene" != unreachable ]; then
+    # `-d` serves one connection, and ends with it.
+    /usr/sbin/sshd -D -d -f server 2>server.log &
+    trap 'kill $! 2>/dev/null' EXIT
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      grep -q '^Server listening' server.log && break
+      sleep 0.2
+    done
+  fi
+  ;;
+esac
+
+# shellcheck disable=SC2086 # the options are words of their own
+far() { "$program" $options -- contract "$@"; }
+
+case $scene in
+line)
+  # The command's words are joined by spaces, and the login shell reads them.
+  far "printf '[%s]'" "'a b'" "'it'\"'\"'s'" "'\$HOME'" "''"
+  echo " $?"
+  ;;
+ends)
+  # The program's own stdin, stdout, stderr and exit code.
+  printf in | far "cat; echo err >&2; exit 7" 2>err
+  code=$?
+  # `sshd -d` adds the environment it gives the program.
+  echo " $code $(sed -E '/^(Environment:|  [A-Z_]+=.*)$/d' err)"
+  ;;
+unreachable)
+  far true 2>err
+  echo "$? $(sed -E 's/^(ssh: connect to host) .* port [0-9]+: .+$/\1 HOST port N: WHY/' err | tr -d '\r')"
+  ;;
+*) exit 64 ;;
+esac

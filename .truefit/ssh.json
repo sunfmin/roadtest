@@ -1,0 +1,17 @@
+{
+  "by": "truefit 0.1.57",
+  "cases": {
+    "a-device-away": "agree",
+    "a-program-ends-as-itself": "agree",
+    "the-words-reach-the-login-shell": "agree"
+  },
+  "date": "2026-12-26",
+  "digest": "67f4a25c72029dfb64b5641ff891cc8d43de76e6a6aff2f75b44ee4671cb2eab",
+  "inputs": {
+    "tests/contract/ssh": "9f513099fdaf537e555d40489eff3055621733dff99ac0cd22e4391b140e0371",
+    "tests/standins/ssh": "4baa039447d3d6606054867440910292c8be5aab8fce5cd1b29e9ec6b8113b89",
+    "truefit.toml [[standin]]": "abecddb9124ab1591c0d5755e54eb0a7a922e4ae17422c2213d3bdc66d84cada"
+  },
+  "target": null,
+  "version": "OpenSSH_10.6p1, LibreSSL 3.3.6"
+}

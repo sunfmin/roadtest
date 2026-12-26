@@ -3,8 +3,8 @@
 # file: networksetup, ifconfig, sudo, pmset, sysctl, sysadminctl, ioreg,
 # osascript, caffeinate, cua-driver, macpermit, open and defaults. What the Mac is like
 # is the JSON file ROADTEST_MAC names; every call is written down in `log`,
-# its arguments only. As awkward as the real ones: networksetup answers 0
-# when it failed, sudo reads the password from stdin, a cut network takes SSH
+# its arguments only. As awkward as the real ones: networksetup tells
+# its errors on stdout, sudo reads the password from stdin, a cut network takes SSH
 # with it, and a file that is not there is an error and never the real Mac.
 # The real defaults writes to its user's own preferences whatever HOME says;
 # this one keeps each domain as a file under HOME, and answers an empty
@@ -38,6 +38,8 @@ sub with {
 }
 sub fails { print STDERR "$_[0]\n"; exit($_[1] // 1) }
 
+# A password in the environment is for Cua Driver's Screen Sharing alone.
+with($file, sub { push @{ $_[0]{leaked} }, $me if index(join("\0", values %ENV), $_[0]{password}) >= 0 && join(" ", $me, @ARGV) !~ /^cua-driver permissions vnc /; 1 });
 with($file, sub { $s = shift; push @{ $s->{log} }, [$me, map { length > 80 ? '…' : $_ } @ARGV]; 1 });
 
 if ($me eq 'networksetup') {
@@ -49,16 +51,18 @@ if ($me eq 'networksetup') {
       print $_->{on} ? '(' . ++$n . ')' : '(*)', " $_->{name}\n(Hardware Port: $_->{port}, Device: $_->{dev})\n\n";
     }
   } elsif ($verb eq '-getairportpower') {
+    if (!exists $s->{wifi}{$name}) { print "$name is not a Wi-Fi interface.\n** Error: Error obtaining wireless information.\n"; exit 10 }
     print "Wi-Fi Power ($name): ", $s->{wifi}{$name} ? 'On' : 'Off', "\n";
   } elsif ($verb eq '-setairportpower') {
     with($file, sub { $_[0]{wifi}{$name} = $to eq 'on' ? 1 : 0 });
     with($ENV{ROADTEST_SSH}, sub { $_[0]{down} = $to eq 'on' ? JSON::PP::false : JSON::PP::true }) if $ENV{ROADTEST_SSH};
   } elsif ($verb eq '-setnetworkserviceenabled') {
-    if (!$ENV{STANDIN_ROOT}) { print "** Error: Command requires admin privileges.\n"; exit 0 }
+    if (!$ENV{STANDIN_ROOT}) { print "** Error: Command requires admin privileges.\n"; exit 14 }
     with($file, sub { $_->{name} eq $name and $_->{on} = $to eq 'on' ? 1 : 0 for @{ $_[0]{services} } });
   } else { fails("networksetup stand-in: $verb") }
 } elsif ($me eq 'ifconfig') {
   my ($service) = grep { $_->{dev} eq $ARGV[0] } @{ $s->{services} };
+  fails("ifconfig: interface $ARGV[0] does not exist") if !$service;
   print "$ARGV[0]: flags=8863<UP>\n", $service && $service->{on} && $service->{ip} ? "\tinet $service->{ip} netmask 0xffffff00\n" : '', "\tstatus: active\n";
 } elsif ($me eq 'sudo') {
   my $given = <STDIN> // '';
@@ -118,6 +122,7 @@ if ($me eq 'networksetup') {
 } elsif ($me eq 'open') {
   my $app = $ARGV[-1];
   fails('LSOpenURLsWithRole() failed') if $s->{no_console};
+  fails("The file $app does not exist.") if !-e $app;
   my ($exe) = glob(quotemeta("$app/Contents/MacOS") . '/*');
   delete @ENV{qw(PERL5OPT PERL5LIB)};
   my $pid = fork;
@@ -138,7 +143,7 @@ if ($me eq 'networksetup') {
   } elsif ($verb eq 'import') {
     exec '/usr/bin/plutil', '-convert', 'binary1', '-o', $at, $rest[0];
   } elsif ($verb eq 'delete') {
-    unlink $at or fails("Domain ($domain) not found.");
+    unlink $at or fails("Error: Domain '$domain' not found.\nDefaults have not been changed.");
   } elsif ($verb eq 'write') {
     if (!-e $at) { open(my $f, '>', $at) or die; print $f $empty; close $f }
     exec '/usr/bin/plutil', '-replace', $rest[0], $rest[1], $rest[2], $at;
