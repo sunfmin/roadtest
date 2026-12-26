@@ -82,16 +82,46 @@ let hand_start : String =
   #|sub until_so { my ($seconds, $so) = @_; my $end = time + $seconds;
   #|  while (1) { return 1 if $so->(); return 0 if time >= $end; select undef, undef, undef, 0.1 } }
   #|
-  #|# One checksum of a file or directory whole: names, modes, links, contents. '' when there is none.
+  #|# Read flags, ACLs and extended attributes in batches. Neither command
+  #|# follows symlinks. Numeric ACLs and escaped names keep each row distinct.
+  #|sub metadata {
+  #|  my ($all, $top, $package, @files) = @_;
+  #|  local $ENV{LC_ALL} = 'C'; local $ENV{CLICOLOR_FORCE}; delete $ENV{CLICOLOR_FORCE};
+  #|  my ($bad, $rows, $why) = said('/bin/ls', '-ldenOb', @files);
+  #|  !$bad && !length($why) or die "cannot read flags and ACLs in `$top`\n";
+  #|  my $count = 0;
+  #|  for (split /\n/, $rows) {
+  #|    if (/^\S+\s+\d+\s+\d+\s+\d+\s+(\S+)/) { $all->add("flags\0$1\0"); $count++ }
+  #|    elsif (/^\s*\d+:/) { $all->add("acl\0$_\0") }
+  #|    else { die "unexpected flags or ACL in `$top`\n" }
+  #|  }
+  #|  $count == @files or die "not all flags and ACLs could be read in `$top`\n";
+  #|  my ($code, $attrs, $err) = said('/usr/bin/xattr', '-vslx', @files);
+  #|  !$code && !length($err) or die "cannot read extended attributes in `$top`\n";
+  #|  $attrs =~ s/^\Q$top\E//mg;
+  #|  # Only a package in transit acquires a different Mac's provenance and owner.
+  #|  $attrs =~ s/^.*: com\.apple\.provenance:\n(?:[0-9a-fA-F]{8}.*\n)*//mg if $package;
+  #|  $all->add("attributes\0$attrs\0");
+  #|}
+  #|# One checksum of a directory whole. '' when there is none. For hard
+  #|# links compare the first relative name and the count, not inode numbers.
   #|sub sum {
-  #|  my $top = shift; return '' unless there($top);
+  #|  my ($top, $package) = @_; return '' unless there($top);
+  #|  -d _ or die "`$top` is not a directory\n";
+  #|  my $volume = (lstat _)[0]; my (%first, @files);
   #|  my $all = Digest::SHA->new(256); local $SIG{__WARN__} = sub { die @_ };
   #|  find({ no_chdir => 1, preprocess => sub { sort @_ }, wanted => sub {
-  #|    my $n = $File::Find::name; return if basename($n) eq '.DS_Store';
-  #|    my @s = lstat $n or die "$n: $!\n"; return if -S _ || -p _;
+  #|    my $n = $File::Find::name; my $relative = substr($n, length $top);
+  #|    my @s = lstat $n or die "$n: $!\n";
+  #|    $s[0] == $volume && (-l _ || -d _ || -f _) or die "`$n` cannot be copied whole\n";
+  #|    my $link = '';
+  #|    if (-f _ && $s[3] > 1) { $first{$s[1]} //= $relative; $link = "$s[3]:$first{$s[1]}" }
   #|    my $what = -l _ ? readlink $n : -f _ ? Digest::SHA->new(256)->addfile($n, 'b')->hexdigest : '';
-  #|    $all->add(join("\0", substr($n, length $top), sprintf('%o', $s[2]), $what) . "\n");
+  #|    $all->add(join("\0", $relative, $s[2], $package ? '' : "$s[4]:$s[5]", $link, $what) . "\0");
+  #|    push @files, $n;
+  #|    if (@files == 64) { metadata($all, $top, $package, @files); @files = () }
   #|  } }, $top);
+  #|  metadata($all, $top, $package, @files) if @files;
   #|  $all->hexdigest;
   #|}
   #|# Only an atomic rename keeps an original intact, including open files.
@@ -99,9 +129,10 @@ let hand_start : String =
   #|  there($to) and die "`$to` is already there\n";
   #|  rename $from, $to or die "`$from` cannot be moved: $!" . asks() . "\n" }
   #|sub asks { $!{EPERM} || $!{EACCES} ? '; ask its person to allow the program that runs roadtest there App Management and Full Disk Access (System Settings, Privacy & Security), or to do it as an administrator' : '' }
-  #|sub copied { my ($from, $to) = @_;
+  #|sub copied { my ($from, $to, $expected) = @_; my $package = !defined $expected;
+  #|  $expected //= sum($from, 1);
   #|  my ($code) = said('ditto', '--clone', $from, $to); must('ditto', $from, $to) if $code;
-  #|  sum($from) eq sum($to) or die "the copy of `$from` is not the same as it\n"; }
+  #|  $expected ne '' && $expected eq sum($to, $package) or die "the copy of `$from` is not the same as it\n"; }
   #|sub gone { my $p = shift; return unless there($p); remove_tree($p, { error => \my $e });
   #|  if (there($p)) { my ($why) = map { values %$_ } @{ $e || [] }; die "`$p` cannot be deleted: " . ($why // $!) . "\n" } }
   #|
@@ -144,12 +175,17 @@ let hand_actions : String =
   #|# A defaults domain as its plist, '' for one that holds nothing.
   #|sub domain { my $out = must('defaults', 'export', $_[0], '-'); $out =~ m{<dict/>\s*</plist>} ? '' : $out }
   #|sub digest { length($_[0]) ? Digest::SHA::sha256_hex($_[0]) : '' }
+  #|sub movable {
+  #|  my $at = at(shift);
+  #|  $at =~ m{^\Q$home\E/Library/Containers/[^/]+(?:/Data)?$}i and die "macOS manages `$at`; name the app's own directories under Data instead\n";
+  #|  directory($at)
+  #|}
   #|# The store names the paths even if the device loses its records. Only
   #|# checksums travel back to the host, never the preferences themselves.
   #|sub plan {
   #|  my $want = $json->decode($_[0]);
   #|  utf8::encode($_) for @{ $want->{app} }, @{ $want->{paths} };
-  #|  $_ = directory(at($_)) for @{ $want->{paths} };
+  #|  $_ = movable($_) for @{ $want->{paths} };
   #|  $want->{away} = directory(at($want->{away})) if length $want->{away};
   #|  $want->{key} = digest(join "\0", $home, (stat $home)[1], $_[0]);
   #|  $want
@@ -175,8 +211,8 @@ let hand_actions : String =
   #|  make_path("$kept/copy", "$kept/original", dirname($mark), { mode => 0700 });
   #|  my $i = 0;
   #|  for my $at (@{ $want->{paths} }) {
-  #|    copied($at, "$kept/copy/$i") if there($at);
-  #|    sum("$kept/copy/$i") eq $was->{paths}[$i++] or die "`$at` changed while being copied\n";
+  #|    copied($at, "$kept/copy/$i", $was->{paths}[$i]) if there($at);
+  #|    $i++;
   #|  }
   #|  for (@{ $want->{domains} }) {
   #|    my $value = domain($_); hold("$kept/copy/$_.plist", $value);
@@ -214,7 +250,7 @@ let hand_actions : String =
   #|    if (there($orig)) { sum($orig) eq $old or die "`$orig` has changed; its earlier copy is in `$kept/copy`\n" }
   #|    elsif ($old ne '') { sum($at) eq $old or die "the original of `$at` is missing from `$kept`\n"; next }
   #|    if (!$walk && there($at)) {
-  #|      sum($at) eq $want->{replacement} or die "`$at` has changed; set it aside by hand before restoring\n";
+  #|      $want->{replacement} && sum($at) eq held("$kept/installed") or die "`$at` has changed; set it aside by hand before restoring\n";
   #|    }
   #|  }
   #|  for my $n (0 .. $#{ $want->{domains} }) {
@@ -231,7 +267,7 @@ let hand_actions : String =
   #|    if (there($at)) {
   #|      if ($walk) { moved($at, $beside->("$n-" . basename($at))) }
   #|      else {
-  #|        sum($at) eq $want->{replacement} or die "`$at` changed before it could be put back\n";
+  #|        $want->{replacement} && sum($at) eq held("$kept/installed") or die "`$at` changed before it could be put back\n";
   #|        moved($at, "$kept/replacement");
   #|      }
   #|    }
@@ -265,7 +301,7 @@ let hand_actions : String =
   #|  my (undef, undef, $sign) = said('codesign', '-dv', $app); my ($team) = $sign =~ /^TeamIdentifier=(.*)$/m;
   #|  return { at => $app, installed => JSON::PP::true, version => $key->('CFBundleShortVersionString'), build => $key->('CFBundleVersion'),
   #|    bundle_id => $key->('CFBundleIdentifier'), signed => $bad ? JSON::PP::false : JSON::PP::true, why => $bad ? $why : undef,
-  #|    team => defined $team && $team ne 'not set' ? $team : undef, open => pids($app) ? JSON::PP::true : JSON::PP::false, sum => sum($app) };
+  #|    team => defined $team && $team ne 'not set' ? $team : undef, open => pids($app) ? JSON::PP::true : JSON::PP::false, sum => sum($app, 1) };
   #|}
   #|# The app of that identifier in a package, copied out of it.
   #|sub unpacked {
@@ -289,10 +325,11 @@ let hand_actions : String =
   #|sub place {
   #|  my ($to, $sum) = @_; $to = directory(at($to));
   #|  gone("$kept/new"); must('ditto', '-x', '-k', "$kept/package.zip", "$kept/new");
-  #|  my ($app) = glob(quotemeta("$kept/new") . '/*.app'); defined $app && sum($app) eq $sum or die "the package did not arrive as it was sent\n";
+  #|  my ($app) = glob(quotemeta("$kept/new") . '/*.app'); defined $app && sum($app, 1) eq $sum or die "the package did not arrive as it was sent\n";
+  #|  hold("$kept/installed", sum($app));
   #|  make_path(dirname($to)); there($to) and die "`$to` is still there\n";
   #|  moved($app, $to);
-  #|  sum($to) eq $sum or die "`$to` is not the app that was sent\n"; unlink "$kept/package.zip";
+  #|  sum($to) eq held("$kept/installed") or die "`$to` is not the app that was sent\n"; unlink "$kept/package.zip";
   #|}
   #|
   #|# A process of its own that outlives this program and the way to the device.
@@ -367,7 +404,7 @@ let hand_actions : String =
   #|
   #|my %reads = (
   #|  placed => \&placed,
-  #|  running => sub { my $app = target(splice @_, 0, 3); directory(at($_)) for @_; pids($app) ? "open\n" : "closed\n" },
+  #|  running => sub { my $app = target(splice @_, 0, 3); movable($_) for @_; pids($app) ? "open\n" : "closed\n" },
   #|  net => sub { join '', map { "$_ " . (is_on($_) ? 'on' : 'off') . "\n" } @_ },
   #|  screen => sub { locked() ? "locked\n" : "unlocked\n" },
   #|  awake => sub { (locked() ? 'locked' : 'unlocked') . ', wake ' . (wake_set() ? 'set' : 'not set') . "\n" },
@@ -429,7 +466,7 @@ let hand_actions : String =
   #|      verify($want, held("$kept/restored")) if there("$kept/restored");
   #|      for my $n (0 .. $#{ $want->{paths} }) { there("$kept/original/$n") and die "an original is still aside in `$kept`\n" }
   #|      if (there("$kept/replacement")) {
-  #|        sum("$kept/replacement") eq $want->{replacement} or die "the replacement app in `$kept` has changed\n";
+  #|        sum("$kept/replacement") eq held("$kept/installed") or die "the replacement app in `$kept` has changed\n";
   #|      }
   #|    }
   #|    stop_apart(); make_path(dirname($ended), { mode => 0700 }); hold($ended, ''); gone($kept); unlink "$mark.new";
