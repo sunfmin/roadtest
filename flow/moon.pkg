@@ -1,0 +1,7 @@
+// The flow file and its judge, pure: what a line means, which control a name
+// is, whether what must be true is, and whose fault a failure is likelier.
+import {
+  "moonbitlang/core/json",
+}
+
+proof_enabled = true

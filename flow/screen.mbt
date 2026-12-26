@@ -1,0 +1,272 @@
+///|
+/// One thing of a window: a control that takes an act, or a text that is
+/// only read (`token` is then empty).
+#derive(Eq, Debug)
+pub(all) struct Control {
+  /// What the driver acts on it by, good for this one reading.
+  token : String
+  /// The window it is in.
+  window : Int32
+  role : String
+  /// Its identifier, empty when it has none.
+  id : String
+  /// Every name it goes by: its label, its title, its description.
+  names : FixedArray[String]
+  value : String?
+  enabled : Bool
+  /// It says it can be pressed.
+  presses : Bool
+  /// It hides what is typed into it.
+  secure : Bool
+  /// The name of the unanswered dialog that lies over it.
+  under : String?
+}
+
+///|
+/// What the app shows: the controls and texts of all its windows, its menu
+/// bar left out, since that names every menu whatever the windows show.
+#derive(Eq, Debug)
+pub(all) struct Screen {
+  controls : FixedArray[Control]
+  /// The windows it was read from.
+  windows : FixedArray[Int32]
+  /// The dialog that waits for an answer, when there is one.
+  dialog : String?
+  /// Every window was read to its end: only then is a thing not there gone.
+  whole : Bool
+}
+
+///|
+/// One window as the driver answered it: `modal` when it lies over all the
+/// app's others until it is answered.
+pub(all) struct Reading {
+  window : Int32
+  modal : Bool
+  /// The answer, JSON as text: `moon prove` cannot read a `Json` in a field.
+  json : String
+}
+
+///|
+/// A field that is a string and not empty.
+fn text(object : Map[String, Json], key : String) -> String? {
+  match object.get(key) {
+    Some(String(text)) if text != "" => Some(text)
+    _ => None
+  }
+}
+
+///|
+/// A field that is a whole number.
+fn whole(object : Map[String, Json], key : String) -> Int32? {
+  match object.get(key) {
+    Some(Number(number, ..)) => Some(number.to_int())
+    _ => None
+  }
+}
+
+///|
+/// The objects of a list, what is no object left out.
+fn objects(
+  object : Map[String, Json],
+  key : String,
+) -> Array[Map[String, Json]] {
+  match object.get(key) {
+    Some(Array(all)) =>
+      all.filter_map(json => {
+        if json is Object(object) {
+          Some(object)
+        } else {
+          None
+        }
+      })
+    _ => []
+  }
+}
+
+///|
+/// What the app shows, from the driver's reading of each of its windows.
+///
+/// The driver lists a sheet twice, inside its window and as a window of its
+/// own: the second is left out, or each of its controls would be found twice.
+///
+/// An answer that is no JSON counts as a window that could not be read.
+pub fn Screen::read(readings : Array[Reading]) -> Screen {
+  let controls : Array[Control] = []
+  let windows : Array[Int32] = []
+  let mut dialog : String? = None
+  let mut complete = true
+  let modal = readings.search_by(reading => reading.modal)
+  let modal_name = match modal {
+    Some(i) =>
+      match parsed(readings[i].json) {
+        Object(object) =>
+          Some(text(object, "window_title").unwrap_or("a dialog"))
+        _ => Some("a dialog")
+      }
+    None => None
+  }
+  for i, reading in readings {
+    guard parsed(reading.json) is Object(object) &&
+      object.get("elements") is Some(_) else {
+      complete = false
+      continue
+    }
+    let elements = objects(object, "elements")
+    if elements.get(0) is Some(root) && text(root, "role") is Some("AXSheet") {
+      continue
+    }
+    windows.push(reading.window)
+    if !(object.get("truncated") is Some(False)) {
+      complete = false
+    }
+    let by_index : Map[Int32, Map[String, Json]] = Map([])
+    for element in elements {
+      if whole(element, "element_index") is Some(index) {
+        by_index[index] = element
+      }
+    }
+    // The element's own index, then each one's above it, to the window.
+    let above = (element : Map[String, Json]) => {
+      let path : Array[Int32] = []
+      let mut at = match whole(element, "element_index") {
+        Some(index) => Some(index)
+        None => whole(element, "parent_index")
+      }
+      while at is Some(index) && !path.contains(index) {
+        path.push(index)
+        at = match by_index.get(index) {
+          Some(parent) => whole(parent, "parent_index")
+          None => None
+        }
+      }
+      path
+    }
+    let sheets : Array[(Int32, Int32?, String)] = []
+    for element in elements {
+      if text(element, "role") is Some("AXSheet") &&
+        whole(element, "element_index") is Some(index) {
+        sheets.push(
+          (
+            index,
+            whole(element, "parent_index"),
+            text(element, "label").unwrap_or("a sheet"),
+          ),
+        )
+      }
+    }
+    if sheets.last() is Some((_, _, name)) {
+      dialog = Some(name)
+    }
+    let mine = modal is Some(m) && m == i
+    let add = (element : Map[String, Json], acts : Bool) => {
+      let role = text(element, "role").unwrap_or("")
+      let path = above(element)
+      if path
+        .iter()
+        .any(index => {
+          by_index.get(index) is Some(parent) &&
+          text(parent, "role") is Some("AXMenuBar")
+        }) {
+        return
+      }
+      let mut under = if mine { None } else { modal_name }
+      for sheet in sheets {
+        let (index, host, name) = sheet
+        let over = match host {
+          Some(host) => path.contains(host)
+          None => true
+        }
+        if over && !path.contains(index) {
+          under = Some(name)
+        }
+      }
+      let names : Array[String] = []
+      for key in ["label", "title", "description"] {
+        if text(element, key) is Some(name) && !names.contains(name) {
+          names.push(name)
+        }
+      }
+      let secure = role == "AXSecureTextField" ||
+        text(element, "subrole") is Some("AXSecureTextField")
+      controls.push({
+        token: if acts {
+          text(element, "element_token").unwrap_or("")
+        } else {
+          ""
+        },
+        window: reading.window,
+        role,
+        id: text(element, "automation_id").unwrap_or(""),
+        names: FixedArray::from_array(names),
+        value: if secure {
+          None
+        } else {
+          match element.get("value") {
+            Some(String(value)) => Some(value)
+            Some(Number(_) as number) => Some(number.stringify())
+            Some(True) => Some("1")
+            Some(False) => Some("0")
+            _ => None
+          }
+        },
+        enabled: !(element.get("enabled") is Some(False)),
+        presses: match element.get("actions") {
+          Some(Array(actions)) =>
+            actions.any(action => {
+              action is String("AXPress" | "AXPick" | "AXOpen")
+            })
+          _ => false
+        },
+        secure,
+        under,
+      })
+    }
+    for element in elements {
+      add(element, true)
+    }
+    for element in objects(object, "observations") {
+      add(element, false)
+    }
+  }
+  if modal_name is Some(name) {
+    dialog = Some(name)
+  }
+  {
+    controls: FixedArray::from_array(controls),
+    windows: FixedArray::from_array(windows),
+    dialog,
+    whole: complete,
+  }
+}
+
+///|
+/// Whether a picture of the app may be taken: never while a window has a
+/// field that hides what is typed into it.
+pub fn Screen::may_be_pictured(self : Screen) -> Bool {
+  !self.controls.iter().any(control => control.secure)
+}
+
+///|
+/// Every text the windows show, each once, in their order.
+pub fn Screen::texts(self : Screen) -> Array[String] {
+  let out : Array[String] = []
+  for control in self.controls {
+    for name in control.names {
+      if !out.contains(name) {
+        out.push(name)
+      }
+    }
+    if control.value is Some(value) && value != "" && !out.contains(value) {
+      out.push(value)
+    }
+  }
+  out
+}
+
+///|
+/// A JSON text as JSON, `null` when it is none.
+fn parsed(text : String) -> Json {
+  @json.parse(text) catch {
+    _ => Json::null()
+  }
+}

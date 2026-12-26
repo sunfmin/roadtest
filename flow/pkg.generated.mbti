@@ -1,0 +1,86 @@
+// Generated file, DON'T EDIT IT
+package "roadtest/flow"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn kept(FixedArray[Step], FixedArray[Bool]) -> String
+
+pub let longest : Int32
+
+pub fn needs_far(FixedArray[Step]) -> Bool
+
+pub fn needs_status(FixedArray[Step]) -> Bool
+
+pub fn parse(String) -> Parsed
+
+pub let usual : Int32
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Act {
+  Press(String)
+  Pick(String, String)
+  Set(String, String)
+  Type(String, String)
+  TypeSecret(String)
+  Key(String, String, String?)
+  Wait
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Check {
+  Value(String, String)
+  See(String)
+  Gone(String)
+  Usable(String)
+  Unusable(String)
+  Status(String, String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Expect {
+  line : Int32
+  text : String
+  check : Check
+  far : Bool
+  limit : Limit
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Fault {
+  line : Int32
+  message : String
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Limit {
+  ms : Int32
+}
+pub fn Limit::get(Self) -> Int32
+pub fn Limit::new(Int32) -> Self
+pub fn Limit::pause(Self, Int32, Int32) -> Int32
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Parsed {
+  Steps(FixedArray[Step])
+  Faults(FixedArray[Fault])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Step {
+  line : Int32
+  text : String
+  source : String
+  act : Act
+  limit : Limit
+  expects : FixedArray[Expect]
+}
+
+// Type aliases
+
+// Traits
