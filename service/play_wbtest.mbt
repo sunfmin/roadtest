@@ -86,6 +86,10 @@ fn sample_app() -> @project.App raise {
 
 ///|
 /// A new Mac in `root`, its app showing `windows` and following `rules`.
+///
+/// What changes in it changes by the number of readings, never by the clock:
+/// how fast the machine is then decides nothing. `idle` is how long ago it was
+/// used, in nanoseconds, and `idle.first` the same for the first reading alone.
 async fn a_mac(
   root : String,
   name : String,
@@ -99,7 +103,14 @@ async fn a_mac(
   @fs.symlink(target=standin.wait(), "\{dir}/bin/cua-driver")
   @fs.write_text(
     "\{dir}/bin/ioreg",
-    "#!/bin/sh\necho \"      \\\"HIDIdleTime\\\" = $(cat \"$CUA_STANDIN/idle\")\"\n",
+    (
+      #|#!/bin/sh
+      #|cd "$CUA_STANDIN" || exit 1
+      #|idle=$(cat idle)
+      #|if test -e idle.first; then idle=$(cat idle.first); rm idle.first; fi
+      #|echo "      \"HIDIdleTime\" = $idle"
+      #|
+    ),
     permission=0o755,
   )
   @fs.write_text("\{dir}/idle", "99000000000")
@@ -243,7 +254,7 @@ async test "a step is played until its result is read, or its time is up" {
     ])
     let played = play(
       steps_of(
-        "press connect\n  then see Up\npress connect\n  then see Down within 300ms\n",
+        "press connect\n  then see Up within 1m\npress connect\n  then see Down within 300ms\n",
       ),
       bench.side(),
       None,
@@ -325,7 +336,7 @@ async test "a stale token is read again, and an act that may have been sent is n
       },
       { "tool": "click", "on": "connect", "patch": [{ "show": "Up" }] },
     ])
-    let flow = steps_of("press connect\n  then see Up\n")
+    let flow = steps_of("press connect within 1m\n  then see Up\n")
     assert_eq(came(play(flow, stale.side(), None, nothing)), ["passed"])
     assert_eq(stale.count("click"), 2)
     let broken = a_mac(root, "b", store, rules=[
@@ -789,32 +800,22 @@ async test "what the driver cannot reach fails by a name of its own, never as a 
 async test "a step says how long it waited for the device to be idle, and whether it took the front" {
   on_benches((root, store) => {
     let bench = a_mac(root, "a", store, rules=needs_front)
-    @fs.write_text("\{bench.dir}/idle", "1000000")
+    // In use when it is first asked, and left alone when it is asked again.
+    @fs.write_text("\{bench.dir}/idle.first", "1000000")
     let flow = steps_of("press connect\n  then see Up\nwait-until see Up\n")
-    let played : Ref[Array[Played]] = Ref([])
-    @async.with_task_group(group => {
-      group.spawn_bg(() => {
-        @async.sleep(400)
-        @fs.write_text(
-          "\{bench.dir}/idle",
-          "99000000000",
-          create_mode=CreateOrTruncate,
-        )
-      })
-      played.val = play(
-        flow,
-        bench.side(tier=Own, patience=9000),
-        None,
-        nothing,
-      )
-    })
-    assert_eq(came(played.val), ["passed", "passed"])
-    let first = played.val[0]
+    let played = play(
+      flow,
+      bench.side(tier=Own, patience=60000),
+      None,
+      nothing,
+    )
+    assert_eq(came(played), ["passed", "passed"])
+    let first = played[0]
     assert_true(first.waited >= 900 && first.waited <= first.ms)
     assert_true(first.fronted)
     // What one step cost is not told of the next.
-    assert_eq(played.val[1].waited, 0)
-    assert_false(played.val[1].fronted)
+    assert_eq(played[1].waited, 0)
+    assert_false(played[1].fronted)
     let shown = first.json()
     guard shown is Object({ "waited_for_idle_ms": _, "took_front": True, .. }) else {
       fail(shown.stringify())
