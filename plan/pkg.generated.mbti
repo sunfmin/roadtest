@@ -33,7 +33,7 @@ pub(all) struct Need {
   outcome : @run.Outcome
   why : String?
   finding : Int32?
-  tried : Bool
+  recorded : Bool
 }
 pub impl @json.ToJson for Need
 

@@ -7,6 +7,8 @@ import {
 }
 
 // Values
+pub const OBSERVER_CPU : Int32 = 10
+
 pub fn app_pid(String, String) -> Int32?
 
 pub fn bare_line(kind~ : String, p50_us~ : Int32, p95_us~ : Int32, kib_s~ : Int32, elapsed_ms~ : Int32) -> BareLine
@@ -18,6 +20,8 @@ pub fn counter_rate(Int32?, Int32?, Int32) -> Int32?
 pub fn line_kind(String, String) -> String?
 
 pub fn observer_limit(Int32?) -> Int32
+
+pub fn observes_all(records~ : Bool, kib_s~ : Int32?, limit~ : Int32, cpu_percent~ : Int32) -> Bool
 
 pub fn per_second(Int32, Int32) -> Int32?
 
@@ -66,7 +70,6 @@ pub struct Comparison {
 pub(all) struct Conditions {
   devices : String
   line : BareLine
-  observed : Bool
 }
 
 #derive(Eq, @debug.Debug)
@@ -82,6 +85,7 @@ pub(all) struct Figure {
   unit : String
   better : Direction
   repeats : Repeats
+  observed : Bool
 }
 pub fn Figure::under_floor(Self, Floor) -> Bool
 
@@ -90,6 +94,7 @@ pub(all) struct Figures {
   conditions : Conditions
   values : FixedArray[Figure]
 }
+pub fn Figures::observed(Self) -> Bool
 pub fn Figures::read(@json.Json) -> Self?
 pub fn Figures::release(Self) -> @json.Json
 

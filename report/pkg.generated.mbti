@@ -14,6 +14,7 @@ import {
 #derive(@debug.Debug)
 pub(all) struct Case {
   title : String
+  expected : String
   outcome : @run.Outcome
   why : String?
 }
@@ -50,6 +51,7 @@ pub(all) struct Page {
   problems : Array[Problem]
   previous : String?
   figures : Array[Figure]
+  observers : Array[String]
   cases : Array[Case]
   excused : Array[(String, String)]
   limits : Array[String]

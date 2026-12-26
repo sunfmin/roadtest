@@ -25,6 +25,7 @@ pub fn turn(halfway~ : Int32, retests~ : Int32, untried~ : Int32, unrecorded~ : 
 // Types and methods
 #derive(Eq, @debug.Debug)
 pub(all) enum AtEnd {
+  StillOpen
   Tested
   Another
   Unknown
@@ -81,6 +82,7 @@ pub(all) enum Reason {
   FiguresUnderFloor(Int32)
   CasesUntested(Int32)
   FiguresNotComparable(Int32)
+  StillOpen
   AnotherBuild
   BuildUnread
   OnlyQuick

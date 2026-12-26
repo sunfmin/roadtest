@@ -34,6 +34,7 @@ pub struct App {
   cases : Array[Case]
   floors : Array[Floor]
 }
+pub fn App::of_line(Self, String) -> Bool
 pub fn App::of_the_system(Self) -> Bool
 pub fn App::read(String) -> Result[Self, Array[String]]
 pub impl @json.ToJson for App
@@ -91,6 +92,7 @@ pub struct StatusFigure {
   better : String
   on : Side
   per_second : Bool
+  line : Bool
   title : Map[String, String]
   unit_words : Map[String, String]
 }
