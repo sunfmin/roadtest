@@ -803,12 +803,7 @@ async test "a step says how long it waited for the device to be idle, and whethe
     // In use when it is first asked, and left alone when it is asked again.
     @fs.write_text("\{bench.dir}/idle.first", "1000000")
     let flow = steps_of("press connect\n  then see Up\nwait-until see Up\n")
-    let played = play(
-      flow,
-      bench.side(tier=Own, patience=60000),
-      None,
-      nothing,
-    )
+    let played = play(flow, bench.side(tier=Own, patience=60000), None, nothing)
     assert_eq(came(played), ["passed", "passed"])
     let first = played[0]
     assert_true(first.waited >= 900 && first.waited <= first.ms)
