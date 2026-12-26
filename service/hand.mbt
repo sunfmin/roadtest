@@ -388,13 +388,37 @@ let hand_actions : String =
   #|    bundle_id => $key->('CFBundleIdentifier'), signed => $bad ? JSON::PP::false : JSON::PP::true, why => $bad ? $why : undef,
   #|    team => defined $team && $team ne 'not set' ? $team : undef, open => pids($app) ? JSON::PP::true : JSON::PP::false, sum => $sum, code => signature($app, $sum) };
   #|}
+  #|# The process that attaches the image also detaches it. The pipe
+  #|# closes even if the unpacker is killed while reading the package.
+  #|sub attach {
+  #|  my ($from, $mount) = @_; make_path($mount);
+  #|  pipe(my $read, my $tell) && pipe(my $done, my $using) or die "no pipe: $!\n";
+  #|  my $pid = fork; defined $pid or die "no process: $!\n";
+  #|  if (!$pid) {
+  #|    close $read; close $using; $SIG{HUP} = 'IGNORE'; POSIX::setsid() or POSIX::_exit(1);
+  #|    my $ok = eval {
+  #|      must('hdiutil', 'attach', '-nobrowse', '-readonly', '-noautoopen', '-mountpoint', $mount, $from);
+  #|      syswrite $tell, "ready\n"; sysread $done, my $end, 1;
+  #|      until_so(10, sub { (said('hdiutil', 'detach', $mount))[0] == 0 }) or must('hdiutil', 'detach', '-force', $mount);
+  #|      1
+  #|    };
+  #|    syswrite $tell, $@ unless $ok; POSIX::_exit($ok ? 0 : 1);
+  #|  }
+  #|  close $tell; close $done;
+  #|  my $ready = <$read>;
+  #|  if (($ready // '') ne "ready\n") { close $using; waitpid($pid, 0); die $ready // "cannot attach the image\n" }
+  #|  return sub {
+  #|    close $using; local $/; my $why = <$read>;
+  #|    waitpid($pid, 0) == $pid && !$? or die $why || "cannot detach the image\n";
+  #|  }
+  #|}
   #|# The app of that identifier in a package, copied out of it.
   #|sub unpacked {
-  #|  my ($from, $to, $bundle) = @_; my ($in, $mount) = ($to); -e $from or die "there is no `$from`\n";
+  #|  my ($from, $to, $bundle) = @_; my ($in, $detach) = ($to); -e $from or die "there is no `$from`\n";
   #|  make_path("$to/app");
   #|  if (-d $from) { $from =~ s{/+$}{}; $from =~ /\.app$/ or die "`$from` is a directory and no `.app`\n"; $in = undef }
   #|  elsif ($from =~ /\.zip$/i) { $in = "$to/unzipped"; must('ditto', '-x', '-k', $from, $in) }
-  #|  elsif ($from =~ /\.dmg$/i) { $in = $mount = "$to/mounted"; make_path($mount); must('hdiutil', 'attach', '-nobrowse', '-readonly', '-noautoopen', '-mountpoint', $mount, $from) }
+  #|  elsif ($from =~ /\.dmg$/i) { $in = "$to/mounted"; $detach = attach($from, $in) }
   #|  else { die "`$from` is no `.app`, `.zip` or `.dmg`\n" }
   #|  my $found = eval {
   #|    my @apps = defined $in ? grep { -d && !-l } glob(quotemeta($in) . '/*.app') : ($from);
@@ -403,7 +427,7 @@ let hand_actions : String =
   #|    defined $n or die "it holds no app `$bundle`" . (@apps ? ', but ' . join(', ', map { "`$_`" } @ids) : '') . "\n";
   #|    my $app = "$to/app/" . basename($apps[$n]); copied($apps[$n], $app); $app };
   #|  my $why = $@;
-  #|  if ($mount) { until_so(10, sub { (said('hdiutil', 'detach', $mount))[0] == 0 }) or must('hdiutil', 'detach', '-force', $mount) }
+  #|  $detach->() if $detach;
   #|  die $why unless $found; look($found);
   #|}
   #|# Puts the received package's app where the app belongs, once it is the one that was checked.
