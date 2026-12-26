@@ -2,19 +2,7 @@
 async test "run start is refused while another version is installed, its fix naming both ways out" {
   with_host(async fn(host) {
     host.installs("2.4")
-    let start = (version : String) => {
-      @core.Request::Run(
-        Start(
-          kind=Full,
-          version~,
-          device="spare-desk",
-          far=Some("far-desk"),
-          project=Some(host.project),
-          dry_run=false,
-        ),
-      )
-    }
-    guard host.ask(start("2.5"))
+    guard host.ask(host.start_request("2.5"))
       is {
         "faults": [
           {
@@ -33,7 +21,7 @@ async test "run start is refused while another version is installed, its fix nam
     assert_true(fix.contains("--version 2.4"), msg=fix)
     assert_eq(host.refused(Run(Show(id=None))), "not_there")
     // The run keeps what identifies the build that is there.
-    let started = host.done(start("2.4"))
+    let started = host.done(host.start_request("2.4"))
     assert_true(
       started
       is {
@@ -51,7 +39,7 @@ async test "run start is refused while another version is installed, its fix nam
       msg=started.stringify(),
     )
     // Another test build is another run, and the refusal says why.
-    guard host.ask(start("2.4"))
+    guard host.ask(host.start_request("2.4"))
       is {
         "faults": [{ "code": String("run_open"), "fix": String(fix), .. }],
         ..
@@ -65,18 +53,7 @@ async test "run start is refused while another version is installed, its fix nam
 ///|
 async test "a run begun without the app is of the first build of its version that is seen" {
   with_host(async fn(host) {
-    let started = host.done(
-      Run(
-        Start(
-          kind=Full,
-          version="2.4",
-          device="spare-desk",
-          far=Some("far-desk"),
-          project=Some(host.project),
-          dry_run=false,
-        ),
-      ),
-    )
+    let started = host.done(host.start_request("2.4"))
     assert_true(started is { "run": { "build": Null, .. }, .. })
     // Tried with no app there, it is still to be tried.
     assert_true(
@@ -190,11 +167,7 @@ async test "run end reads the device again: another build there, or one that can
       assert_eq(host.verdict(), "cannot_say")
       let release = @fs.read_text("\{host.project}/roadtest/releases/2.4.json")
       assert_true(release.contains(code) && release.contains("cannot_say"))
-      guard host.done(Report(language=Some("en"), project=None, dry_run=false))
-        is { "report": String(path), .. } else {
-        fail("no report")
-      }
-      assert_true(@fs.read_text(path).contains(words))
+      assert_true(host.page(language="en").contains(words))
     })
   }
 }
@@ -219,12 +192,8 @@ async test "figures taken on another build than the run's do not count, and the 
       host.refused(Measure(Compare(against="last"), project=None)),
       "other_build",
     )
-    guard host.done(Report(language=Some("en"), project=None, dry_run=false))
-      is { "report": String(path), .. } else {
-      fail("no report")
-    }
     assert_true(
-      @fs.read_text(path).contains("measured on another build of the app"),
+      host.page(language="en").contains("measured on another build of the app"),
     )
     host.measured(started(900))
     assert_eq(host.verdict(), "ready")

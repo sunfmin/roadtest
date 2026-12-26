@@ -48,11 +48,7 @@ async test "even with every case passed the verdict cannot be ready on observed 
     host.pass()
     host.measured(started(900, observed=true))
     assert_eq(host.verdict(), "cannot_say")
-    guard host.done(Report(language=Some("en"), project=None, dry_run=false))
-      is { "report": String(path), .. } else {
-      fail("no report")
-    }
-    let page = @fs.read_text(path)
+    let page = host.page(language="en")
     assert_true(
       page.contains("An observer may have affected the measurements."),
     )

@@ -56,23 +56,25 @@ async fn with_host(body : async (Host) -> Unit) -> Unit {
       create_mode=CreateNew,
     )
     for name in ["spare-desk", "far-desk"] {
-      host.ask(
-        Device(
-          Add(
-            name~,
-            platform=Mac,
-            tier=Connect,
-            reach=Local,
-            address=None,
-            password_command=None,
-            dry_run=false,
-          ),
-        ),
-      )
-      |> ignore
+      host.done(add_desk(name)) |> ignore
     }
     body(host)
   })
+}
+
+///|
+fn add_desk(name : String, dry_run~ : Bool = false) -> @core.Request {
+  Device(
+    Add(
+      name~,
+      platform=Mac,
+      tier=Connect,
+      reach=Local,
+      address=None,
+      password_command=None,
+      dry_run~,
+    ),
+  )
 }
 
 ///|
@@ -131,26 +133,41 @@ async fn Host::measured(self : Host, figures : Json) -> Unit {
 }
 
 ///|
-/// The app of `version` is installed, and a run of it started.
+fn Host::start_request(
+  self : Host,
+  version : String,
+  kind~ : @run.Kind = Full,
+  dry_run~ : Bool = false,
+) -> @core.Request {
+  Run(
+    Start(
+      kind~,
+      version~,
+      device="spare-desk",
+      far=Some("far-desk"),
+      project=Some(self.project),
+      dry_run~,
+    ),
+  )
+}
+
+///|
 async fn Host::start(
   self : Host,
   version : String,
   kind~ : @run.Kind = Full,
 ) -> Unit {
   self.installs(version)
-  self.done(
-    Run(
-      Start(
-        kind~,
-        version~,
-        device="spare-desk",
-        far=Some("far-desk"),
-        project=Some(self.project),
-        dry_run=false,
-      ),
-    ),
-  )
-  |> ignore
+  self.done(self.start_request(version, kind~)) |> ignore
+}
+
+///|
+async fn Host::page(self : Host, language? : String) -> String {
+  guard self.done(Report(language~, project=None, dry_run=false))
+    is { "report": String(path), .. } else {
+    fail("no report")
+  }
+  @fs.read_text(path)
 }
 
 ///|
@@ -321,20 +338,7 @@ async test "a finding is closed only by a passed retest in a newer version on it
     assert_eq(host.refused(retest(id, Passed)), "finding_stays")
     host.done(Run(End(dry_run=false))) |> ignore
     // Another device shows nothing either.
-    host.done(
-      Device(
-        Add(
-          name="third-desk",
-          platform=Mac,
-          tier=Connect,
-          reach=Local,
-          address=None,
-          password_command=None,
-          dry_run=false,
-        ),
-      ),
-    )
-    |> ignore
+    host.done(add_desk("third-desk")) |> ignore
     host.installs("2.5")
     host.done(
       Run(
@@ -407,20 +411,29 @@ async test "a finding is refused until it holds all of it, every fault at once" 
     let from = "\{host.root}/finding.json"
     let add = @core.Request::Finding(Add(from~, dry_run=false))
     assert_eq(host.refused(add), "bad_finding")
-    @fs.write_text(from, "{\"title\":\"x\"}", create_mode=CreateOrTruncate)
-    guard host.ask(add) is { "faults": Array(faults), .. } else {
-      fail("taken")
+    let invalid = async fn(text : String) -> Array[Json] {
+      @fs.write_text(from, text, create_mode=CreateOrTruncate)
+      guard host.ask(add) is { "faults": Array(faults), .. } else {
+        fail("taken")
+      }
+      faults
     }
-    assert_eq(faults.length(), 10)
-    @fs.write_text(
-      from,
-      "{\"title\":\"x\",\"grave\":true,\"case\":\"nosuch\",\"device\":\"nosuch\",\"version\":\"2.4\",\"situation\":\"x\",\"steps\":[\"x\"],\"seen\":\"x\",\"expected\":\"x\",\"evidence\":[\"/nosuch.jpg\"],\"fixed_means\":\"x\"}",
-      create_mode=CreateOrTruncate,
-    )
-    guard host.ask(add) is { "faults": Array(faults), .. } else {
-      fail("taken")
+    assert_eq(invalid("{\"title\":\"x\"}").length(), 10)
+    let unknown =
+      #|{"title":"x","grave":true,"case":"nosuch","device":"nosuch","version":"2.4","situation":"x","steps":["x"],"seen":"x","expected":"x","evidence":["/nosuch.jpg"],"fixed_means":"x"}
+    assert_eq(invalid(unknown).length(), 3)
+    let mixed =
+      #|{"title":"x","grave":true,"case":"nosuch","device":"no-desk","version":"2.4","situation":"x","steps":[],"seen":"x","evidence":["/nosuch.jpg"],"fixed_means":"x","more":1}
+    let faults = invalid(mixed)
+    let said = Json(faults).stringify()
+    for
+      part in [
+        "`steps` is missing", "`expected` is missing", "no field `more`", "no case `nosuch`",
+        "no device `no-desk`", "no evidence `/nosuch.jpg`",
+      ] {
+      assert_true(said.contains(part), msg="\{part}: \{said}")
     }
-    assert_eq(faults.length(), 3)
+    assert_eq(faults.length(), 6)
     assert_true(host.done(Finding(List)) is { "unsolved": [], .. })
   })
 }
@@ -543,26 +556,21 @@ fn started(
 ///|
 async test "a figure is compared only with the last release's on the same line, and a worse one is not ready" {
   with_host(async fn(host) {
-    let measured = (figures : Json) => host.measured(figures)
     host.start("2.9")
     host.pass()
-    measured(started(900))
+    host.measured(started(900))
     // No earlier release: nothing it could be worse than.
     assert_eq(host.verdict(), "ready")
     host.done(Run(End(dry_run=false))) |> ignore
     host.start("2.10")
     host.pass()
-    measured(started(1200, line=9000))
+    host.measured(started(1200, line=9000))
     assert_eq(host.verdict(), "cannot_say")
-    measured(started(910))
+    host.measured(started(910))
     assert_eq(host.verdict(), "ready")
-    measured(started(1200))
+    host.measured(started(1200))
     assert_eq(host.verdict(), "not_ready")
-    guard host.done(Report(language=None, project=None, dry_run=false))
-      is { "report": String(path), .. } else {
-      fail("no path")
-    }
-    let html = @fs.read_text(path)
+    let html = host.page()
     for part in ["1200 ms", "900 ms", ">2.9<", "1 measurement is worse"] {
       assert_true(html.contains(part), msg=part)
     }
@@ -591,57 +599,6 @@ async test "the evidence of the oldest runs is removed as new ones come, never t
     host.done(Run(End(dry_run=false))) |> ignore
     assert_false(@fs.exists(old))
     assert_true(@fs.exists(shown))
-  })
-}
-
-///|
-async test "one run is open at a time, and every write of it with --dry-run writes nothing" {
-  with_host(async fn(host) {
-    let start = dry_run => {
-      @core.Request::Run(
-        Start(
-          kind=Full,
-          version="2.4",
-          device="spare-desk",
-          far=Some("far-desk"),
-          project=Some(host.project),
-          dry_run~,
-        ),
-      )
-    }
-    assert_true(
-      host.done(start(true)) is { "would": { "changed": True, .. }, .. },
-    )
-    assert_eq(host.refused(Run(Show(id=None))), "not_there")
-    host.done(start(false)) |> ignore
-    assert_eq(host.refused(start(false)), "run_open")
-    let path = host.evidence("a")
-    let id = host.find("2.4", path)
-    let before = host.done(Db(Export))
-    let from = "\{host.root}/finding.json"
-    for
-      request in (
-        [
-          Result(
-            case="open",
-            outcome=Passed,
-            why=None,
-            finding=None,
-            dry_run=true,
-          ),
-          Finding(Add(from~, dry_run=true)),
-          Finding(Waiting(id~, version="2.5", dry_run=true)),
-          Finding(Withdraw(id~, why="none", dry_run=true)),
-          Run(End(dry_run=true)),
-          Report(language=None, project=None, dry_run=true),
-        ] : Array[@core.Request]) {
-      assert_true(
-        host.done(request) is { "would": { "changed": True, .. }, .. },
-      )
-    }
-    assert_eq(host.done(Db(Export)), before)
-    assert_false(@fs.exists("\{host.project}/roadtest/releases"))
-    assert_false(@fs.exists("\{host.root}/data/reports"))
   })
 }
 
@@ -733,16 +690,7 @@ async test "a figure the project names is shown in the report's language, else b
       values: [value("frames"), value("far.frames"), value("drops")],
     }
     host.measured(figures.release())
-    let page = async fn(language : String) -> String {
-      guard host.done(
-          Report(language=Some(language), project=None, dry_run=false),
-        )
-        is { "report": String(path), .. } else {
-        fail("no path")
-      }
-      @fs.read_text(path)
-    }
-    let chinese = page("zh-Hans")
+    let chinese = host.page(language="zh-Hans")
     for
       part in [
         ">画面帧率<", ">画面帧率（另一台设备）<", "41 帧/秒", ">drops<",
@@ -751,7 +699,7 @@ async test "a figure the project names is shown in the report's language, else b
       assert_true(chinese.contains(part), msg=part)
     }
     assert_false(chinese.contains(">frames<"))
-    let english = page("en")
+    let english = host.page(language="en")
     assert_true(english.contains(">frames<"))
     assert_false(english.contains("帧"))
   })
@@ -772,10 +720,8 @@ async test "the first release's figures are held to the floors alone, and the re
       host.measured(started(entry.0))
       assert_eq(host.verdict(), entry.1)
     }
-    guard host.done(Report(language=Some("en"), project=None, dry_run=false))
-      is { "report": String(path), .. } else {
-      fail("no path")
-    }
-    assert_true(@fs.read_text(path).contains("Nothing to compare with yet"))
+    assert_true(
+      host.page(language="en").contains("Nothing to compare with yet"),
+    )
   })
 }

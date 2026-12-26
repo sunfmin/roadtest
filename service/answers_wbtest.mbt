@@ -45,11 +45,8 @@ async test "a run that is still open is never ready: which build it ends on is n
       },
       msg=open.stringify(),
     )
-    guard host.done(Report(language=Some("en"), project=None, dry_run=false))
-      is { "report": String(path), .. } else {
-      fail("no report")
-    }
-    let page = @fs.read_text(path)
+    let page = host.page(language="en")
+    assert_true(page.contains("<dt>Do open</dt><dd>It is done</dd>"), msg=page)
     assert_true(page.contains("The test has not ended yet."))
     assert_false(page.contains("Ready to release"))
     host.done(Run(End(dry_run=false))) |> ignore
@@ -63,16 +60,7 @@ async test "a run that is still open is never ready: which build it ends on is n
 ///|
 async test "every dry run says that nothing was written, in words and in JSON, one way for all" {
   with_host(async fn(host) {
-    let start = @core.Request::Run(
-      Start(
-        kind=Full,
-        version="2.4",
-        device="spare-desk",
-        far=Some("far-desk"),
-        project=Some(host.project),
-        dry_run=true,
-      ),
-    )
+    let start = host.start_request("2.4", dry_run=true)
     let says = async fn(request : @core.Request) {
       let json = host.done(request)
       assert_true(
@@ -80,32 +68,29 @@ async test "every dry run says that nothing was written, in words and in JSON, o
         !(json is { "changed": _, .. }),
         msg=json.stringify(),
       )
-      let words = host.words(request)
+      if !(request is Undo(_)) {
+        assert_true(json is { "would": { "changed": True, .. }, .. })
+      }
+      let answer : @core.Answer = @json.from_json(json)
+      let words = answer.words()
       assert_true(
         words.has_prefix("Nothing was written or changed: a dry run."),
         msg=words,
       )
     }
+    says(start)
+    assert_eq(host.refused(Run(Show(id=None))), "not_there")
     host.installs("2.4")
     says(start)
-    host.start("2.4")
+    host.done(host.start_request("2.4")) |> ignore
+    assert_eq(host.refused(host.start_request("2.4")), "run_open")
     let path = host.evidence("a")
     let id = host.find("2.4", path)
     let before = host.done(Db(Export))
     for
       request in (
         [
-          Device(
-            Add(
-              name="new-desk",
-              platform=Mac,
-              tier=Connect,
-              reach=Local,
-              address=None,
-              password_command=None,
-              dry_run=true,
-            ),
-          ),
+          add_desk("new-desk", dry_run=true),
           Device(Remove(name="far-desk", dry_run=true)),
           Result(
             case="open",
@@ -124,6 +109,8 @@ async test "every dry run says that nothing was written, in words and in JSON, o
       says(request)
     }
     assert_eq(host.done(Db(Export)), before)
+    assert_false(@fs.exists("\{host.project}/roadtest/releases"))
+    assert_false(@fs.exists("\{host.root}/data/reports"))
     // One that is refused is refused as the command would be.
     assert_eq(host.refused(start), "run_open")
   })
@@ -150,45 +137,5 @@ async test "a failed case without a finding is taken, and the answer names the f
       let said = host.done(request)
       assert_true(said is { "next": Null, .. }, msg=said.stringify())
     }
-  })
-}
-
-///|
-async test "finding add names every fault at once, what the record lacks and what it names that is not there" {
-  with_host(async fn(host) {
-    host.start("2.4")
-    let from = "\{host.root}/finding.json"
-    @fs.write_text(
-      from,
-      "{\"title\":\"x\",\"grave\":true,\"case\":\"nosuch\",\"device\":\"no-desk\",\"version\":\"2.4\",\"situation\":\"x\",\"steps\":[],\"seen\":\"x\",\"evidence\":[\"/nosuch.jpg\"],\"fixed_means\":\"x\",\"more\":1}",
-      create_mode=CreateOrTruncate,
-    )
-    guard host.ask(Finding(Add(from~, dry_run=false)))
-      is { "faults": Array(faults), .. } else {
-      fail("taken")
-    }
-    let said = Json(faults).stringify()
-    for
-      part in [
-        "`steps` is missing", "`expected` is missing", "no field `more`", "no case `nosuch`",
-        "no device `no-desk`", "no evidence `/nosuch.jpg`",
-      ] {
-      assert_true(said.contains(part), msg="\{part}: \{said}")
-    }
-    assert_eq(faults.length(), 6)
-  })
-}
-
-///|
-async test "the report says of each passed case what was expected, beside its situation" {
-  with_host(async fn(host) {
-    host.start("2.4")
-    host.pass()
-    guard host.done(Report(language=Some("en"), project=None, dry_run=false))
-      is { "report": String(path), .. } else {
-      fail("no report")
-    }
-    let page = @fs.read_text(path)
-    assert_true(page.contains("<dt>Do open</dt><dd>It is done</dd>"), msg=page)
   })
 }
