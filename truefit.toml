@@ -450,6 +450,54 @@ says = "It never prompts, quotes every argument so that the remote shell cannot 
 source = "docs/adr/0012-it-runs-ssh-itself.md:7"
 check = ["test arguments reach a program over SSH as they are, whatever the login shell", "test a program whose time is up is ended with all it started, here and over SSH", "test a password is never an argument, a stored value, a log line or in an answer", "test ssh is told never to prompt"]
 
+[[promise]]
+name = "one-change-put-back-alone"
+says = "One change can be put back alone, by roadtest undo one, since a run needs its app installed while other changes come and go."
+source = "docs/adr/0004-the-way-back-comes-first.md:13"
+check = ["test one change is put back alone, and the app under test stays with every other"]
+
+[[promise]]
+name = "refused-while-one-rests-on-it"
+says = "It is refused while a later open change of the same device rests on it: made on top of it, or altered by its way back. The refusal names those, which go first."
+source = "docs/adr/0004-the-way-back-comes-first.md:13"
+check = ["test undo one is refused while a later change of the device rests on it, and names those that go first", "test a change rests on an earlier one only where it was made on top of it, by way of another too"]
+
+[[promise]]
+name = "unknown-rests-on-every-earlier"
+says = "A change nothing is known of is taken to rest on every earlier one."
+source = "docs/adr/0004-the-way-back-comes-first.md:13"
+check = ["test a change rests on an earlier one only where it was made on top of it, by way of another too"]
+
+[[promise]]
+name = "run-of-one-build"
+says = "A run is of one build: its version, build number and the hash in its code's signature."
+source = "docs/adr/0006-untested-is-not-passed.md:17"
+check = ["test only the very build of the run counts: another version, other code, none and one not read say why", "test the first app installed in a run is held to its version, and another build of it needs a new run"]
+
+[[promise]]
+name = "run-starts-on-its-version"
+says = "It starts only on that version, or before any app is installed."
+source = "docs/adr/0006-untested-is-not-passed.md:17"
+check = ["test run start is refused while another version is installed, its fix naming both ways out", "test a run begun without the app is of the first build of its version that is seen"]
+
+[[promise]]
+name = "another-build-does-not-count"
+says = "A result, flow, evidence or figure keeps the build that was on the device; on another than the run's it does not count, and the case is untested."
+source = "docs/adr/0006-untested-is-not-passed.md:17"
+check = ["test a case tried on another build than the run's is untested and says why, until it is tried on the run's", "test figures taken on another build than the run's do not count, and the report says so"]
+
+[[promise]]
+name = "far-build-kept"
+says = "The far side's is kept and never held to the run's."
+source = "docs/adr/0006-untested-is-not-passed.md:17"
+check = ["test the far side's build is kept with the figures and never held to the run's"]
+
+[[promise]]
+name = "build-read-again-at-the-end"
+says = "As the run ends the device is read again: with another build there, or unread, there is no ready."
+source = "docs/adr/0006-untested-is-not-passed.md:17"
+check = ["test run end reads the device again: another build there, or one that cannot be read, is not ready, and the report says why", "test a run that ended on another build, or on a device not read, is never ready, and says which"]
+
 # Each stand-in of a program the tool drives, with the cases the real program
 # answers (`truefit --help`, "truefit contract"). Each case is a scene of a
 # script in tests/contract/, which prints only what the tool reads of the
