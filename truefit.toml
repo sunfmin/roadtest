@@ -297,9 +297,15 @@ check = ["test the tool names the observer here and never ends another's session
 
 [[promise]]
 name = "observed-not-comparable"
-says = "Figures taken beside an observer are kept as observed, and compare as not_comparable."
+says = "A figure an observer can have changed is kept as observed, and compares as not_comparable."
 source = "docs/adr/0007-figures-beside-the-bare-line.md:11"
 check = ["test figures taken beside an observer are kept as observed and compare as not_comparable"]
+
+[[promise]]
+name = "observed-by-figure"
+says = "That is decided by figure. Those of the line, and what the app states about its line, are observed by any session, busy or not"
+source = "docs/adr/0007-figures-beside-the-bare-line.md:13"
+check = ["test a quiet Screen Sharing session changes the figures of the line alone: an app without a network still reaches ready, and the session is named", "test CPU and memory are observed by a session that is hot, moves much or records the screen, never by a quiet one"]
 
 [[promise]]
 name = "finding-whole"
