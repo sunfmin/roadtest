@@ -122,7 +122,7 @@ async test "an app closed for one change is opened again as that change alone is
 
 ///|
 async test "cut off at any point, one change is put back whole when asked again, and a later one stays" {
-  let ids : Map[String, String] = {}
+  let ids : Map[String, String] = Map([])
   let cuts = every_point(
     bench => ["undo", "one", ids[bench.root]],
     lanes=4,
