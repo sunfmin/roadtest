@@ -6,6 +6,8 @@ import {
 }
 
 // Values
+pub let example : String
+
 pub fn kept(FixedArray[Step], FixedArray[Bool]) -> String
 
 pub let longest : Int32
