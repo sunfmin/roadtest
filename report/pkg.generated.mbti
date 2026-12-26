@@ -21,10 +21,10 @@ pub(all) struct Case {
 #derive(@debug.Debug)
 pub(all) struct Figure {
   name : String
-  now : String
-  before : String?
+  now : (Int32, String)?
+  before : (Int32, String)?
   judged : @run.Judged
-  why : String?
+  why : Why?
 }
 
 #derive(Eq, @debug.Debug)
@@ -80,6 +80,16 @@ pub(all) enum Stage {
   Open
   Waiting
   Solved
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Why {
+  Moves((Int32, String))
+  TooFew
+  NotBefore
+  OtherDevices
+  OtherLine
+  NotMeasured
 }
 
 // Type aliases
