@@ -7,13 +7,12 @@
 set -u
 program=$1
 scene=$2
-here=$(cd "$(dirname "$0")/../.." && pwd)
 case $program in
 */standins/*)
-  mkdir -p bin home/Library/Preferences
-  for name in networksetup ifconfig sudo pmset sysctl sysadminctl ioreg osascript macpermit open defaults; do
-    ln -s "$program" "bin/$name"
-  done
+  hardware=false
+  mkdir -p bin home/Library/Preferences || exit
+  perl -e 'my $mac = shift; for (@ARGV) { symlink $mac, "bin/$_" or die "$_: $!\n" }' \
+    "$program" networksetup ifconfig sudo pmset sysctl sysadminctl ioreg osascript macpermit open defaults || exit
   export ROADTEST_MAC="$PWD/state.json" HOME="$PWD/home" PATH="$PWD/bin:$PATH"
   cat >state.json <<'JSON'
 {"log":[],"wifi":{"en0":1},"services":[{"name":"Wi-Fi","port":"Wi-Fi","dev":"en0","on":1,"ip":"192.0.2.2"},{"name":"Office VPN","port":"com.example.vpn","dev":"","on":1}],
@@ -21,12 +20,14 @@ case $program in
 "permits":{"accessibility":"absent","screen_recording":"absent"}}
 JSON
   ;;
+*) hardware=true ;;
 esac
 
 services() { networksetup -listnetworkserviceorder; }
 wifi() { services | sed -n 's/^(Hardware Port: Wi-Fi, Device: \(.*\))$/\1/p' | head -n 1; }
 # The program `hand` asks the input methods with, out of its own source.
 input() {
+  here=$(cd "$(dirname "$0")/../.." && pwd)
   sed -n "/my \$input = <<'JS';/,/^  #|JS\$/p" "$here/service/hand.mbt" | sed '1d;$d;s/^  #|//'
 }
 
@@ -113,7 +114,8 @@ wifi-off-and-on)
   for to in off on; do
     networksetup -setairportpower "$dev" "$to"
     echo "exit $?"
-    sleep 1
+    # The stand-in switches synchronously. Give the hardware time.
+    if $hardware; then sleep 1; fi
     networksetup -getairportpower "$dev" | sed "s/($dev)/(DEV)/"
   done
   ;;
