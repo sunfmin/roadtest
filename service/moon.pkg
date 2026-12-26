@@ -1,0 +1,6 @@
+// tide-cli skeleton 54, 2e0ba114a65cc6d3: tide-cli upgrade rewrites this file while the hash matches the rest of it; delete this line to keep your edits.
+// The effect package: `handle` reads the world, asks the core what to do,
+// and does it.
+import {
+  "roadtest/core",
+}
