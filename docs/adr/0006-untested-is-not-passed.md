@@ -6,6 +6,8 @@ A release is judged by a full run, on real devices, of the very package to be re
 - `cannot_say`: nothing of that, but a required case is untested, or figures were not comparable.
 - `ready`: neither.
 
+The first release measured has none before it: its figures are held to the floors alone, and the report says there was nothing to compare them with.
+
 The areas of a full run are a new user's first use, an upgrade from the version users have, each main function, trouble (network lost, app killed, sleep, a permission missing), and figures against the last release. An app between two devices adds mixed versions and a far side without the app. A project may add cases, or say why one does not apply; that reason is in the report.
 
 A quick run covers what changed, the findings waiting for a retest, and one main flow. It never answers `ready`.
