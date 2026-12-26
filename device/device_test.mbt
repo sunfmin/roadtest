@@ -124,6 +124,25 @@ test "a device names every fault of what was given" {
 }
 
 ///|
+test "password commands that just print their argument are never stored" {
+  for
+    command in [
+      "\t", "echo\tprivate", "  /bin/echo\tprivate", "'printf' %s private", "command printf %s private",
+      "sh -c 'echo private'",
+    ] {
+    let made = @device.Device::new(
+      name="local",
+      platform=Mac,
+      tier=Own,
+      reach=Local,
+      address=None,
+      password_command=Some(command),
+    )
+    assert_true(made is Err(_))
+  }
+}
+
+///|
 test "a device reads back from its JSON, and the command that registers it again quotes what a shell would change" {
   let device = made(Own)
   let back : @device.Device = @json.from_json(ToJson::to_json(device))

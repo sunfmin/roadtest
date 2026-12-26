@@ -42,7 +42,7 @@ fn inserted(tx : @db.Tx) -> Int32 raise {
 
 ///|
 fn device_of(row : @moondb.Row) -> @device.Device raise {
-  @json.from_json({
+  let fields : Map[String, Json] = {
     "name": Json::string(row.text_by("name")),
     "platform": Json::string(row.text_by("platform")),
     "tier": Json::string(row.text_by("tier")),
@@ -51,7 +51,15 @@ fn device_of(row : @moondb.Row) -> @device.Device raise {
     "password_command": @help.nullable(
       (row.read_by("password_command") : String?),
     ),
-  })
+  }
+  @json.from_json(Json(fields)) catch {
+    // An older registration may contain a literal password. Never repeat
+    // or run that command. Its other undos are still owed.
+    _ => {
+      fields.remove("password_command")
+      @json.from_json(Json(fields))
+    }
+  }
 }
 
 ///|

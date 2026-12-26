@@ -75,3 +75,24 @@ async test "a refused secret keystroke does not repeat the driver's code or mess
     assert_false(why.contains("example secret"))
   })
 }
+
+///|
+async test "an old literal password command is withheld without blocking recovery" {
+  on_a_device(async fn(world, spare, dir) {
+    world.change(spare, Install, thing(dir, true), () => write_over(dir))
+    world.store.write(dry_run=false, tx => {
+      tx.execute("UPDATE devices SET password_command = ? WHERE name = ?", [
+        Text("echo\tprivate"),
+        Text(spare.name),
+      ])
+    })
+    |> ignore
+    assert_true(world.registered(spare.name).password_command is None)
+    guard answer_undo(world, All(dry_run=false), device=Some(spare.name))
+      is Undone(left~, ..) else {
+      fail("no undo")
+    }
+    assert_eq(left.length(), 0)
+    assert_eq(@fs.read_text("\{dir}/thing"), "as it was")
+  })
+}

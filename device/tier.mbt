@@ -212,12 +212,27 @@ fn plain(text : String, also : String) -> Bool {
 ///|
 /// Whether `command` only prints what it was given, or is empty.
 fn prints_a_password(command : String) -> Bool {
-  let words = command.split(" ").filter(word => word != "")
-  match words.next() {
-    None => true
-    Some(first) =>
-      first is ("echo" | "printf" | "/bin/echo" | "/usr/bin/printf")
+  if command.contains("\u{0}") {
+    return true
   }
+  let words = command
+    .replace_all(old="\t", new=" ")
+    .replace_all(old="\n", new=" ")
+    .split(" ")
+  for word in words {
+    let name = word.trim().trim(chars="'\"\\")
+    if name == "" || name.has_prefix("-") {
+      continue
+    }
+    // Look through the usual wrappers, stopping at the provider itself.
+    match name.split("/").to_array().last() {
+      Some("command" | "builtin" | "exec" | "env" | "sh" | "bash" | "zsh") =>
+        continue
+      Some("echo" | "printf") => return true
+      _ => return false
+    }
+  }
+  true
 }
 
 ///|

@@ -156,12 +156,17 @@ async test "a password is never an argument, a stored value, a log line or in an
 
 ///|
 async test "a password command that fails is told without what it printed" {
-  on_a_device((world, _spare, _dir) => {
+  on_a_device((world, _spare, dir) => {
+    @fs.write_text(
+      "\{dir}/fetch",
+      "#!/bin/sh\necho hunter2; echo hunter2 >&2; exit 1\n",
+      permission=0o755,
+    )
     let device = registered(
       world,
       "locked",
       Free,
-      password_command="sh -c 'echo hunter2; echo hunter2 >&2; exit 1'",
+      password_command="'\{dir}/fetch'",
     )
     let told = try {
       world.password(device) |> ignore
@@ -172,6 +177,7 @@ async test "a password command that fails is told without what it printed" {
     }
     assert_true(told.contains("no_password"), msg=told)
     assert_false(told.contains("hunter2"), msg=told)
+    assert_false(world.store.dump().stringify().contains("hunter2"))
   })
 }
 
