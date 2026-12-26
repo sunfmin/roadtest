@@ -4,7 +4,9 @@
 # command: each program begun, each about to rename, delete or run another,
 # each ended. At the one numbered CUT_AT the `roadtest` above is killed with
 # SIGKILL, and with it the program itself, as when the whole Mac goes down;
-# with CUT_ONLY, `roadtest` alone, and what runs on the device goes on.
+# with CUT_ONLY, `roadtest` alone, and what runs on the device goes on. A
+# process that left its command for a session of its own has no points: the
+# command is no longer above it, and it goes on when that is cut off.
 package Cut;
 use strict;
 use warnings;
@@ -13,7 +15,7 @@ my $live = $0 eq '-e' && $ENV{CUT};
 my $me = $$;
 
 sub point {
-  return if !$live;
+  return if !$live || $$ != $me && getpgrp() == $$;
   open(my $f, '>>', $ENV{CUT}) or return;
   syswrite $f, '.';
   my $n = -s $f;

@@ -74,7 +74,7 @@ async fn every_point(
 /// What a disturbance changes of the stand-ins' Mac.
 fn told_of(mac : Json) -> String {
   guard mac is Object(mac) else { return "" }
-  ["wifi", "locked", "input", "permits", "wakes"]
+  ["wifi", "locked", "input", "permits", "wakes", "jobs", "typed_unlocked"]
   .map(key => mac.get(key).unwrap_or(Json::null()).stringify())
   .join(" ")
 }
@@ -120,9 +120,43 @@ async test "cut off at any point, a lock, an input method and a permission are p
     assert_true(cuts > entry.1, msg="\{entry.0}: \{cuts} points")
   }
   @async.all([
-    () => each(("lock", 5)),
+    () => each(("lock", 10)),
     () => each(("input-method", 5)),
     () => each(("permission-off", 5)),
   ])
   |> ignore
+}
+
+///|
+/// Cuts `condition`, which ends by typing the password, at every point: the
+/// screen is unlocked after, and no job or log is left.
+async fn unlocked_after(
+  condition : String,
+  seconds : String,
+  lanes : Int32,
+) -> Unit {
+  let locked = Ref(0)
+  let cuts = every_point(
+    _ => ["disturb", condition, "--device", "spare", "--seconds", seconds],
+    lanes~,
+    ready=_ => (),
+    again=async fn(bench) {
+      if bench.mac() is { "locked": Number(1, ..), .. } {
+        locked.val += 1
+      }
+    },
+  )
+  assert_true(cuts > 10, msg="\{cuts} points")
+  // At several of them the screen was locked and its command gone.
+  assert_true(locked.val > 2, msg="\{locked.val} locked")
+}
+
+///|
+async test "cut off between a lock and its unlock, or as the password is typed, the screen is unlocked" {
+  unlocked_after("lock", "1", 5)
+}
+
+///|
+async test "cut off as it sleeps or once it woke locked, a device is awake and unlocked" {
+  unlocked_after("sleep", "60", 10)
 }
