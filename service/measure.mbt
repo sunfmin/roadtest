@@ -101,7 +101,11 @@ async fn World::compare_figures(
       "before": @help.nullable(old.map(f => f.repeats.median)),
       "margin": @help.nullable(c.margin),
       "comparison": Json(c.change.code()),
-      "reason": Json(c.reason),
+      "reason": if last is None && value.repeats.margin() is Some(_) {
+        "there is no earlier release with figures"
+      } else {
+        Json(c.reason)
+      },
       "floor": @help.nullable(floor),
       "under_floor": Json(c.under_floor),
     }
@@ -109,7 +113,20 @@ async fn World::compare_figures(
   if row.figures is { "without": Object(without), .. } {
     for name, why in without {
       if !comparisons.contains(name) {
-        comparisons[name] = { "comparison": "not_comparable", "reason": why }
+        let old = last.bind(it => {
+          it.1.values.iter().find_first(f => f.name == name)
+        })
+        comparisons[name] = {
+          "comparison": "not_comparable",
+          "reason": why,
+          "now": Json::null(),
+          "before": @help.nullable(old.map(f => f.repeats.median)),
+          "margin": Json::null(),
+          "floor": @help.nullable(
+            app.floors.iter().find_first(f => f.figure == name),
+          ),
+          "under_floor": Json::null(),
+        }
       }
     }
   }
@@ -119,6 +136,7 @@ async fn World::compare_figures(
         "comparison": "not_comparable",
         "reason": "the figure with this floor was not measured",
         "floor": Json(floor),
+        "under_floor": Json::null(),
       }
     }
   }
@@ -151,7 +169,7 @@ fn registration_keys(tx : @db.Tx, sides : Array[Sampler]) -> String raise {
 }
 
 ///|
-fn same_registration() -> Unit raise {
+fn registration_changed() -> Unit raise {
   refuse(
     UnknownDevice,
     "a device's registration changed while measuring",
@@ -184,7 +202,7 @@ async fn World::measure_app(
   }
   let devices = self.store.read(tx => registration_keys(tx, sides))
   if devices == "" {
-    same_registration()
+    registration_changed()
   }
   let start = @async.now()
   let probe = if sides.length() == 2 {
@@ -274,7 +292,7 @@ async fn World::measure_app(
       )
     }
     if registration_keys(tx, sides) != devices {
-      same_registration()
+      registration_changed()
     }
     add_figures(
       tx,
@@ -294,7 +312,7 @@ async fn World::measure_app(
     "elapsed_ms": Json(elapsed_ms),
     "too_short": Json(short),
     "reason": if short {
-      "too few repeats to judge a figure without a margin"
+      "too few repeats to judge every figure, as each margin needs at least three"
     } else {
       Json::null()
     },

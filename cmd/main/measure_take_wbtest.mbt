@@ -89,7 +89,8 @@ let readings_script : String =
   #|        *) exit 1 ;;
   #|      esac ;;
   #|  fixture-status) i=$(cat count); echo $((i+1)) > count
-  #|      echo "{\"links\":[{\"frames\":$((100*i)),\"lag\":$(($(cat base)+i/2))}],\"other\":\"private-status\"}" ;;
+  #|      frames=$((100*i)); if test -f no-counter; then frames=null; fi
+  #|      echo "{\"links\":[{\"frames\":$frames,\"lag\":$(($(cat base)+i/2))}],\"other\":\"private-status\"}" ;;
   #|  route) test "$4" = 203.0.113.9; echo 'interface: en7' ;;
   #|  networksetup) printf 'Hardware Port: Wi-Fi\nDevice: en7\n' ;;
   #|  ping) test "$*" = "-n -c 20 -i 0.2 203.0.113.9"
@@ -513,6 +514,38 @@ async test "a project's floor holds whatever the margin in measure compare" {
       lag
       is { "comparison": String("same"), "margin": 8, "under_floor": True, .. },
       msg=lag.stringify(),
+    )
+  })
+}
+
+///|
+async test "a figure missing this time is not comparable in the verdict as in measure compare" {
+  measuring(async fn(m) {
+    m.start("1.0")
+    m.take(3) |> ignore
+    m.ask(["run", "end"]) |> ignore
+    @fs.write_text("\{m.root}/near/no-counter", "")
+    m.start("2.0")
+    m.take(3) |> ignore
+    let comparison = m.ask(["measure", "compare"])
+    assert_true(
+      comparison
+      is {
+        "comparisons": {
+          "rate": { "comparison": String("not_comparable"), .. },
+          ..
+        },
+        ..
+      },
+      msg=comparison.stringify(),
+    )
+    let shown = m.ask(["run", "show"])
+    assert_true(
+      shown is { "run": { "reasons": Array(reasons), .. }, .. } &&
+      reasons
+      .iter()
+      .any(r => r is { "reason": String("figures_not_comparable"), .. }),
+      msg=shown.stringify(),
     )
   })
 }

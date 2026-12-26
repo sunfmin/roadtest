@@ -27,6 +27,26 @@ async fn World::compared(
       figures.push(beside(value, taken.conditions, last, app))
     }
   }
+  // A reading lost this time must not disappear from the verdict.
+  // One missed repeat alone does not mean the figure was lost.
+  if run.kind is Full &&
+    row is Some(row) &&
+    row.figures is { "without": Object(without), .. } &&
+    last is Some((_, earlier)) {
+    for old in earlier.values {
+      if without.contains(old.name) &&
+        !figures.iter().any(it => it.name == old.name) {
+        figures.push({
+          name: old.name,
+          title: None,
+          now: None,
+          before: Some((old.repeats.median, old.unit)),
+          judged: NotComparable,
+          why: Some(NotMeasured),
+        })
+      }
+    }
+  }
   for floor in app.floors {
     if run.kind is Full && !figures.iter().any(it => it.name == floor.figure) {
       figures.push({
