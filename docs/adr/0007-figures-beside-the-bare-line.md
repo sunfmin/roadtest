@@ -7,3 +7,5 @@ So the bare line is measured in the same minute as the app, and a figure is comp
 The margin of a figure comes from repeated runs, never from a guess: with too few repeats there is no margin, and the comparison says so. A project's floor holds whatever the margin.
 
 The figures of a release are kept in the project, small and without device names, so that the next release has something to be compared with.
+
+What watches a test can spoil it. A Screen Sharing window left open to see the far side sent its screen over the same weak line, and every figure of that line was wrong for hours while several agents tuned the app against them. So before it measures, the tool looks on each device for observers: screen sharing and recording, its own evidence and transfers, and any other process that moves much over the line. It names what it finds and never ends another's session. Figures taken beside an observer are kept as `observed`, and compare as `not_comparable`.

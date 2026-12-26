@@ -20,6 +20,7 @@
 - **Evidence**: Pictures, taken in a quick series, and the app's status, from every device of the case at the moment it failed.
 - **Figure**: One measured number of the app, such as launch time, CPU, memory, frames a second or latency.
 - **Bare line**: The network between two devices measured without the app, in the same minute as the app's figures.
+- **Observer**: Anything that uses a device or its line while the app is measured and is not the app, such as a Screen Sharing window left open to watch.
 - **Margin**: How much a figure moves between repeated runs of one version on the same devices and line.
 - **Floor**: A limit on a figure the project sets, whatever the last release did.
 - **Verdict**: What a run says of a release: `ready`, `not_ready` or `cannot_say`.
