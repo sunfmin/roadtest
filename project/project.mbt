@@ -143,8 +143,8 @@ pub impl ToJson for Case with fn to_json(self) {
 #derive(Eq, Debug)
 pub struct Floor {
   figure : String
-  at_least : Double?
-  at_most : Double?
+  at_least : Int32?
+  at_most : Int32?
 }
 
 ///|
@@ -174,6 +174,8 @@ pub struct App {
   /// The program that answers its status, and its arguments; empty when it
   /// has none and is judged by its windows alone.
   status : Array[String]
+  /// The figures read from the status by their JSON paths.
+  figures : Array[StatusFigure]
   far_side : Bool
   /// The versions users have, which it is upgraded from.
   users_have : Array[String]
@@ -194,6 +196,7 @@ pub impl ToJson for App with fn to_json(self) {
     "data": ToJson::to_json(self.data),
     "defaults": ToJson::to_json(self.defaults),
     "status": ToJson::to_json(self.status),
+    "figures": ToJson::to_json(self.figures),
     "far_side": ToJson::to_json(self.far_side),
     "users_have": ToJson::to_json(self.users_have),
     "cases": ToJson::to_json(self.cases),
@@ -393,6 +396,7 @@ pub fn App::read(text : String) -> Result[App, Array[String]] {
   }
   let users_have = file.texts("users_have")
   let cases = file.read_cases(far_side)
+  let figures = file.read_figures(far_side, !status.is_empty())
   let floors = file.read_floors()
   file.end()
   if faults.is_empty() {
@@ -404,6 +408,7 @@ pub fn App::read(text : String) -> Result[App, Array[String]] {
       data,
       defaults,
       status,
+      figures,
       far_side,
       users_have,
       cases,
@@ -472,8 +477,11 @@ fn Reader::read_floors(self : Reader) -> Array[Floor] {
   .objects("floors")
   .map(one => {
     let figure = one.need("figure")
-    let at_least = one.number("at_least")
-    let at_most = one.number("at_most")
+    let at_least = one.limit("at_least")
+    let at_most = one.limit("at_most")
+    if at_least is Some(lo) && at_most is Some(hi) && lo > hi {
+      one.fault("`at_least` exceeds `at_most`")
+    }
     if at_least is None && at_most is None {
       one.fault("it holds `at_least` or `at_most`")
     }
