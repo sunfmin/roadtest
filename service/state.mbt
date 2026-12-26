@@ -49,15 +49,14 @@ async fn answer_state(
       guard world.aside_undo(device, app) is Some(undo) else {
         return world.state_written(device, app, aside=false, changed=false)
       }
-      let taken = "another command is putting the data back now"
-      if world.at_work(undo.owner) {
-        refuse(UndoOpen, taken, "wait until it ends, then the command again")
+      if !world.claim(undo, world.me(), dry_run~) {
+        refuse(
+          UndoOpen,
+          "another command is changing this device now",
+          "wait until it ends, then the command again",
+        )
       }
       if !dry_run {
-        let me = world.me()
-        if !world.store.write(dry_run=false, tx => claim_undo(tx, undo, me)).0 {
-          refuse(UndoOpen, taken, "wait until it ends, then the command again")
-        }
         if world.put_back(undo) is Some(problem) {
           refuse(
             UndoOpen,

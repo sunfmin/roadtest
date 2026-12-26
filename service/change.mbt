@@ -142,8 +142,15 @@ async fn[T] World::change_from(
   body : async (String) -> T,
   agreed~ : Bool = false,
 ) -> T {
-  let device = self.device(device.name, act, agreed~)
+  if self.device(device.name, act, agreed~) != device {
+    refuse(
+      UndoOpen,
+      "the registration of `\{device.name}` changed during this command",
+      "check which device is registered, then the command again",
+    )
+  }
   self.unblocked(device.name)
+  let prior = self.store.read(tx => open_undos(tx, Some(device.name)))
   let before = self.must(
     device,
     change.read,
@@ -153,9 +160,9 @@ async fn[T] World::change_from(
   let owner = self.me()
   // Two commands at once: the store lets one of them in.
   let undo = self.store.write(dry_run=false, tx => {
-      if open_undos(tx, Some(device.name))
-        .iter()
-        .any(undo => undo.state.blocks()) {
+      if device_row(tx, device.name) != Some(device) ||
+        prior.iter().any(undo => undo.state.blocks()) ||
+        open_undos(tx, Some(device.name)) != prior {
         return None
       }
       Some(add_undo(tx, device.name, change, before, owner))
@@ -163,7 +170,7 @@ async fn[T] World::change_from(
   guard undo is Some(undo) else {
     refuse(
       UndoOpen,
-      "another command began to change `\{device.name}` just now",
+      "another command changed `\{device.name}` or its registration just now",
       "wait until it ends, then the command again",
     )
   }
