@@ -15,12 +15,16 @@ async fn answer_undo(
       })
       Undos(undos=FixedArray::from_array(undos), cursor~)
     }
-    All => {
+    All(dry_run~) => {
       let done : Array[@journal.Undo] = []
       let me = world.me()
       for undo in @journal.order(world.store.read(tx => open_undos(tx, device))) {
         // One a command is at work on is that command's to put back.
         if world.at_work(undo.owner) {
+          continue
+        }
+        if dry_run {
+          done.push(undo)
           continue
         }
         let claimed = world.store.write(dry_run=false, tx => {
@@ -30,7 +34,10 @@ async fn answer_undo(
           done.push({ ..undo, state: Closed, problem: "", })
         }
       }
-      let left = @journal.order(world.store.read(tx => open_undos(tx, device)))
+      let left = @journal.order(world.store.read(tx => open_undos(tx, device))).filter(undo => {
+          !(dry_run && done.iter().any(it => it.id == undo.id))
+        },
+      )
       Undone(
         done=FixedArray::from_array(done),
         left=FixedArray::from_array(left),

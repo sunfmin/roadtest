@@ -34,6 +34,8 @@ pub(all) enum Condition {
   PermissionOff
 }
 pub fn Condition::all() -> Array[Self]
+pub fn Condition::time(Self, Int32?) -> Int32?
+pub fn Condition::wrong_time(Self, Int32?) -> String?
 pub impl @json.FromJson for Condition
 pub impl @json.ToJson for Condition
 pub impl @help.Table for Condition
@@ -49,9 +51,20 @@ pub struct Device {
 }
 pub fn Device::add_command(Self, String) -> String
 pub fn Device::new(name~ : String, platform~ : Platform, tier~ : Tier, reach~ : Reach, address~ : String?, password_command~ : String?) -> Result[Self, Array[(String, String)]]
-pub fn Device::refusal(Self, Act) -> (String, String)?
+pub fn Device::refusal(Self, Act, agreed~ : Bool) -> (String, String)?
 pub impl @json.FromJson for Device
 pub impl @json.ToJson for Device
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Permission {
+  Accessibility
+  ScreenRecording
+}
+pub fn Permission::all() -> Array[Self]
+pub fn Permission::macpermit(Self) -> String
+pub impl @json.FromJson for Permission
+pub impl @json.ToJson for Permission
+pub impl @help.Table for Permission
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Permit {
@@ -88,7 +101,7 @@ pub(all) enum Tier {
   Own
 }
 pub fn Tier::all() -> Array[Self]
-pub fn Tier::permits(Self, Act) -> Permit
+pub fn Tier::permits(Self, Act, agreed~ : Bool) -> Permit
 pub impl @json.FromJson for Tier
 pub impl @json.ToJson for Tier
 pub impl @help.Table for Tier

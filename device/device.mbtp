@@ -32,3 +32,9 @@ predicate harmless(act : Act) {
 predicate takes_away(act : Act) {
   match act { RemoveApp => true; MoveData => true; Disturb(_) => true; _ => false }
 }
+
+///|
+/// What touches the app under test and nothing else of its person's Mac.
+predicate app_alone(act : Act) {
+  match act { RemoveApp => true; MoveData => true; Disturb(Kill) => true; _ => false }
+}

@@ -35,14 +35,22 @@ pub(all) enum Permit {
 /// Whether a device of this tier allows `act`: the one place that says so,
 /// which every command that acts on a device asks first. Only `free` allows
 /// what takes something away or disturbs. Killing the app under test is not
-/// allowed on `own` either: its person may be using it.
+/// allowed on `own` either, since its person may be using it, unless they
+/// `agreed` to this one call: then what touches the app alone is, and still
+/// nothing that disturbs the rest of their Mac.
 pub fn Tier::permits(
   self : Tier,
   act : Act,
+  agreed~ : Bool,
 ) -> Permit where {
   proof_ensure: result => connect(self) → never(result) || harmless(act),
-  proof_ensure: result => own(self) && at_once(result) → !takes_away(act),
-  proof_ensure: result => takes_away(act) → never(result) || free(self),
+  proof_ensure: result => {
+    own(self) && at_once(result) && takes_away(act) → agreed && app_alone(act)
+  },
+  proof_ensure: result => {
+    takes_away(act) →
+    never(result) || free(self) || (own(self) && agreed && app_alone(act))
+  },
   proof_ensure: result => free(self) → at_once(result),
 } {
   match self {
@@ -56,7 +64,8 @@ pub fn Tier::permits(
       match act {
         Read | Connect | Install => Now
         Play => WhenIdle
-        RemoveApp | MoveData | Disturb(_) => Never
+        RemoveApp | MoveData | Disturb(Kill) => if agreed { Now } else { Never }
+        Disturb(_) => Never
       }
   }
 }
@@ -90,10 +99,32 @@ pub struct Device {
 
 ///|
 /// The refusal's message and fix where the device's tier does not allow
-/// `act`; `None` where it does. The fix is a person's word, never a command.
-pub fn Device::refusal(self : Device, act : Act) -> (String, String)? {
-  guard self.tier.permits(act) is Never else { return None }
+/// `act`, its person having `agreed` to this call or not; `None` where it
+/// does. The fix is a person's word, never a command: where their yes would
+/// do, it is what to ask them.
+pub fn Device::refusal(
+  self : Device,
+  act : Act,
+  agreed~ : Bool,
+) -> (String, String)? {
+  guard self.tier.permits(act, agreed~) is Never else { return None }
   let tier = @help.Table::code(self.tier)
+  if !(self.tier.permits(act, agreed=true) is Never) {
+    let ask = match act {
+      MoveData =>
+        "May I close the app on this Mac and put its data aside, so that it starts as for a new user? You cannot use it as yours meanwhile; your data comes back, checked, when I am done."
+      RemoveApp =>
+        "May I close the app on this Mac and remove it for a test? You cannot use it meanwhile; a checked copy is kept and put back when I am done."
+      _ =>
+        "May I kill the app on this Mac now, as a crash would? What you have not saved in it is lost; I open it again after."
+    }
+    return Some(
+      (
+        "`\{self.name}` is the Mac its person works at (`\{tier}`): \{act.words()} needs their yes, each time",
+        "ask the person, in their language: \"\{ask}\" Only when they answer yes in this conversation, say so with this one command's `--agreed`; on a no, or no answer, record the case `untested` with that as its reason",
+      ),
+    )
+  }
   Some(
     (
       "`\{self.name}` is registered `\{tier}`, which does not allow \{act.words()}",
@@ -273,4 +304,88 @@ pub fn quoted(text : String) -> String {
   }
   out.write_char('\'')
   out.to_string()
+}
+
+///|
+/// The least and the most seconds a disturbance may be asked for, and how
+/// long it stays when not asked: `None` until it is undone. One that cuts
+/// the way to the device always ends by itself.
+fn Condition::times(self : Condition) -> (Int32, Int32, Int32?) {
+  match self {
+    NetworkOff => (5, 600, Some(30))
+    // macOS wants the time to wake at to be some way off.
+    Sleep => (30, 3600, Some(60))
+    Lock | Kill | InputMethod | PermissionOff => (1, 3600, None)
+  }
+}
+
+///|
+/// How long it stays, `seconds` what was asked for.
+pub fn Condition::time(self : Condition, seconds : Int32?) -> Int32? {
+  match seconds {
+    None => self.times().2
+    seconds => seconds
+  }
+}
+
+///|
+/// Why `seconds` is no time for it; `None` when it is.
+pub fn Condition::wrong_time(self : Condition, seconds : Int32?) -> String? {
+  let (least, most, _) = self.times()
+  match seconds {
+    Some(n) if n < least || n > most =>
+      Some(
+        "`\{@help.Table::code(self)}` is for \{least} to \{most} seconds, not \{n}",
+      )
+    _ => None
+  }
+}
+
+///|
+/// A permission `permission-off` can switch off.
+#derive(Eq, Debug)
+pub(all) enum Permission {
+  Accessibility
+  ScreenRecording
+}
+
+///|
+/// Every permission, in the order the manual lists them.
+pub fn Permission::all() -> Array[Permission] {
+  [Accessibility, ScreenRecording]
+}
+
+///|
+/// Its name in what `macpermit` answers.
+pub fn Permission::macpermit(self : Permission) -> String {
+  match self {
+    Accessibility => "accessibility"
+    ScreenRecording => "screen_recording"
+  }
+}
+
+///|
+pub impl @help.Table for Permission with fn code(self) {
+  match self {
+    Accessibility => "accessibility"
+    ScreenRecording => "screen-recording"
+  }
+}
+
+///|
+pub impl @help.Table for Permission with fn help(self) {
+  match self {
+    Accessibility => "Accessibility: reading and pressing other apps."
+    ScreenRecording => "Screen Recording: seeing the screen."
+  }
+}
+
+///|
+pub impl ToJson for Permission with fn to_json(self) {
+  Json::string(@help.Table::code(self))
+}
+
+///|
+pub impl @json.FromJson for Permission with fn from_json(json, path) {
+  @codes.read(Permission::all(), json, path, "permission")
 }

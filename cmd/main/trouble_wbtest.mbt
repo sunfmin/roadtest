@@ -1,0 +1,730 @@
+///|
+/// A Mac of a test's own: a home in a scratch directory, a small app built
+/// and signed for it, and a stand-in for every program that would change
+/// the real one.
+priv struct Bench {
+  root : String
+  exe : String
+  env : Map[String, String]
+}
+
+///|
+/// The programs `tests/standins/mac` stands in for. One left out would be
+/// the real one.
+let stood_in : Array[String] = [
+  "networksetup", "ifconfig", "sudo", "pmset", "sysctl", "sysadminctl", "ioreg",
+  "osascript", "caffeinate", "cua-driver", "macpermit", "open", "defaults",
+]
+
+///|
+/// The Mac the stand-ins start from.
+let a_mac : String =
+  #|{"log":[],"wifi":{"en0":1},"services":[{"name":"Wi-Fi","port":"Wi-Fi","dev":"en0","on":1,"ip":"192.0.2.2"},{"name":"Office VPN","port":"com.example.vpn","dev":"","on":1}],"password":"open sesame","admin":1,"wakes":[],"slept":0,"asks":1,"locked":0,"sharing":1,"input":"com.example.abc","inputs":["com.example.abc","com.example.pinyin"],"permits":{"accessibility":"on","screen_recording":"on"}}
+
+///|
+/// The app: it writes to its data as it opens, as for a new user, and stays.
+let an_app : String =
+  #|#include <stdio.h>
+  #|#include <stdlib.h>
+  #|#include <unistd.h>
+  #|#include <sys/stat.h>
+  #|int main(void) {
+  #|  char at[4096];
+  #|  snprintf(at, sizeof at, "%s/Library/Application Support/Example", getenv("HOME"));
+  #|  mkdir(at, 0755);
+  #|  snprintf(at, sizeof at, "%s/Library/Application Support/Example/opened", getenv("HOME"));
+  #|  fclose(fopen(at, "a"));
+  #|  for (;;) pause();
+  #|}
+
+///|
+/// Makes the bench in `$1`: the app 1.0 installed and 2.0 in `new/`, data in
+/// two directories and a defaults domain, the project, and the stand-ins.
+let bench_script : String =
+  #|set -eu
+  #|cd "$1"; standins=$2
+  #|mkdir -p bin tmp home/Library/Preferences home/Library/Caches home/Applications new project/roadtest scratch
+  #|for name in $3; do ln -s "$standins/mac" "bin/$name"; done
+  #|ln -s "$standins/ssh" bin/ssh
+  #|/usr/bin/cc -x c -o example app.c
+  #|app() {
+  #|  mkdir -p "$1/Contents/MacOS" "$1/Contents/Resources"
+  #|  cp example "$1/Contents/MacOS/example"
+  #|  echo "$2" > "$1/Contents/Resources/what is new.txt"
+  #|  ln -s "what is new.txt" "$1/Contents/Resources/link"
+  #|  printf '<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>example</string><key>CFBundleIdentifier</key><string>%s</string><key>CFBundleShortVersionString</key><string>%s</string><key>CFBundleVersion</key><string>7</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>' "$3" "$2" > "$1/Contents/Info.plist"
+  #|  /usr/bin/codesign -s - "$1" 2>/dev/null
+  #|}
+  #|app home/Applications/Example.app 1.0 com.example.app
+  #|app new/Example.app 2.0 com.example.app
+  #|app other/Example.app 2.0 com.example.other
+  #|data="home/Library/Application Support/Example"
+  #|mkdir -p "$data/deep" home/.example
+  #|echo mine > "$data/deep/notes"; ln -s deep/notes "$data/link"; chmod 600 "$data/deep/notes"
+  #|echo set > home/.example/config
+
+///|
+/// The project of the bench's app.
+let bench_project : String =
+  #|{"kind":"roadtest.app","version":1,"name":"Example","platform":"mac","bundle_id":"com.example.app","installed":"~/Applications/Example.app","data":["~/Library/Application Support/Example","~/.example","~/Library/Caches/com.example.app"],"defaults":["com.example.app"]}
+
+///|
+/// What of the home a person would miss: every file with its mode and
+/// contents, `roadtest`'s own and the caches of `defaults` apart, and the
+/// app's defaults.
+let home_script : String =
+  #|cd "$HOME"
+  #|find . \( -path ./.local -o -path ./Library/Preferences \) -prune -o -print | LC_ALL=C sort | while read -r at; do
+  #|  printf '%s %s ' "$at" "$(/usr/bin/stat -f '%Sp %Y' "$at")"
+  #|  if [ -f "$at" ] && [ ! -L "$at" ]; then /usr/bin/shasum < "$at"; else echo; fi
+  #|done
+  #|defaults export com.example.app -
+
+///|
+/// The binary, built once for all of these tests.
+let built_once : Ref[String?] = Ref(None)
+
+///|
+async fn built() -> String {
+  if built_once.val is Some(exe) {
+    return exe
+  }
+  let exe = binary()
+  built_once.val = Some(exe)
+  exe
+}
+
+///|
+/// `body` on a bench of its own, `spare` its registered device.
+async fn with_bench(
+  body : async (Bench) -> Unit,
+  tier~ : String = "free",
+) -> Unit {
+  let exe = built()
+  @scratch.with_dir("trouble", async fn(root) {
+    let root = @fs.realpath(root)
+    @fs.write_text("\{root}/app.c", an_app, create_mode=CreateNew)
+    let made = @process.run(
+      "/bin/sh",
+      [
+        "-c",
+        bench_script,
+        "sh",
+        root,
+        @fs.realpath("tests/standins"),
+        stood_in.join(" "),
+      ],
+      stdout=Collect,
+      stderr=Collect,
+      accepted_exit_code=_ => true,
+    )
+    assert_eq((made.exit_code, made.stderr_text()), (0, ""))
+    for name in stood_in {
+      guard @fs.can_execute("\{root}/bin/\{name}") else {
+        fail("the real `\{name}` would run")
+      }
+    }
+    @fs.write_text("\{root}/mac.json", a_mac, create_mode=CreateNew)
+    @fs.write_text(
+      "\{root}/project/roadtest/app.json",
+      bench_project,
+      create_mode=CreateNew,
+    )
+    let bench : Bench = {
+      root,
+      exe,
+      env: {
+        "PATH": "\{root}/bin:/usr/bin:/bin",
+        "HOME": "\{root}/home",
+        "TMPDIR": "\{root}/tmp",
+        "TIDE_CLI_SCRATCH": "\{root}/scratch",
+        "ROADTEST_MAC": "\{root}/mac.json",
+        "ROADTEST_DB": "\{root}/store.db",
+      },
+    }
+    defer @async.protect_from_cancel(() => bench.end())
+    bench.sh(
+      "bin/defaults write com.example.app Name -string Mine; bin/defaults write com.example.app Count -integer 3",
+    )
+    |> ignore
+    bench.did([
+      "device",
+      "add",
+      "spare",
+      "--platform",
+      "mac",
+      "--tier",
+      tier,
+      "--reach",
+      "local",
+      "--password-command",
+      "cat \{root}/password",
+    ])
+    |> ignore
+    @fs.write_text("\{root}/password", "open sesame\n", create_mode=CreateNew)
+    body(bench)
+  })
+}
+
+///|
+/// Runs a shell line in the bench's environment.
+async fn Bench::sh(self : Bench, line : String) -> String {
+  @process.run(
+    "/bin/sh",
+    ["-c", line],
+    extra_env=self.env,
+    cwd=self.root,
+    stdout=Collect,
+    stderr=Collect,
+    accepted_exit_code=_ => true,
+  ).stdout_text()
+}
+
+///|
+/// Ends every app the bench's stand-in opened.
+async fn Bench::end(self : Bench) -> Unit {
+  self.sh("/usr/bin/pkill -KILL -f '^\{self.root}/home/Applications/'")
+  |> ignore
+}
+
+///|
+/// What the binary answers `args` on the bench: its exit code and JSON,
+/// `null` when it was cut off.
+async fn Bench::tell(
+  self : Bench,
+  args : Array[String],
+  more~ : Map[String, String] = Map([]),
+) -> (Int32, Json) {
+  let env = self.env.copy()
+  for key, value in more {
+    env[key] = value
+  }
+  let ran = @process.run(
+    self.exe,
+    ["--json", ..args],
+    extra_env=env,
+    cwd="\{self.root}/project",
+    stdin=Empty,
+    stdout=Collect,
+    stderr=Collect,
+    accepted_exit_code=_ => true,
+  )
+  let json = @json.parse(ran.stdout_text()) catch { _ => Json::null() }
+  if json is Object(_) {
+    let answer : @core.Answer = @json.from_json(json)
+    assert_eq(ToJson::to_json(answer), json)
+  }
+  (ran.exit_code, json)
+}
+
+///|
+/// The JSON of `args`, which must be done.
+async fn Bench::did(self : Bench, args : Array[String]) -> Json {
+  let (code, json) = self.tell(args)
+  guard code == 0 else {
+    fail("\{args.join(" ")} exited \{code}: \{json.stringify()}")
+  }
+  json
+}
+
+///|
+/// The code and the fix `args` are refused with.
+async fn Bench::refused(self : Bench, args : Array[String]) -> (String, String) {
+  let (code, json) = self.tell(args)
+  guard code != 0 && json is { "faults": [{ "fix": String(fix), .. }, ..], .. } else {
+    fail("\{args.join(" ")} was not refused: \{json.stringify()}")
+  }
+  (code_of(json), fix)
+}
+
+///|
+/// The home as [home_script] tells it.
+async fn Bench::home(self : Bench) -> String {
+  self.sh(home_script)
+}
+
+///|
+/// The stand-ins' Mac now.
+async fn Bench::mac(self : Bench) -> Json {
+  @json.parse(@fs.read_text("\{self.root}/mac.json"))
+}
+
+///|
+/// Changes the stand-ins' Mac: `line` is Perl on `$s`.
+async fn Bench::set_mac(self : Bench, line : String) -> Unit {
+  self.sh(
+    "/usr/bin/perl -MJSON::PP -0777 -i -pe 'my $s = decode_json($_); \{line}; $_ = encode_json($s)' mac.json",
+  )
+  |> ignore
+}
+
+///|
+/// The version `app version` reads.
+async fn Bench::version(self : Bench) -> String {
+  match self.did(["app", "version", "--device", "spare"]) {
+    { "app": { "version": String(version), .. }, .. } => version
+    { "app": { "installed": False, .. }, .. } => "none"
+    json => json.stringify()
+  }
+}
+
+///|
+/// Does every open undo and answers how many are left.
+async fn Bench::undo(self : Bench) -> Int32 {
+  match self.did(["undo", "all"]) {
+    { "left": Array(left), .. } => {
+      if !left.is_empty() {
+        println(Json(left).stringify())
+      }
+      left.length()
+    }
+    json => fail(json.stringify())
+  }
+}
+
+///|
+let aside : Array[String] = ["state", "aside", "--device", "spare"]
+
+///|
+let restore : Array[String] = ["state", "restore", "--device", "spare"]
+
+///|
+async test "the data goes aside and comes back as it was, what a new user's walk made kept beside and never mixed in" {
+  with_bench(async fn(bench) {
+    let before = bench.home()
+    // Asked what it would do, it does nothing.
+    let dry = bench.did([..aside, "--dry-run"])
+    assert_true(
+      dry is { "changed": True, "undo": [_], .. },
+      msg=dry.stringify(),
+    )
+    assert_eq(bench.home(), before)
+    let answer = bench.did(aside)
+    assert_true(
+      answer
+      is {
+        "changed": True,
+        "state": { "aside": True, "walks": [], .. },
+        "undo": [String("roadtest state restore --device spare")],
+        ..
+      },
+      msg=answer.stringify(),
+    )
+    let now = bench.home()
+    assert_false(now.contains("notes"), msg=now)
+    assert_false(now.contains(".example"), msg=now)
+    assert_false(now.contains("Mine"), msg=now)
+    // Aside already, it changes nothing.
+    assert_true(bench.did(aside) is { "changed": False, .. })
+    // A new user's walk: the app opened, and a setting of theirs.
+    bench.sh(
+      "bin/open -g \"$PWD/home/Applications/Example.app\"; bin/defaults write com.example.app Name -string New; mkdir -p home/Library/Caches/com.example.app; sleep 0.5",
+    )
+    |> ignore
+    assert_true(
+      bench.did(["state", "status", "--device", "spare"])
+      is { "state": { "aside": True, "since": String(_), .. }, .. },
+    )
+    let answer = bench.did(restore)
+    guard answer
+      is {
+        "changed": True,
+        "undo": Null,
+        "state": { "aside": False, "walks": [String(walk)], .. },
+        ..
+      } else {
+      fail(answer.stringify())
+    }
+    assert_eq(bench.home(), before)
+    assert_true(@fs.exists("\{walk}/0-Example/opened"))
+    assert_true(@fs.exists("\{walk}/2-com.example.app"))
+    assert_true(@fs.read_text("\{walk}/com.example.app.plist").contains("New"))
+    // The copy is gone once the data is back, and a second time does nothing.
+    assert_eq(bench.sh("ls home/.local/share/roadtest/kept"), "")
+    assert_true(bench.did(restore) is { "changed": False, .. })
+    assert_eq(bench.undo(), 0)
+  })
+}
+
+///|
+async test "what is replaced or deleted is copied first, and the copy is verified" {
+  with_bench(async fn(bench) {
+    let before = bench.home()
+    // A `ditto` that says it went well and lost a byte.
+    bench.sh(
+      "printf '#!/bin/sh\\n/usr/bin/ditto \"$@\" || exit $?\\nfor to; do :; done\\nchmod -R u+w \"$to\"\\nfind \"$to\" -type f -name notes -o -type f -name \"what is new.txt\" | while read -r f; do echo x >> \"$f\"; done\\n' > bin/ditto; chmod +x bin/ditto",
+    )
+    |> ignore
+    for args in [aside, ["app", "remove", "--device", "spare"]] {
+      let (code, json) = bench.tell(args)
+      assert_eq((code, code_of(json)), (7, "failed"))
+      assert_true(
+        json.stringify().contains("is not the same as it"),
+        msg=json.stringify(),
+      )
+      assert_eq(bench.home(), before)
+    }
+    @fs.remove("\{bench.root}/bin/ditto")
+    // The copy is whole before the original leaves its place.
+    bench.did(["app", "remove", "--device", "spare"]) |> ignore
+    assert_eq(bench.version(), "none")
+    assert_eq(
+      bench.sh(
+        "for v in copy original; do cat home/.local/share/roadtest/kept/*/$v/0/Contents/Resources/link; done",
+      ),
+      "1.0\n1.0\n",
+    )
+    assert_eq(bench.undo(), 0)
+    assert_eq(bench.home(), before)
+  })
+}
+
+///|
+async test "the app is installed from a .app, a .zip and a .dmg, an older version too, and the one that was there comes back" {
+  with_bench(async fn(bench) {
+    let before = bench.home()
+    bench.sh(
+      "/usr/bin/ditto -c -k --keepParent new/Example.app new.zip; /usr/bin/hdiutil create -quiet -fs HFS+ -srcfolder new new.dmg; /usr/bin/ditto home/Applications/Example.app old/Example.app",
+    )
+    |> ignore
+    let install = (path : String) => {
+      ["app", "install", "\{bench.root}/\{path}", "--device", "spare"]
+    }
+    assert_true(
+      bench.did([..install("new.zip"), "--dry-run"])
+      is { "changed": True, "app": { "version": String("2.0"), .. }, .. },
+    )
+    assert_eq(bench.home(), before)
+    let answer = bench.did(install("new.zip"))
+    assert_true(
+      answer
+      is {
+        "changed": True,
+        "before": String("1.0"),
+        "app": { "version": String("2.0"), "signature": String("whole"), .. },
+        "undo": [String("roadtest undo all --device spare")],
+        ..
+      },
+      msg=answer.stringify(),
+    )
+    assert_true(
+      bench.did(install("new/Example.app")) is { "changed": False, .. },
+    )
+    // An older one, and the new one again, from its disk image.
+    bench.did(install("old/Example.app")) |> ignore
+    assert_eq(bench.version(), "1.0")
+    bench.did(install("new.dmg")) |> ignore
+    assert_eq(bench.version(), "2.0")
+    assert_eq(bench.undo(), 0)
+    assert_eq(bench.home(), before)
+    assert_eq(
+      bench.sh("ls scratch home/.local/share/roadtest/kept"),
+      "home/.local/share/roadtest/kept:\n\nscratch:\n",
+    )
+  })
+}
+
+///|
+async test "a package that is not the project's app by its identifier or signature is refused, the device untouched" {
+  with_bench(async fn(bench) {
+    let before = bench.home()
+    bench.sh(
+      "/usr/bin/ditto new/Example.app broken/Example.app; echo more >> 'broken/Example.app/Contents/Resources/what is new.txt'; mkdir empty; echo x > notes.txt",
+    )
+    |> ignore
+    for
+      path in [
+        "other/Example.app", "broken/Example.app", "empty", "notes.txt", "none.zip",
+      ] {
+      let (code, _) = bench.refused([
+        "app",
+        "install",
+        "\{bench.root}/\{path}",
+        "--device",
+        "spare",
+      ])
+      assert_eq((path, code), (path, "bad_package"))
+    }
+    // The team is judged where the project names one.
+    @fs.write_text(
+      "\{bench.root}/project/roadtest/app.json",
+      bench_project.replace(
+        old="\"installed\"",
+        new="\"team\":\"ABCDE12345\",\"installed\"",
+      ),
+      create_mode=TruncateExisting,
+    )
+    let (code, _) = bench.refused([
+      "app",
+      "install",
+      "\{bench.root}/new/Example.app",
+      "--device",
+      "spare",
+    ])
+    assert_eq(code, "bad_package")
+    assert_eq(bench.home(), before)
+    assert_true(bench.did(["undo", "list"]) is { "undos": [], .. })
+    assert_false(@fs.exists("\{bench.root}/home/.local"))
+  })
+}
+
+///|
+async test "on its person's own Mac their yes is asked for each time, and covers one call" {
+  with_bench(tier="own", async fn(bench) {
+    let before = bench.home()
+    let kill = ["disturb", "kill", "--device", "spare"]
+    let remove = ["app", "remove", "--device", "spare"]
+    for args in [aside, remove, kill] {
+      let (code, fix) = bench.refused(args)
+      assert_eq(code, "tier_forbids")
+      assert_true(fix.contains("ask the person"), msg=fix)
+    }
+    bench.did([..aside, "--agreed"]) |> ignore
+    // What was moved is owed back, and needs no yes; the next call does.
+    bench.did(restore) |> ignore
+    assert_eq(bench.refused(aside).0, "tier_forbids")
+    bench.did([..remove, "--agreed"]) |> ignore
+    assert_eq(bench.undo(), 0)
+    for
+      condition in [
+        "network-off", "lock", "sleep", "input-method", "permission-off",
+      ] {
+      let (code, _) = bench.refused([
+        "disturb", condition, "--device", "spare", "--agreed",
+      ])
+      assert_eq((condition, code), (condition, "tier_forbids"))
+    }
+    assert_eq(bench.home(), before)
+  })
+}
+
+///|
+async test "a killed app is opened again, and one that was open is closed before its data moves" {
+  with_bench(async fn(bench) {
+    let kill = ["disturb", "kill", "--device", "spare"]
+    assert_eq(bench.refused(kill).0, "failed")
+    let open = "bin/open -g \"$PWD/home/Applications/Example.app\"; sleep 0.5"
+    let running = "/usr/bin/pgrep -f '^\{bench.root}/home/Applications/' | wc -l | tr -d ' \\n'"
+    bench.sh(open) |> ignore
+    assert_true(bench.did([..kill, "--dry-run"]) is { "changed": True, .. })
+    assert_eq(bench.sh(running), "1")
+    let answer = bench.did(kill)
+    assert_true(
+      answer is { "changed": True, "undo": [_], .. },
+      msg=answer.stringify(),
+    )
+    assert_eq(bench.sh(running), "0")
+    assert_eq(bench.undo(), 0)
+    assert_eq(bench.sh(running), "1")
+    // For a time, it is back when the command ends.
+    assert_true(
+      bench.did([..kill, "--seconds", "1"])
+      is { "undo": [], "disturbance": { "seconds": Number(1, ..), .. }, .. },
+    )
+    assert_eq(bench.sh(running), "1")
+    bench.did(aside) |> ignore
+    assert_eq(bench.sh(running), "0")
+    assert_eq(bench.undo(), 0)
+    assert_eq(bench.sh(running), "1")
+  })
+}
+
+///|
+async test "a change that cuts the way to the device carries its own return on it, set before the cut" {
+  with_bench(async fn(bench) {
+    // Another Mac: SSH to it is down while its network is off.
+    @fs.write_text(
+      "\{bench.root}/ssh.json",
+      "{\"home\":\"\{bench.root}/home\",\"shell\":\"/bin/zsh\",\"down\":false,\"log\":[]}",
+      create_mode=CreateNew,
+    )
+    bench.env["ROADTEST_SSH"] = "\{bench.root}/ssh.json"
+    bench.did([
+      "device", "add", "far", "--platform", "mac", "--tier", "free", "--reach", "ssh",
+      "--address", "user@far.example",
+    ])
+    |> ignore
+    let cut = ["disturb", "network-off", "--device", "far", "--seconds", "5"]
+    assert_true(bench.did([..cut, "--dry-run"]) is { "changed": True, .. })
+    assert_true(bench.mac() is { "wifi": { "en0": Number(1, ..), .. }, .. })
+    // Its command killed once the network is off, nobody is left to call it back.
+    @async.with_task_group(group => {
+      group.spawn_bg(allow_failure=true, () => bench.tell(cut) |> ignore)
+      bench.sh(
+        "for i in $(seq 200); do grep -q '\"en0\":0' mac.json && break; sleep 0.05; done; /usr/bin/pkill -KILL -f '^\{bench.exe} --json disturb network-off --device far'",
+      )
+      |> ignore
+    })
+    assert_true(bench.mac() is { "wifi": { "en0": Number(0, ..), .. }, .. })
+    let (_, left) = bench.tell(["undo", "all", "--device", "far"])
+    guard left is { "left": [{ "problem": String(problem), .. }], .. } else {
+      fail(left.stringify())
+    }
+    assert_true(problem.contains("cannot be reached"), msg=problem)
+    bench.sh(
+      "for i in $(seq 200); do grep -q '\"en0\":1' mac.json && break; sleep 0.05; done",
+    )
+    |> ignore
+    assert_true(bench.mac() is { "wifi": { "en0": Number(1, ..), .. }, .. })
+    assert_eq(bench.undo(), 0)
+    // Left alone, the command waits for the return and closes its undo.
+    let answer = bench.did(cut)
+    assert_true(
+      answer is { "changed": True, "undo": [], .. },
+      msg=answer.stringify(),
+    )
+    assert_true(bench.did(["undo", "list"]) is { "undos": [], .. })
+    // The cut came after the return was at work, and once each time.
+    guard bench.mac() is { "log": Array(log), .. } else { fail("no log") }
+    assert_eq(
+      log
+      .filter(call => call is [_, String("-setairportpower"), ..])
+      .map(call => {
+        match call {
+          [.., String(to)] => to
+          _ => ""
+        }
+      }),
+      ["off", "on", "off", "on"],
+    )
+  })
+}
+
+///|
+async test "a wired network is cut by an administrator's password alone, which is in no argument, answer or file" {
+  with_bench(async fn(bench) {
+    bench.set_mac(
+      "push @{$s->{services}}, {name=>\"Office LAN\",port=>\"Ethernet\",dev=>\"en7\",on=>1,ip=>\"192.0.2.3\"}; $s->{admin} = 0",
+    )
+    let cut = ["disturb", "network-off", "--device", "spare", "--seconds", "5"]
+    let (code, fix) = bench.refused(cut)
+    assert_eq(code, "no_password")
+    assert_true(fix.contains("administrator"), msg=fix)
+    assert_true(bench.mac() is { "wifi": { "en0": Number(1, ..), .. }, .. })
+    bench.set_mac("$s->{admin} = 1")
+    bench.did(cut) |> ignore
+    guard bench.mac() is { "services": Array(services), "log": log, .. } else {
+      fail("no services")
+    }
+    assert_true(
+      services.iter().all(service => service is { "on": Number(1, ..), .. }),
+    )
+    assert_true(log.stringify().contains("-setnetworkserviceenabled"))
+    assert_false(log.stringify().contains("sesame"))
+    assert_eq(bench.sh("grep -rl sesame home store.db* tmp scratch"), "")
+  })
+}
+
+///|
+async test "a screen is locked only where it can be unlocked with nobody there, and is unlocked again" {
+  with_bench(async fn(bench) {
+    let lock = ["disturb", "lock", "--device", "spare"]
+    bench.set_mac("$s->{sharing} = 0")
+    let (code, fix) = bench.refused(lock)
+    assert_eq(code, "no_password")
+    assert_true(fix.contains("Screen Sharing"), msg=fix)
+    assert_true(bench.mac() is { "locked": Number(0, ..), .. })
+    assert_true(bench.did(["undo", "list"]) is { "undos": [], .. })
+    bench.set_mac("$s->{sharing} = 1")
+    bench.did([..lock, "--dry-run"]) |> ignore
+    assert_true(bench.mac() is { "locked": Number(0, ..), .. })
+    bench.did(lock) |> ignore
+    assert_true(bench.mac() is { "locked": Number(1, ..), .. })
+    assert_true(bench.did(lock) is { "changed": False, .. })
+    assert_eq(bench.undo(), 0)
+    assert_true(bench.mac() is { "locked": Number(0, ..), .. })
+  })
+}
+
+///|
+async test "a device sleeps once the time it wakes at is set, and is unlocked after" {
+  with_bench(async fn(bench) {
+    let sleep = ["disturb", "sleep", "--device", "spare"]
+    assert_eq(bench.refused([..sleep, "--seconds", "3"]).0, "usage")
+    bench.did([..sleep, "--dry-run"]) |> ignore
+    assert_true(bench.mac() is { "slept": Number(0, ..), .. })
+    let answer = bench.did(sleep)
+    assert_true(
+      answer is { "changed": True, "undo": [], .. },
+      msg=answer.stringify(),
+    )
+    let mac = bench.mac()
+    assert_true(
+      mac is { "slept": Number(slept, ..), "locked": Number(0, ..), .. } &&
+      slept > 0,
+      msg=mac.stringify(),
+    )
+    // The stand-in marks a sleep with no time to wake at.
+    assert_false(mac.stringify().contains("\"lost\""))
+    assert_true(bench.did(["undo", "list"]) is { "undos": [], .. })
+  })
+}
+
+///|
+async test "another input method is taken and the person's own comes back; with one alone the fix says what to add" {
+  with_bench(async fn(bench) {
+    let other = ["disturb", "input-method", "--device", "spare"]
+    bench.did(other) |> ignore
+    assert_true(bench.mac() is { "input": String("com.example.pinyin"), .. })
+    assert_eq(bench.undo(), 0)
+    assert_true(bench.mac() is { "input": String("com.example.abc"), .. })
+    bench.set_mac("$s->{inputs} = [\"com.example.abc\"]")
+    let (code, fix) = bench.refused(other)
+    assert_eq(code, "failed")
+    assert_true(fix.contains("Input Sources"), msg=fix)
+  })
+}
+
+///|
+async test "a permission is switched off by macpermit and on again; what it cannot put back is not switched off" {
+  with_bench(async fn(bench) {
+    let off = ["disturb", "permission-off", "--device", "spare"]
+    bench.did([..off, "--permission", "screen-recording"]) |> ignore
+    assert_true(
+      bench.mac()
+      is {
+        "permits": {
+          "accessibility": String("on"),
+          "screen_recording": String("off"),
+          ..
+        },
+        ..
+      },
+    )
+    assert_eq(bench.undo(), 0)
+    bench.did(off) |> ignore
+    assert_true(
+      bench.mac()
+      is {
+        "permits": {
+          "accessibility": String("absent"),
+          "screen_recording": String("off"),
+          ..
+        },
+        ..
+      },
+    )
+    assert_eq(bench.undo(), 0)
+    assert_true(
+      bench.mac()
+      is {
+        "permits": {
+          "accessibility": String("on"),
+          "screen_recording": String("on"),
+          ..
+        },
+        ..
+      },
+    )
+    // It stopped short: nothing is claimed, and a person is told what to do.
+    bench.set_mac("$s->{stuck} = \"the page asks a question\"")
+    let (code, fix) = bench.refused(off)
+    assert_eq(code, "failed")
+    assert_true(fix.contains("Privacy & Security"), msg=fix)
+    assert_true(bench.did(["undo", "list"]) is { "undos": [], .. })
+    bench.set_mac(
+      "delete $s->{stuck}; $s->{permits}{accessibility} = \"limited\"",
+    )
+    assert_eq(bench.refused(off).0, "failed")
+  })
+}

@@ -2,14 +2,16 @@
 /// The registered device `name`, once its tier allows `act`: every command
 /// that touches a device gets it here and nowhere else. One not registered
 /// is refused `unknown_device`, one whose tier forbids `act`
-/// `tier_forbids`.
+/// `tier_forbids`, unless its person `agreed` to this call and that is
+/// enough.
 fn World::device(
   self : World,
   name : String,
   act : @device.Act,
+  agreed~ : Bool = false,
 ) -> @device.Device raise {
   let device = self.registered(name)
-  if device.refusal(act) is Some((message, fix)) {
+  if device.refusal(act, agreed~) is Some((message, fix)) {
     refuse(TierForbids, message, fix)
   }
   device
@@ -108,8 +110,9 @@ priv struct Change {
 }
 
 ///|
-/// How long reading or putting back may take on a device, in seconds.
-let undo_limit : Int32 = 120
+/// How long reading, changing or putting back may take on a device, in
+/// seconds: an app's data may be large, and all of it is read twice.
+let undo_limit : Int32 = 600
 
 ///|
 /// Changes `device` by `body`, its way back written first: the device is
@@ -123,8 +126,9 @@ async fn[T] World::change(
   act : @device.Act,
   change : Change,
   body : async () -> T,
+  agreed~ : Bool = false,
 ) -> T {
-  let device = self.device(device.name, act)
+  let device = self.device(device.name, act, agreed~)
   self.unblocked(device.name)
   let before = self.must(
     device,

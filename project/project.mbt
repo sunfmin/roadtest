@@ -176,6 +176,9 @@ pub struct App {
   name : String
   platform : @device.Platform
   bundle_id : String
+  /// The team that signs it, which an installed one is checked against;
+  /// none when the project does not say.
+  team : String?
   /// Where it is installed on a Mac; none on an iPhone.
   installed : String?
   /// The directories its data is in, each under `~/`.
@@ -203,6 +206,7 @@ pub impl ToJson for App with fn to_json(self) {
     "name": ToJson::to_json(self.name),
     "platform": ToJson::to_json(self.platform),
     "bundle_id": ToJson::to_json(self.bundle_id),
+    "team": @help.nullable(self.team),
     "installed": @help.nullable(self.installed),
     "data": ToJson::to_json(self.data),
     "defaults": ToJson::to_json(self.defaults),
@@ -365,6 +369,10 @@ pub fn App::read(text : String) -> Result[App, Array[String]] {
   if bundle_id != "" && !(domain(bundle_id) && bundle_id.contains(".")) {
     file.fault("`\{bundle_id}` is no bundle identifier")
   }
+  let team = file.text("team")
+  if team is Some(team) && (!domain(team) || team.length() != 10) {
+    file.fault("`team` is the ten letters and digits of the signing team")
+  }
   let installed = file.text("installed")
   match (platform, installed) {
     (Mac, None) =>
@@ -415,6 +423,7 @@ pub fn App::read(text : String) -> Result[App, Array[String]] {
       name,
       platform,
       bundle_id,
+      team,
       installed,
       data,
       defaults,

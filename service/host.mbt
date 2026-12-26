@@ -35,8 +35,8 @@ let ssh_limit : Int32 = 10
 ///|
 /// The one way a program runs on a device: this Mac, or one over SSH. Its
 /// arguments reach it as they are, whatever they hold. `input` is its stdin,
-/// empty when not given; a `secret` goes there and nowhere else, and what
-/// the program says of it is masked. Any exit code is an answer; a device
+/// or what the `file` of this host holds; empty when not given. A `secret`
+/// goes there and nowhere else, and what the program says of it is masked. Any exit code is an answer; a device
 /// that cannot be reached refuses `unreachable`.
 async fn World::run(
   self : World,
@@ -45,6 +45,8 @@ async fn World::run(
   limit~ : Int32,
   input? : String,
   secret? : Secret,
+  uncompressed~ : Bool = false,
+  file? : String,
 ) -> Ran {
   let wrapped = ["/usr/bin/perl", "-e", limited, limit.to_string(), ..argv]
   let (argv, seconds) = match (device.reach, device.address) {
@@ -62,6 +64,11 @@ async fn World::run(
           "ServerAliveInterval=5",
           "-o",
           "ClearAllForwardings=yes",
+          ..if uncompressed {
+            ["-o", "Compression=no"]
+          } else {
+            []
+          },
           "--",
           address,
           wrapped.map(@device.quoted).join(" "),
@@ -82,7 +89,7 @@ async fn World::run(
   }
   // The wrapper ends the program; this is for an `ssh` that hangs.
   let ran = @async.with_timeout_opt((seconds + 3) * 1000, () => {
-    piped(argv, stdin, self.env)
+    piped(argv, stdin, self.env, file?)
   })
   let ran = match ran {
     Some(ran) => ran
@@ -109,11 +116,13 @@ async fn World::run(
 }
 
 ///|
-/// Runs `argv` here, `stdin` its input, and collects what it says.
+/// Runs `argv` here, `stdin` its input or, when given, `file`, and collects
+/// what it says.
 async fn piped(
   argv : Array[String],
   stdin : Bytes,
   env : Map[String, String],
+  file? : String,
 ) -> Ran {
   // A name is looked for on the `PATH` given, not on this process's.
   let program = if argv[0].contains("/") {
@@ -125,6 +134,13 @@ async fn piped(
     }
   }
   let (input, feed) = @process.write_to_process()
+  let input = match file {
+    None => input
+    Some(file) => {
+      input.close()
+      @process.redirect_from_file(file)
+    }
+  }
   let mut ran = { code: 127, out: "", err: "", }
   @async.with_task_group(group => {
     group.spawn_bg(() => {

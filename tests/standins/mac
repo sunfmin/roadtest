@@ -1,0 +1,146 @@
+#!/usr/bin/perl
+# Stands in for the programs that change a Mac for real, each a link to this
+# file: networksetup, ifconfig, sudo, pmset, sysctl, sysadminctl, ioreg,
+# osascript, caffeinate, cua-driver, macpermit, open and defaults. What the Mac is like
+# is the JSON file ROADTEST_MAC names; every call is written down in `log`,
+# its arguments only. As awkward as the real ones: networksetup answers 0
+# when it failed, sudo reads the password from stdin, a cut network takes SSH
+# with it, and a file that is not there is an error and never the real Mac.
+# The real defaults writes to its user's own preferences whatever HOME says;
+# this one keeps each domain as a file under HOME, and answers an empty
+# dictionary for one that is not there, as the real one does.
+use strict;
+use warnings;
+use Fcntl qw(:flock);
+use File::Basename;
+use JSON::PP;
+use POSIX ();
+
+my $me = basename($0);
+my $json = JSON::PP->new->utf8->canonical;
+my $file = $ENV{ROADTEST_MAC} or die "ROADTEST_MAC is not set\n";
+my $s;
+
+# Reads the state, lets `$body` change it, and writes it whole.
+sub with {
+  my ($to, $body) = @_;
+  open(my $lock, '>', "$to.lock") or die "lock: $!\n";
+  flock($lock, LOCK_EX);
+  open(my $in, '<', $to) or die "state: $!\n";
+  my $was = $json->decode(do { local $/; <$in> });
+  close $in;
+  my $answer = $body->($was);
+  open(my $out, '>', "$to.new") or die "state: $!\n";
+  print $out $json->encode($was);
+  close $out;
+  rename "$to.new", $to or die "state: $!\n";
+  return $answer;
+}
+sub fails { print STDERR "$_[0]\n"; exit($_[1] // 1) }
+
+with($file, sub { $s = shift; push @{ $s->{log} }, [$me, map { length > 80 ? '…' : $_ } @ARGV]; 1 });
+
+if ($me eq 'networksetup') {
+  my ($verb, $name, $to) = @ARGV;
+  if ($verb eq '-listnetworkserviceorder') {
+    print "An asterisk (*) denotes that a network service is disabled.\n";
+    my $n = 0;
+    for (@{ $s->{services} }) {
+      print $_->{on} ? '(' . ++$n . ')' : '(*)', " $_->{name}\n(Hardware Port: $_->{port}, Device: $_->{dev})\n\n";
+    }
+  } elsif ($verb eq '-getairportpower') {
+    print "Wi-Fi Power ($name): ", $s->{wifi}{$name} ? 'On' : 'Off', "\n";
+  } elsif ($verb eq '-setairportpower') {
+    with($file, sub { $_[0]{wifi}{$name} = $to eq 'on' ? 1 : 0 });
+    with($ENV{ROADTEST_SSH}, sub { $_[0]{down} = $to eq 'on' ? JSON::PP::false : JSON::PP::true }) if $ENV{ROADTEST_SSH};
+  } elsif ($verb eq '-setnetworkserviceenabled') {
+    if (!$ENV{STANDIN_ROOT}) { print "** Error: Command requires admin privileges.\n"; exit 0 }
+    with($file, sub { $_->{name} eq $name and $_->{on} = $to eq 'on' ? 1 : 0 for @{ $_[0]{services} } });
+  } else { fails("networksetup stand-in: $verb") }
+} elsif ($me eq 'ifconfig') {
+  my ($service) = grep { $_->{dev} eq $ARGV[0] } @{ $s->{services} };
+  print "$ARGV[0]: flags=8863<UP>\n", $service && $service->{on} && $service->{ip} ? "\tinet $service->{ip} netmask 0xffffff00\n" : '', "\tstatus: active\n";
+} elsif ($me eq 'sudo') {
+  my $given = <STDIN> // '';
+  chomp $given;
+  shift @ARGV while @ARGV && $ARGV[0] ne '--';
+  shift @ARGV;
+  fails('sudo: 1 incorrect password attempt') if $given ne $s->{password};
+  fails('the user is not in the sudoers file.') if !$s->{admin};
+  $ENV{STANDIN_ROOT} = 1;
+  exec @ARGV;
+} elsif ($me eq 'pmset') {
+  if ("@ARGV" eq '-g sched') {
+    print "Scheduled power events:\n", map { " [0]  wake at $_->[0] by '$_->[1]'\n" } @{ $s->{wakes} };
+  } elsif ($ARGV[0] eq 'schedule') {
+    fails('pmset: This operation must be run as root') if !$ENV{STANDIN_ROOT};
+    my $cancel = $ARGV[1] eq 'cancel';
+    my ($when, $owner) = @ARGV[-2, -1];
+    with($file, sub {
+      my $wakes = $_[0]{wakes};
+      @$wakes = grep { $_->[1] ne $owner } @$wakes;
+      push @$wakes, [$when, $owner] if !$cancel;
+    });
+  } elsif ($ARGV[0] eq 'sleepnow') {
+    # Asleep and awake again at its time, all at once; locked, as it asks.
+    with($file, sub { @{ $_[0]{wakes} } ? ($_[0]{slept} = time, $_[0]{wakes} = [], $_[0]{locked} = $_[0]{asks}) : ($_[0]{lost} = 1) }) if !$s->{awake};
+  }
+} elsif ($me eq 'sysctl') {
+  print "{ sec = $s->{slept}, usec = 0 } Thu Jan  1 00:00:00 1970\n";
+} elsif ($me eq 'sysadminctl') {
+  print STDERR "sysadminctl[1:1] screenLock ", $s->{asks} ? 'delay is immediate' : 'is off', "\n";
+} elsif ($me eq 'ioreg') {
+  print "<key>IOConsoleLocked</key>\n\t<", $s->{locked} ? 'true' : 'false', "/>\n";
+} elsif ($me eq 'osascript') {
+  if ("@ARGV" =~ /SACLockScreenImmediate/) { with($file, sub { $_[0]{locked} = 1 }) }
+  elsif ($ARGV[-1] eq 'look') {
+    my ($other) = grep { $_ ne $s->{input} } @{ $s->{inputs} };
+    print $json->encode({ now => $s->{input}, other => $other }), "\n";
+  } else { with($file, sub { $_[0]{input} = $ARGV[-1] }) }
+} elsif ($me eq 'cua-driver') {
+  fails("cua-driver stand-in: @ARGV") if "@ARGV[0, 1]" ne 'permissions vnc';
+  fails('connection refused by 127.0.0.1:5900') if !$s->{sharing};
+  fails('the server refused the user or the password') if ($ENV{CUA_VNC_PASSWORD} // '') ne $s->{password};
+  if ($ARGV[2] eq 'shot') { open(my $f, '>', $ARGV[3]) or die; print $f 'png' }
+  else { with($file, sub { $_[0]{locked} = 0 }) if ($ENV{ $ARGV[3] } // '') eq $s->{password} }
+} elsif ($me eq 'macpermit') {
+  my (undef, $verb, $app, @flags) = @ARGV;
+  my @named = map { s/^--//r =~ tr/-/_/r } @flags;
+  if ($verb eq 'status') {
+    print $json->encode({ app => { path => $app }, holds => [map { { permission => $_, state => $s->{permits}{$_} } } sort keys %{ $s->{permits} }], open => '' });
+  } elsif ($s->{stuck}) {
+    print $json->encode({ met => JSON::PP::false, permissions => [{ why => $s->{stuck}, left => 'a person does it' }] });
+    exit 40;
+  } else {
+    with($file, sub { $_[0]{permits}{$_} = $verb eq 'on' ? 'on' : $_ eq 'accessibility' ? 'absent' : 'off' for @named });
+    print $json->encode({ met => JSON::PP::true, permissions => [] });
+  }
+} elsif ($me eq 'open') {
+  my $app = $ARGV[-1];
+  fails('LSOpenURLsWithRole() failed') if $s->{no_console};
+  my ($exe) = glob(quotemeta("$app/Contents/MacOS") . '/*');
+  delete @ENV{qw(PERL5OPT PERL5LIB)};
+  my $pid = fork;
+  if (!$pid) {
+    POSIX::setsid();
+    open(STDIN, '<', '/dev/null');
+    open(STDOUT, '>', '/dev/null');
+    open(STDERR, '>', '/dev/null');
+    exec { $exe } $exe;
+  }
+} elsif ($me eq 'defaults') {
+  my ($verb, $domain, @rest) = @ARGV;
+  my $at = "$ENV{HOME}/Library/Preferences/$domain.plist";
+  my $empty = qq{<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict/>\n</plist>\n};
+  if ($verb eq 'export') {
+    if (-e $at) { exec '/usr/bin/plutil', '-convert', 'xml1', '-o', $rest[0], $at }
+    print $empty;
+  } elsif ($verb eq 'import') {
+    exec '/usr/bin/plutil', '-convert', 'binary1', '-o', $at, $rest[0];
+  } elsif ($verb eq 'delete') {
+    unlink $at or fails("Domain ($domain) not found.");
+  } elsif ($verb eq 'write') {
+    if (!-e $at) { open(my $f, '>', $at) or die; print $f $empty; close $f }
+    exec '/usr/bin/plutil', '-replace', $rest[0], $rest[1], $rest[2], $at;
+  } else { fails("defaults stand-in: $verb") }
+} elsif ($me ne 'caffeinate') { fails("no stand-in for $me") }

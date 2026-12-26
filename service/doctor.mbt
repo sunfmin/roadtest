@@ -113,7 +113,7 @@ async fn lacks_of(world : World, device : @device.Device) -> Array[@core.Lack] {
     }
   }
   if device.platform is Mac &&
-    device.tier.permits(Disturb(Lock)) is Now &&
+    device.tier.permits(Disturb(Lock), agreed=false) is Now &&
     device.password_command is None {
     lacks.push({
       finding: "`\{device.name}` has no password command",
