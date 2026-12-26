@@ -180,14 +180,11 @@ async fn World::compare_figures(
 fn registration_keys(tx : @db.Tx, sides : Array[Sampler]) -> String raise {
   let mut keys = ""
   for side in sides {
-    guard device_row(tx, side.device.name) == Some(side.device) &&
-      tx.query("SELECT figure_key FROM devices WHERE name = ?", [
-        Text(side.device.name),
-      ])
-      is [row] else {
+    guard device_row(tx, side.device.name) is Some((device, key)) &&
+      device == side.device else {
       return ""
     }
-    keys = keys + row.text(0)
+    keys = keys + key
   }
   keys
 }

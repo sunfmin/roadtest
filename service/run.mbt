@@ -6,23 +6,10 @@ priv struct Standing {
   needs : Array[@plan.Need]
   /// Every finding of the project seen up to this run.
   findings : Array[FindingRow]
+  retests : Array[FindingRow]
   compared : Compared
   verdict : @run.Verdict
   reasons : Array[@run.Reason]
-}
-
-///|
-/// The findings of the project `dir` seen in the runs up to `run`: what is
-/// seen later says nothing of that run.
-fn findings_of(
-  tx : @db.Tx,
-  dir : String,
-  run : Int32,
-) -> Array[FindingRow] raise {
-  finding_rows(tx).filter(it => {
-    guard it.run is Some(seen) && seen <= run else { return false }
-    run_row(tx, seen) is Some(row) && row.project == dir
-  })
 }
 
 ///|
@@ -63,8 +50,9 @@ fn RunRow::at_end(self : RunRow) -> @run.AtEnd {
 async fn World::standing(self : World, run : RunRow) -> Standing {
   let (_, app) = self.project(Some(run.project))
   let (results, findings) = self.store.read(tx => {
-    (result_rows(tx, run.id), findings_of(tx, run.project, run.id))
+    (result_rows(tx, run.id), finding_rows(tx, through=run))
   })
+  let retests = findings.filter(it => can_retest(run, it))
   let needs = @plan.plan(
     run.kind,
     app,
@@ -74,9 +62,7 @@ async fn World::standing(self : World, run : RunRow) -> Standing {
       why: it.why,
       finding: it.finding,
     }),
-    waiting=findings
-      .filter(it => can_retest(run, it))
-      .map(it => it.record.case_id),
+    waiting=retests.map(it => it.record.case_id),
   ).map(need => {
     // Tried on another build it is untested, as if not recorded. One
     // recorded `untested` keeps its own reason.
@@ -104,6 +90,7 @@ async fn World::standing(self : World, run : RunRow) -> Standing {
     app,
     needs,
     findings,
+    retests,
     compared,
     verdict: @run.judge(run.kind, cases~, problems~, figures~, at_end~),
     reasons: @run.reasons(run.kind, cases~, problems~, figures~, at_end~),
@@ -143,17 +130,10 @@ async fn World::current(self : World, project : String?) -> RunRow? {
     None => None
   }
   self.store.read(tx => {
-    match (dir, open_run(tx)) {
-      (None, Some(run)) => Some(run)
-      (None, None) => last_run(tx)
-      (Some(dir), _) =>
-        // Only the last run of a project can be the open one.
-        one_run(
-          tx,
-          "SELECT * FROM runs WHERE project = ? ORDER BY id DESC LIMIT 1",
-          [Text(dir)],
-        )
+    if dir is None && open_run(tx) is Some(run) {
+      return Some(run)
     }
+    last_run(tx, project?=dir)
   })
 }
 
@@ -291,11 +271,8 @@ async fn World::finish_run(self : World, dry_run~ : Bool) -> @core.Answer {
     @fs.remove(self.report_path(run), allow_missing=true)
   }
   let removed = self.prune(dry_run~)
-  guard ToJson::to_json({ ..standing, run, }) is Object(shown) else {
-    fail("a run is an object")
-  }
   let written : Json = {
-    "run": Json::object(shown),
+    "run": Json({ ..standing, run, }),
     "release": @help.nullable(release),
     "evidence_removed": ToJson::to_json(removed),
   }
@@ -440,7 +417,7 @@ async fn answer_next(world : World, project~ : String?) -> @core.Answer {
         kind: run.kind,
         needs: standing.needs,
         ways,
-        retests: standing.findings.filter(it => can_retest(run, it)).map(known),
+        retests: standing.retests.map(known),
         unflowed: standing.findings
         .filter(it => {
           it.record.grave &&
@@ -532,11 +509,8 @@ async fn answer_result(
     needed=!(outcome is Untested),
   )
   let ((before, row, run), changed) = world.store.write(dry_run~, tx => {
-    let before = result_rows(tx, run.id)
-      .iter()
-      .find_first(it => it.case_id == case)
     let run = settle_build(tx, run_row(tx, run.id).unwrap_or(run), build)
-    let row = set_result(
+    let (before, row) = set_result(
       tx,
       run=run.id,
       case_id=case,

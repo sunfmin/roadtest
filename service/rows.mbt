@@ -68,12 +68,12 @@ fn device_rows(tx : @db.Tx) -> Array[@device.Device] raise {
 }
 
 ///|
-/// The device registered as `name`.
-fn device_row(tx : @db.Tx, name : String) -> @device.Device? raise {
-  match tx.query("SELECT * FROM devices WHERE name = ?", [Text(name)]) {
-    [row, ..] => Some(device_of(row))
-    _ => None
-  }
+/// The registration includes the key that belongs to this use of the name.
+fn device_row(tx : @db.Tx, name : String) -> (@device.Device, String)? raise {
+  tx
+  .query("SELECT * FROM devices WHERE name = ?", [Text(name)])
+  .get(0)
+  .map(row => (device_of(row), row.text_by("figure_key")))
 }
 
 ///|
@@ -261,34 +261,25 @@ fn[T : ToJson] kept(value : T?) -> @moondb.Value {
 }
 
 ///|
-/// The first run `sql` answers.
-fn one_run(
-  tx : @db.Tx,
-  sql : String,
-  params : Array[@moondb.Value],
-) -> RunRow? raise {
-  match tx.query(sql, params) {
-    [row, ..] => Some(run_of(row))
-    _ => None
-  }
-}
-
-///|
-/// The open run: there is one at most.
+/// The open run, of which there is at most one.
 fn open_run(tx : @db.Tx) -> RunRow? raise {
-  one_run(tx, "SELECT * FROM runs WHERE ended_at IS NULL", [])
+  tx.query("SELECT * FROM runs WHERE ended_at IS NULL", []).get(0).map(run_of)
 }
 
 ///|
-/// The run `id`.
 fn run_row(tx : @db.Tx, id : Int32) -> RunRow? raise {
-  one_run(tx, "SELECT * FROM runs WHERE id = ?", [Int(id)])
+  tx.query("SELECT * FROM runs WHERE id = ?", [Int(id)]).get(0).map(run_of)
 }
 
 ///|
-/// The run started last, open or not.
-fn last_run(tx : @db.Tx) -> RunRow? raise {
-  one_run(tx, "SELECT * FROM runs ORDER BY id DESC LIMIT 1", [])
+fn last_run(tx : @db.Tx, project? : String) -> RunRow? raise {
+  tx
+  .query(
+    "SELECT * FROM runs WHERE ?1 IS NULL OR project = ?1 ORDER BY id DESC LIMIT 1",
+    [@moondb.ToValue::to_value(project)],
+  )
+  .get(0)
+  .map(run_of)
 }
 
 ///|
@@ -392,10 +383,16 @@ impl ToJson for ResultRow with fn to_json(self) {
 }
 
 ///|
-/// The results of `run`, in the order recorded.
-fn result_rows(tx : @db.Tx, run : Int32) -> Array[ResultRow] raise {
+fn result_rows(
+  tx : @db.Tx,
+  run : Int32,
+  case_id? : String,
+) -> Array[ResultRow] raise {
   tx
-  .query("SELECT * FROM results WHERE run = ? ORDER BY rowid", [Int(run)])
+  .query(
+    "SELECT * FROM results WHERE run = ?1 AND (?2 IS NULL OR case_id = ?2) ORDER BY rowid",
+    [Int(run), @moondb.ToValue::to_value(case_id)],
+  )
   .map(row => {
     run: row.int_by("run"),
     case_id: row.text_by("case_id"),
@@ -421,17 +418,15 @@ fn set_result(
   finding~ : Int32?,
   build~ : @run.Seen = unseen(),
   far_build? : @run.Seen,
-) -> ResultRow raise {
-  let from = result_rows(tx, run)
-    .iter()
-    .find_first(row => row.case_id == case_id)
+) -> (ResultRow?, ResultRow) raise {
+  let from = result_rows(tx, run, case_id~).get(0)
   if from is Some(row) &&
     row.outcome == outcome &&
     row.why == why &&
     row.finding == finding &&
     row.build == build &&
     row.far_build == far_build {
-    return row
+    return (from, row)
   }
   let row = {
     run,
@@ -457,7 +452,7 @@ fn set_result(
     ],
   )
   record_change(tx, "result", "\{run}/\{case_id}", from?, to=row)
-  row
+  (from, row)
 }
 
 ///|
@@ -507,18 +502,25 @@ fn finding_of(row : @moondb.Row) -> FindingRow raise {
 }
 
 ///|
-/// Every finding, in the order recorded.
-fn finding_rows(tx : @db.Tx) -> Array[FindingRow] raise {
-  tx.query("SELECT * FROM findings ORDER BY id", []).map(finding_of)
+/// A run only sees findings of its project up to and including that run.
+fn finding_rows(tx : @db.Tx, through? : RunRow) -> Array[FindingRow] raise {
+  let rows = match through {
+    None => tx.query("SELECT * FROM findings ORDER BY id", [])
+    Some(run) =>
+      tx.query(
+        "SELECT f.* FROM findings f JOIN runs r ON r.id = f.run WHERE r.project = ? AND r.id <= ? ORDER BY f.id",
+        [Text(run.project), Int(run.id)],
+      )
+  }
+  rows.map(finding_of)
 }
 
 ///|
-/// The finding `id`.
 fn finding_row(tx : @db.Tx, id : Int32) -> FindingRow? raise {
-  match tx.query("SELECT * FROM findings WHERE id = ?", [Int(id)]) {
-    [row, ..] => Some(finding_of(row))
-    _ => None
-  }
+  tx
+  .query("SELECT * FROM findings WHERE id = ?", [Int(id)])
+  .get(0)
+  .map(finding_of)
 }
 
 ///|

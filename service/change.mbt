@@ -21,7 +21,7 @@ fn World::device(
 /// The registered device `name`, whatever is to be done with it.
 fn World::registered(self : World, name : String) -> @device.Device raise {
   match self.store.read(tx => device_row(tx, name)) {
-    Some(device) => device
+    Some((device, _)) => device
     None =>
       refuse(
         UnknownDevice,
@@ -171,9 +171,10 @@ async fn[T] World::change_from(
   let owner = self.me()
   // Two commands at once: the store lets one of them in.
   let undo = self.store.write(dry_run=false, tx => {
-      if device_row(tx, device.name) != Some(device) ||
-        prior.iter().any(undo => undo.state.blocks()) ||
-        open_undos(tx, Some(device.name)) != prior {
+      guard device_row(tx, device.name) is Some((there, _)) &&
+        there == device &&
+        !prior.iter().any(undo => undo.state.blocks()) &&
+        open_undos(tx, Some(device.name)) == prior else {
         return None
       }
       Some(add_undo(tx, device.name, change, before, owner))

@@ -25,7 +25,7 @@ async fn answer_device(world : World, verb : @core.DeviceVerb) -> @core.Answer {
       // Raised in the transaction it would read as the store's failure.
       let (free, changed) = world.store.write(dry_run~, tx => {
         match device_row(tx, name) {
-          Some(there) => there == device
+          Some((there, _)) => there == device
           None => {
             add_device(tx, device)
             true

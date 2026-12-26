@@ -305,7 +305,7 @@ async test "every table reads back what was written" {
         project="/p",
       )
       assert_eq(Json(open_run(tx)), Json(Some(run)))
-      let first = set_result(
+      let (before, first) = set_result(
         tx,
         run=run.id,
         case_id="a",
@@ -313,8 +313,9 @@ async test "every table reads back what was written" {
         why=Some("w"),
         finding=Some(1),
       )
+      assert_true(before is None)
       assert_eq(Json(result_rows(tx, run.id)), Json([first]))
-      let again = set_result(
+      let (prior, again) = set_result(
         tx,
         run=run.id,
         case_id="a",
@@ -322,6 +323,7 @@ async test "every table reads back what was written" {
         why=None,
         finding=None,
       )
+      assert_eq(Json(prior), Json(Some(first)))
       assert_eq(Json(result_rows(tx, run.id)), Json([again]))
       let figures = add_figures(
         tx,
