@@ -304,7 +304,7 @@ async test "every table reads back what was written" {
         far=None,
         project="/p",
       )
-      assert_eq(open_run(tx), Some(run))
+      assert_eq(Json(open_run(tx)), Json(Some(run)))
       let first = set_result(
         tx,
         run=run.id,
@@ -313,7 +313,7 @@ async test "every table reads back what was written" {
         why=Some("w"),
         finding=Some(1),
       )
-      assert_eq(result_rows(tx, run.id), [first])
+      assert_eq(Json(result_rows(tx, run.id)), Json([first]))
       let again = set_result(
         tx,
         run=run.id,
@@ -322,14 +322,14 @@ async test "every table reads back what was written" {
         why=None,
         finding=None,
       )
-      assert_eq(result_rows(tx, run.id), [again])
+      assert_eq(Json(result_rows(tx, run.id)), Json([again]))
       let figures = add_figures(
         tx,
         run=run.id,
         figures={ "launch_ms": 5 },
         line=None,
       )
-      assert_eq(figures_rows(tx, run.id), [figures])
+      assert_eq(Json(figures_rows(tx, run.id)), Json([figures]))
       let evidence = add_evidence(
         tx,
         run=Some(run.id),
@@ -338,9 +338,9 @@ async test "every table reads back what was written" {
         files=["/a.jpg"],
         status=None,
       )
-      assert_eq(evidence_rows(tx), [evidence])
+      assert_eq(Json(evidence_rows(tx)), Json([evidence]))
       remove_evidence(tx, evidence)
-      assert_eq(evidence_rows(tx), [])
+      assert_eq(evidence_rows(tx).length(), 0)
       let record = @finding.Record::read({
         "title": "t",
         "grave": true,
@@ -362,10 +362,10 @@ async test "every table reads back what was written" {
         fixed_in: Some("1.3"),
       }
       set_finding(tx, finding, waiting)
-      assert_eq(finding_rows(tx), [waiting])
+      assert_eq(Json(finding_rows(tx)), Json([waiting]))
       let ended = end_run(tx, run)
-      assert_eq(open_run(tx), None)
-      assert_eq(last_run(tx), Some(ended))
+      assert_true(open_run(tx) is None)
+      assert_eq(Json(last_run(tx)), Json(Some(ended)))
     })
     |> ignore
   })

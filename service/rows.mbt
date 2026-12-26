@@ -217,7 +217,6 @@ fn claim_undo(tx : @db.Tx, undo : @journal.Undo, owner : String) -> Bool raise {
 
 ///|
 /// A run, as the store holds it.
-#derive(Eq, Debug)
 priv struct RunRow {
   id : Int32
   kind : @run.Kind
@@ -342,7 +341,6 @@ fn end_run(tx : @db.Tx, run : RunRow) -> RunRow raise {
 ///|
 /// What became of a case in a run, as the store holds it: the last word on
 /// it, an earlier one kept in `changes`.
-#derive(Eq, Debug)
 priv struct ResultRow {
   run : Int32
   case_id : String
@@ -419,7 +417,6 @@ fn set_result(
 
 ///|
 /// A finding, as the store holds it.
-#derive(Eq, Debug)
 priv struct FindingRow {
   id : Int32
   /// The run it was seen in; none outside of one.
@@ -527,7 +524,6 @@ fn set_finding(tx : @db.Tx, from : FindingRow, to : FindingRow) -> Unit raise {
 ///|
 /// The figures one `measure take` left, and the bare line of the same
 /// minute, each as JSON.
-#derive(Eq, Debug)
 priv struct FiguresRow {
   id : Int32
   run : Int32
@@ -595,7 +591,6 @@ fn add_figures(
 
 ///|
 /// The evidence taken of one device at one moment.
-#derive(Eq, Debug)
 priv struct EvidenceRow {
   id : Int32
   run : Int32?

@@ -24,8 +24,6 @@ pub(all) enum Refusal {
   StoreNewer
   /// `changes --since` names a cursor older than the changes kept.
   CursorExpired
-  /// The command is declared, and does nothing yet.
-  NotBuilt
   /// A step on this machine or a device failed.
   Failed
   /// The device is not registered.
@@ -72,7 +70,6 @@ pub fn Refusal::all() -> Array[Refusal] {
     BadStore,
     StoreNewer,
     CursorExpired,
-    NotBuilt,
     Failed,
     UnknownDevice,
     DeviceExists,
@@ -101,7 +98,6 @@ pub impl @help.Table for Refusal with fn code(self) {
     BadStore => "bad_store"
     StoreNewer => "store_newer"
     CursorExpired => "cursor_expired"
-    NotBuilt => "not_built"
     Failed => "failed"
     UnknownDevice => "unknown_device"
     DeviceExists => "device_exists"
@@ -134,7 +130,6 @@ pub impl @help.Table for Refusal with fn help(self) {
       "The store is at a version newer than this binary knows: upgrade `roadtest`; an older binary never writes it."
     CursorExpired =>
       "`changes --since` names a cursor older than the changes the store keeps: read the store whole again, then follow on from the cursor it answers."
-    NotBuilt => "This `roadtest` declares the command and cannot do it yet."
     Failed =>
       "A step on this machine or a device failed: the message says which, and why."
     UnknownDevice =>
@@ -288,7 +283,6 @@ pub fn Refusal::exit_code(
     BadStore => ExitCode::new(3)
     StoreNewer => ExitCode::new(4)
     CursorExpired => ExitCode::new(5)
-    NotBuilt => ExitCode::new(6)
     Failed => ExitCode::new(7)
     UnknownDevice => ExitCode::new(8)
     DeviceExists => ExitCode::new(9)

@@ -72,16 +72,6 @@ pub async fn handle(request : @core.Request, db~ : String) -> @core.Answer {
 }
 
 ///|
-/// The answer of a command that is declared and does nothing yet.
-fn not_built(command : String) -> @core.Answer {
-  @core.Answer::refuse(
-    NotBuilt,
-    "`\{@core.binary} \{command}` is not built yet",
-    "upgrade `\{@core.binary}` when a version that has it is out",
-  )
-}
-
-///|
 /// Raised where a command finds it must be refused, however deep:
 /// `handle` answers it.
 priv suberror Refuse {

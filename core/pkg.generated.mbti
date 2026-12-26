@@ -137,7 +137,6 @@ pub(all) enum Refusal {
   BadStore
   StoreNewer
   CursorExpired
-  NotBuilt
   Failed
   UnknownDevice
   DeviceExists

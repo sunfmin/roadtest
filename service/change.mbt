@@ -153,22 +153,25 @@ async fn[T] World::change(
       "wait until it ends, then the command again",
     )
   }
-  let answer = body() catch {
-    error => {
-      if self.put_back(undo) is Some(problem) {
-        let (code, why) = match error {
-          Refuse(Refused(faults~, ..)) if faults.length() > 0 =>
-            (faults[0].code, faults[0].message)
-          error => (@core.Refusal::Failed, error.to_string())
-        }
-        refuse(
-          code,
-          "\{why}; and it could not be put back: \{problem}",
-          "run `\{@core.binary} undo all --device \{device.name}`",
-        )
+  let mut stays : String? = None
+  let answer = try {
+    // Ended from outside, it puts the device back all the same.
+    errdefer @async.protect_from_cancel(() => stays = self.put_back(undo))
+    body()
+  } catch {
+    error if stays is Some(problem) => {
+      let (code, why) = match error {
+        Refuse(Refused(faults~, ..)) if faults.length() > 0 =>
+          (faults[0].code, faults[0].message)
+        error => (@core.Refusal::Failed, error.to_string())
       }
-      raise error
+      refuse(
+        code,
+        "\{why}; and it could not be put back: \{problem}",
+        "run `\{@core.binary} undo all --device \{device.name}`",
+      )
     }
+    error => raise error
   }
   if change.left {
     self.store.write(dry_run=false, tx => {
