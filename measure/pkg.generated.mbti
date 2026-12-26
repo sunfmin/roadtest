@@ -17,6 +17,8 @@ pub fn counter_rate(Int32?, Int32?, Int32) -> Int32?
 
 pub fn line_kind(String, String) -> String?
 
+pub fn observer_limit(Int32?) -> Int32
+
 pub fn per_second(Int32, Int32) -> Int32?
 
 pub fn repeats(FixedArray[Int32]) -> Repeats?
@@ -24,6 +26,8 @@ pub fn repeats(FixedArray[Int32]) -> Repeats?
 pub fn round_trips(String) -> (Int32, Int32)?
 
 pub fn status_number(@json.Json, String) -> Int32?
+
+pub fn traffic(String, elapsed_ms~ : Int32) -> (Array[Traffic], Bool)
 
 pub fn window(String, String, String, elapsed_ms~ : Int32) -> Window?
 
@@ -120,6 +124,14 @@ pub struct Repeats {
 }
 pub fn Repeats::margin(Self) -> Int32?
 pub fn Repeats::margin_reason(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub struct Traffic {
+  pid : Int32
+  process : String
+  kib_s : Int32
+  moved : Bool
+}
 
 #derive(Eq, @debug.Debug)
 pub struct Window {

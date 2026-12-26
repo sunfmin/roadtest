@@ -252,11 +252,11 @@ async fn World::try_back(
 ) -> String? {
   // Whatever its tier now says, what was changed is owed back.
   let device = self.registered(undo.device)
-  if closed_for(undo) is Some(move) &&
+  if closed_for(undo) is Some(move_id) &&
     self.store.read(tx => {
       open_undos(tx, Some(device.name))
       .iter()
-      .any(item => item.read is [.., "placed", id, _] && id == move)
+      .any(item => item.read is [.., "placed", id, _] && id == move_id)
     }) {
     return Some("the app or its data must be put back before opening it")
   }

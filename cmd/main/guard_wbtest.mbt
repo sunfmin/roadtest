@@ -15,11 +15,13 @@ fn Bench::install_new(self : Bench) -> Array[String] {
 ///|
 async fn Bench::start_app(self : Bench) -> Unit {
   let opened = self.sh(
-    #|bin/open -g "$HOME/Applications/Example.app"
-    #|for i in $(seq 100); do
-    #|  if test -f "home/Library/Application Support/Example/opened"; then echo yes; break; fi
-    #|  sleep 0.05
-    #|done
+    (
+      #|bin/open -g "$HOME/Applications/Example.app"
+      #|for i in $(seq 100); do
+      #|  if test -f "home/Library/Application Support/Example/opened"; then echo yes; break; fi
+      #|  sleep 0.05
+      #|done
+    ),
   )
   assert_eq(opened, "yes\n")
 }

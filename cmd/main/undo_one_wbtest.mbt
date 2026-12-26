@@ -94,9 +94,8 @@ async test "undo one is refused while a later change of the device rests on it, 
 ///|
 async test "an app closed for one change is opened again as that change alone is put back" {
   with_bench(async fn(bench) {
-    bench.sh(
-      "bin/open -g \"$PWD/home/Applications/Example.app\"; sleep 0.5",
-    ) |> ignore
+    bench.sh("bin/open -g \"$PWD/home/Applications/Example.app\"; sleep 0.5")
+    |> ignore
     let open = async fn() {
       bench.did(["app", "version", "--device", "spare"]).stringify()
     }
