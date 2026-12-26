@@ -15,7 +15,12 @@
 /// a change is closed, after which a command cut off cannot make it any
 /// more, and `new-user/` what a walk made. A failure is its last line on
 /// stderr.
-let hand : String =
+let hand : String = hand_start + "\n" + hand_actions
+
+///|
+/// Also used by measurement, which has to check the same path,
+/// bundle identifier and signing team before opening or closing.
+let hand_start : String =
   #|use strict; use warnings;
   #|use Digest::SHA; use Fcntl qw(:flock :DEFAULT); use File::Basename; use File::Find;
   #|use File::Path qw(make_path remove_tree); use JSON::PP; use POSIX ();
@@ -89,9 +94,10 @@ let hand : String =
   #|  } }, $top);
   #|  $all->hexdigest;
   #|}
-  #|# Moves within a volume at once; '' says it is another volume.
-  #|sub moved { my ($from, $to) = @_; return 1 if rename $from, $to;
-  #|  die "`$from` cannot be moved: $!" . asks() . "\n" unless $!{EXDEV}; '' }
+  #|# Only an atomic rename keeps an original intact, including open files.
+  #|sub moved { my ($from, $to) = @_;
+  #|  there($to) and die "`$to` is already there\n";
+  #|  rename $from, $to or die "`$from` cannot be moved: $!" . asks() . "\n" }
   #|sub asks { $!{EPERM} || $!{EACCES} ? '; ask its person to allow the program that runs roadtest there App Management and Full Disk Access (System Settings, Privacy & Security), or to do it as an administrator' : '' }
   #|sub copied { my ($from, $to) = @_;
   #|  my ($code) = said('ditto', '--clone', $from, $to); must('ditto', $from, $to) if $code;
@@ -115,6 +121,9 @@ let hand : String =
   #|  $app
   #|}
   #|sub installed { my $app = target(@_); there($app) or die "`$app` is not installed\n"; $app }
+
+///|
+let hand_actions : String =
   #|# The app's processes, by the file each runs.
   #|sub pids {
   #|  my $app = at(shift); my @in = ("$app/Contents/");
@@ -134,75 +143,117 @@ let hand : String =
   #|
   #|# A defaults domain as its plist, '' for one that holds nothing.
   #|sub domain { my $out = must('defaults', 'export', $_[0], '-'); $out =~ m{<dict/>\s*</plist>} ? '' : $out }
+  #|sub digest { length($_[0]) ? Digest::SHA::sha256_hex($_[0]) : '' }
+  #|# The store names the paths even if the device loses its records. Only
+  #|# checksums travel back to the host, never the preferences themselves.
+  #|sub plan {
+  #|  my $want = $json->decode($_[0]);
+  #|  utf8::encode($_) for @{ $want->{app} }, @{ $want->{paths} };
+  #|  $_ = directory(at($_)) for @{ $want->{paths} };
+  #|  $want->{away} = directory(at($want->{away})) if length $want->{away};
+  #|  $want->{key} = digest(join "\0", $home, (stat $home)[1], $_[0]);
+  #|  $want
+  #|}
+  #|sub snapshot {
+  #|  my $want = shift;
+  #|  $json->encode({ key => $want->{key}, paths => [map { sum(directory($_)) } @{ $want->{paths} }],
+  #|    domains => [map { digest(domain($_)) } @{ $want->{domains} }] })
+  #|}
+  #|sub verify {
+  #|  my ($want, $before) = @_;
+  #|  snapshot($want) eq $before or die "the app or its data changed since it was read\n";
+  #|}
+  #|sub placed {
+  #|  return "aside\n" if there($mark) || there("$kept/manifest");
+  #|  snapshot(plan($_[0]))
+  #|}
   #|
   #|# Moves every path and domain away, a verified copy of each made before anything is touched.
   #|sub aside {
-  #|  my %want = %{ $json->decode(shift) };
-  #|  utf8::encode($_) for @{ $want{app} }, @{ $want{paths} };
-  #|  my $app = target(@{ $want{app} }); closed($app);
-  #|  my @paths; my @domains; my $i = 0;
+  #|  my ($text, $before) = @_; my $want = plan($text); my $was = $json->decode($before);
+  #|  my $app = target(@{ $want->{app} }); closed($app);
   #|  make_path("$kept/copy", "$kept/original", dirname($mark), { mode => 0700 });
-  #|  for (@{ $want{paths} }) {
-  #|    my $at = directory(at($_));
+  #|  my $i = 0;
+  #|  for my $at (@{ $want->{paths} }) {
   #|    copied($at, "$kept/copy/$i") if there($at);
-  #|    push @paths, { at => $at, was => sum($at) }; $i++;
+  #|    sum("$kept/copy/$i") eq $was->{paths}[$i++] or die "`$at` changed while being copied\n";
   #|  }
-  #|  for (@{ $want{domains} }) {
-  #|    my $was = domain($_); hold("$kept/copy/$_.plist", $was);
-  #|    domain($_) eq $was && held("$kept/copy/$_.plist") eq $was or die "the defaults `$_` change while they are copied\n";
-  #|    push @domains, { name => $_, was => $was };
+  #|  for (@{ $want->{domains} }) {
+  #|    my $value = domain($_); hold("$kept/copy/$_.plist", $value);
+  #|    held("$kept/copy/$_.plist") eq $value or die "the defaults `$_` were not copied whole\n";
   #|  }
-  #|  closed(target(@{ $want{app} }));
-  #|  hold($mark, ''); hold("$kept/manifest", $json->encode({ app => $want{app}, manual => $want{manual}, away => at($want{away}), paths => \@paths, domains => \@domains }));
-  #|  for my $n (0 .. $#paths) {
-  #|    my $at = directory($paths[$n]{at}); next unless there($at);
-  #|    unless (moved($at, "$kept/original/$n")) { hold("$kept/moved.$n", ''); gone($at) }
+  #|  verify($want, $before); closed(target(@{ $want->{app} }));
+  #|  hold("$kept/manifest", $before);
+  #|  hold($mark, length($want->{away}) ? $want->{app}[1] : '');
+  #|  for my $n (0 .. $#{ $want->{paths} }) {
+  #|    my $at = directory($want->{paths}[$n]); next unless there($at);
+  #|    moved($at, "$kept/original/$n");
+  #|    sum("$kept/original/$n") eq $was->{paths}[$n] or die "`$at` changed while being moved\n";
   #|  }
-  #|  for (@domains) { next if $_->{was} eq '';
-  #|    hold("$kept/moved.$_->{name}", ''); must('defaults', 'delete', $_->{name});
-  #|    domain($_->{name}) eq '' or die "the defaults `$_->{name}` are still there\n"; }
+  #|  closed($app);
+  #|  for my $name (@{ $want->{domains} }) {
+  #|    my $copy = held("$kept/copy/$name.plist");
+  #|    domain($name) eq $copy or die "the defaults `$name` changed\n"; next if $copy eq '';
+  #|    hold("$kept/moved.$name", ''); must('defaults', 'delete', $name);
+  #|    domain($name) eq '' or die "the defaults `$name` are still there\n";
+  #|  }
+  #|  closed($app);
+  #|  for (@{ $want->{paths} }) { there($_) and die "`$_` appeared again\n" }
   #|}
   #|# Puts back what `aside` moved, each verified; what is there meanwhile goes to its own place, never mixed in.
   #|sub back {
-  #|  if (!-e "$kept/manifest") {
-  #|    -d $kept || !-e $mark or die "its copy, `$kept`, is gone\n";
-  #|    unlink $mark; return; # Nothing was moved, or all is back.
+  #|  my $want = plan(shift);
+  #|  there("$kept/manifest") or die "no record of what was moved in `$kept`; check the home and the copies there\n";
+  #|  my $before = held("$kept/manifest"); my $was = $json->decode($before);
+  #|  $was->{key} eq $want->{key} or die "`$kept` belongs to another home or change\n";
+  #|  my $walk = $want->{away}; my $app = target(@{ $want->{app} });
+  #|  # Check all the originals before disturbing even one newer file.
+  #|  for my $n (0 .. $#{ $want->{paths} }) {
+  #|    my $at = $want->{paths}[$n]; my $orig = directory("$kept/original/$n");
+  #|    my $old = $was->{paths}[$n];
+  #|    if (there($orig)) { sum($orig) eq $old or die "`$orig` has changed; its earlier copy is in `$kept/copy`\n" }
+  #|    elsif ($old ne '') { sum($at) eq $old or die "the original of `$at` is missing from `$kept`\n"; next }
+  #|    if (!$walk && there($at)) {
+  #|      sum($at) eq $want->{replacement} or die "`$at` has changed; set it aside by hand before restoring\n";
+  #|    }
   #|  }
-  #|  my %m = %{ $json->decode(held("$kept/manifest")) };
-  #|  directory($_->{at}) for @{ $m{paths} };
-  #|  directory($m{away}) if length $m{away};
-  #|  my $app = target(@{ $m{app} }); $m{manual} ? closed($app) : quit($app);
+  #|  for my $n (0 .. $#{ $want->{domains} }) {
+  #|    my $name = $want->{domains}[$n];
+  #|    digest(held("$kept/copy/$name.plist")) eq $was->{domains}[$n] or die "the copy of the defaults `$name` has changed\n";
+  #|  }
+  #|  $want->{manual} ? closed($app) : quit($app);
   #|  my $away; my $beside = sub { my $name = shift;
-  #|    if (!$away) { my $n = 1; $n++ while there("$m{away}/$id-$n"); $away = directory("$m{away}/$id-$n"); make_path($away, { mode => 0700 }) }
+  #|    if (!$away) { my $n = 1; $n++ while there("$walk/$id-$n"); $away = directory("$walk/$id-$n"); make_path($away, { mode => 0700 }) }
   #|    "$away/$name" };
-  #|  for my $n (0 .. $#{ $m{paths} }) {
-  #|    my ($at, $was) = @{ $m{paths}[$n] }{qw(at was)}; my $orig = directory("$kept/original/$n");
-  #|    directory($at);
-  #|    if (there($orig) && sum($orig) ne $was) { hold("$kept/moved.$n", ''); gone($orig) }
-  #|    my $first = there($orig); next unless $first || -e "$kept/moved.$n" || ($was eq '' && there($at));
-  #|    unless (!$first && $was ne '' && sum($at) eq $was) {
-  #|      if (there($at)) {
-  #|        if ($m{away} eq '') { gone($at) }
-  #|        else { my $to = $beside->("$n-" . basename($at)); moved($at, $to) or do { copied($at, $to); gone($at) } }
+  #|  for my $n (0 .. $#{ $want->{paths} }) {
+  #|    my $at = directory($want->{paths}[$n]); my $orig = directory("$kept/original/$n");
+  #|    next if !there($orig) && $was->{paths}[$n] ne ''; # Already back, or never moved.
+  #|    if (there($at)) {
+  #|      if ($walk) { moved($at, $beside->("$n-" . basename($at))) }
+  #|      else {
+  #|        sum($at) eq $want->{replacement} or die "`$at` changed before it could be put back\n";
+  #|        moved($at, "$kept/replacement");
   #|      }
-  #|      make_path(dirname($at));
-  #|      if ($first && !moved($orig, $at)) { hold("$kept/moved.$n", ''); $first = 0 }
-  #|      if (!$first && $was ne '') { sum("$kept/copy/$n") eq $was or die "the copy of `$at` was changed\n"; copied("$kept/copy/$n", $at) }
   #|    }
-  #|    sum($at) eq $was or die "`$at` is not as it was\n"; unlink "$kept/moved.$n";
+  #|    if (there($orig)) { make_path(dirname($at)); moved($orig, $at) }
   #|  }
-  #|  for (@{ $m{domains} }) {
-  #|    my ($name, $was) = @$_{qw(name was)}; my $now = domain($name);
-  #|    next unless -e "$kept/moved.$name" || ($was eq '' && $now ne '');
-  #|    if ($now ne $was) {
-  #|      hold($beside->("$name.plist"), $now) if $now ne '';
-  #|      must('defaults', 'delete', $name) if $now ne '';
-  #|      must('defaults', 'import', $name, "$kept/copy/$name.plist") if $was ne '';
-  #|      domain($name) eq $was or die "the defaults `$name` are not as they were\n";
+  #|  closed($app);
+  #|  for my $n (0 .. $#{ $want->{domains} }) {
+  #|    my $name = $want->{domains}[$n]; my $old = $was->{domains}[$n]; my $now = domain($name);
+  #|    next if digest($now) eq $old;
+  #|    $old eq '' || there("$kept/moved.$name") or die "the defaults `$name` have changed again\n";
+  #|    if ($now ne '') {
+  #|      my $to = $beside->("$name.plist"); hold($to, $now);
+  #|      held($to) eq $now && domain($name) eq $now or die "the defaults `$name` changed while being saved\n";
   #|    }
+  #|    if ($old eq '') { must('defaults', 'delete', $name) }
+  #|    else { must('defaults', 'import', $name, "$kept/copy/$name.plist") }
+  #|    digest(domain($name)) eq $old or die "the defaults `$name` are not as they were\n";
   #|    unlink "$kept/moved.$name";
   #|  }
-  #|  unlink "$kept/manifest" or die "$kept/manifest: $!\n"; unlink $mark;
+  #|  verify($want, $before);
+  #|  !there($mark) || unlink($mark) or die "$mark: $!\n";
+  #|  moved("$kept/manifest", "$kept/restored");
   #|}
   #|
   #|# The app at a path: its version, identity and signature as macOS reads them.
@@ -240,7 +291,7 @@ let hand : String =
   #|  gone("$kept/new"); must('ditto', '-x', '-k', "$kept/package.zip", "$kept/new");
   #|  my ($app) = glob(quotemeta("$kept/new") . '/*.app'); defined $app && sum($app) eq $sum or die "the package did not arrive as it was sent\n";
   #|  make_path(dirname($to)); there($to) and die "`$to` is still there\n";
-  #|  moved($app, $to) or copied($app, $to);
+  #|  moved($app, $to);
   #|  sum($to) eq $sum or die "`$to` is not the app that was sent\n"; unlink "$kept/package.zip";
   #|}
   #|
@@ -315,7 +366,7 @@ let hand : String =
   #|sub holds { my $app = shift; map { ($_->{permission} => $_->{state}) } @{ permit('status', $app)->{holds} // [] } }
   #|
   #|my %reads = (
-  #|  placed => sub { -e $mark ? "aside\n" : "in place\n" },
+  #|  placed => \&placed,
   #|  running => sub { my $app = target(splice @_, 0, 3); directory(at($_)) for @_; pids($app) ? "open\n" : "closed\n" },
   #|  net => sub { join '', map { "$_ " . (is_on($_) ? 'on' : 'off') . "\n" } @_ },
   #|  screen => sub { locked() ? "locked\n" : "unlocked\n" },
@@ -371,7 +422,17 @@ let hand : String =
   #|  'input-back' => \&choose,
   #|  'permit-on' => sub { my $app = installed(splice @_, 0, 3); permit('on', $app, map { "--$_" } map { tr/_/-/r } @_) },
   #|  # Only once all is back; a change that comes to it later finds the door shut.
-  #|  clean => sub { -e $mark and die "it is still aside\n"; stop_apart(); gone($kept); unlink "$mark.new"; make_path(dirname($ended), { mode => 0700 }); hold($ended, '');
+  #|  clean => sub {
+  #|    !there($mark) && !there("$kept/manifest") or die "it is still aside\n";
+  #|    if (@_ && !there($ended)) {
+  #|      my $want = plan(shift);
+  #|      verify($want, held("$kept/restored")) if there("$kept/restored");
+  #|      for my $n (0 .. $#{ $want->{paths} }) { there("$kept/original/$n") and die "an original is still aside in `$kept`\n" }
+  #|      if (there("$kept/replacement")) {
+  #|        sum("$kept/replacement") eq $want->{replacement} or die "the replacement app in `$kept` has changed\n";
+  #|      }
+  #|    }
+  #|    stop_apart(); make_path(dirname($ended), { mode => 0700 }); hold($ended, ''); gone($kept); unlink "$mark.new";
   #|    for (glob(quotemeta(dirname($ended)) . '/*')) { unlink $_ if -M $_ > 7 } },
   #|);
   #|

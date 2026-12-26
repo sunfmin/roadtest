@@ -38,15 +38,14 @@ async fn answer_app(
       }
       world.close_app(device, RemoveApp, app, agreed~)
       let id = new_id()
-      let change = by_hand_change(
+      let plan = to_move(device, app, paths=[at])
+      let change = move_change(
         id,
+        plan,
         what="`\{app.bundle_id}` \{now.version.unwrap_or("")} is removed",
-        read=("placed", []),
-        back=("back", []),
-        left=true,
       )
-      world.change(device, RemoveApp, change, agreed~, () => {
-        world.move_aside(device, id, app, paths=[at], domains=[], away="")
+      world.change_from(device, RemoveApp, change, agreed~, before => {
+        world.move_aside(device, id, plan, before)
       })
       Written(
         written~,
@@ -137,29 +136,51 @@ async fn World::look(
 }
 
 ///|
-/// Moves `paths` and the defaults `domains` of `app` away on `device`, for
-/// the change `id`; what is there when they come back goes under `away`, or
-/// is deleted when that is empty.
-async fn World::move_aside(
-  self : World,
+/// What a move covers, including where to keep a walk's data or the
+/// checksum of the one replacement an install may take away again.
+fn to_move(
   device : @device.Device,
-  id : String,
   app : @project.App,
   paths~ : Array[String],
-  domains~ : Array[String],
-  away~ : String,
-) -> Unit {
+  domains~ : Array[String] = [],
+  away~ : String = "",
+  replacement~ : String = "",
+) -> String raise {
   let want : Json = {
     "app": ToJson::to_json(target(app)),
     "manual": Json(device.tier is Own && away == ""),
     "away": Json(away),
+    "replacement": Json(replacement),
     "paths": Json(paths.map(path => Json(path))),
     "domains": Json(domains.map(domain => Json(domain))),
   }
+  want.stringify()
+}
+
+///|
+fn move_change(id : String, plan : String, what~ : String) -> Change {
+  let change = by_hand_change(
+    id,
+    what~,
+    read=("placed", [plan]),
+    back=("back", [plan]),
+    left=true,
+  )
+  { ..change, clean: by_hand("clean", [id, plan]), }
+}
+
+///|
+async fn World::move_aside(
+  self : World,
+  device : @device.Device,
+  id : String,
+  plan : String,
+  before : String,
+) -> Unit {
   self.by_hand(
     device,
     "aside",
-    [id, want.stringify()],
+    [id, plan, before],
     what="copying and moving away what is there",
     limit=undo_limit,
   )
@@ -255,14 +276,13 @@ async fn World::install(
     |> ignore
     self.close_app(device, Install, app, agreed=false)
     let id = new_id()
-    let change = by_hand_change(
+    let plan = to_move(device, app, paths=[at], replacement=found.sum)
+    let change = move_change(
       id,
+      plan,
       what="`\{app.bundle_id}` \{found.version.unwrap_or("")} is installed, in place of \{before.version.unwrap_or("none")}",
-      read=("placed", []),
-      back=("back", []),
-      left=true,
     )
-    let now = self.change(device, Install, change, async fn() {
+    let now = self.change_from(device, Install, change, async fn(was) {
       self.by_hand(
         device,
         "receive",
@@ -272,7 +292,7 @@ async fn World::install(
         file=zip,
       )
       |> ignore
-      self.move_aside(device, id, app, paths=[at], domains=[], away="")
+      self.move_aside(device, id, plan, was)
       self.by_hand(
         device,
         "place",

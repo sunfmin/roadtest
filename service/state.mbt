@@ -28,22 +28,16 @@ async fn answer_state(
       if !there && !dry_run {
         world.close_app(device, MoveData, app, agreed~)
         let id = new_id()
-        let change = by_hand_change(
-          id,
-          what=data_aside(app),
-          read=("placed", []),
-          back=("back", []),
-          left=true,
+        let plan = to_move(
+          device,
+          app,
+          paths=app.data,
+          domains=app.defaults,
+          away="\{walks}/\{app.bundle_id}",
         )
-        world.change(device, MoveData, change, agreed~, () => {
-          world.move_aside(
-            device,
-            id,
-            app,
-            paths=app.data,
-            domains=app.defaults,
-            away="\{walks}/\{app.bundle_id}",
-          )
+        let change = move_change(id, plan, what=data_aside(app))
+        world.change_from(device, MoveData, change, agreed~, before => {
+          world.move_aside(device, id, plan, before)
         })
       }
       world.state_written(device, app, aside=true, changed=!there)

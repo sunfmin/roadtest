@@ -128,6 +128,20 @@ async fn[T] World::change(
   body : async () -> T,
   agreed~ : Bool = false,
 ) -> T {
+  self.change_from(device, act, change, agreed~, _ => body())
+}
+
+///|
+/// Gives the change the very reading committed to the store. A move can
+/// then verify that the copies still match it before moving anything.
+async fn[T] World::change_from(
+  self : World,
+  device : @device.Device,
+  act : @device.Act,
+  change : Change,
+  body : async (String) -> T,
+  agreed~ : Bool = false,
+) -> T {
   let device = self.device(device.name, act, agreed~)
   self.unblocked(device.name)
   let before = self.must(
@@ -157,7 +171,7 @@ async fn[T] World::change(
   let answer = try {
     // Ended from outside, it puts the device back all the same.
     errdefer @async.protect_from_cancel(() => stays = self.put_back(undo))
-    body()
+    body(before)
   } catch {
     error if stays is Some(problem) => {
       let (code, why) = match error {
