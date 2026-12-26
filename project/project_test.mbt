@@ -104,6 +104,53 @@ test "data that others share, or that is not under the home, is refused: a test 
 }
 
 ///|
+test "a directory or defaults of another app cannot be put aside" {
+  for
+    at in [
+      "", "~/Library/Application Support/Other", "~/Library/Caches/com.example.other",
+      "~/Library/Containers/com.example.other/Data", "~/Library/Group Containers/com.example.app",
+      "~/Library/Preferences/com.example.app", "~/.local/share/roadtest/kept", "~/Applications/Example.app",
+      "~/Documents/Other", "~/.ssh/Example", "~/.example/..", "~/.example/\n", "~/.example/\u{0}suffix",
+    ] {
+    assert_eq(faults({ "data": [Json(at)] }).length(), 1, msg=at)
+  }
+  assert_eq(faults({ "defaults": ["com.example.other"] }).length(), 1)
+  assert_eq(
+    faults({ "defaults": ["com.example.app", "com.example.app"] }).length(),
+    1,
+  )
+}
+
+///|
+test "the same tree is never moved twice, even under another spelling" {
+  for at in ["~/.example", "~/.Example", "~/.example/settings"] {
+    for
+      paths in [[Json(at), Json("~/.example")], [Json("~/.example"), Json(at)]] {
+      assert_eq(faults({ "data": Json(paths) }).length(), 1, msg=at)
+    }
+  }
+}
+
+///|
+test "an installed path is taken exactly and cannot reach into another app" {
+  for
+    at in [
+      "/Applications/.app", "/Applications/Other.app/Contents/Example.app", "/Applications/Example.app\n",
+      " /Applications/Example.app",
+    ] {
+    assert_eq(faults({ "installed": Json(at) }).length(), 1, msg=at)
+  }
+  assert_eq(
+    faults({
+      "name": "-One 'two'",
+      "installed": "~/Applications/-One 'two'.app",
+      "data": ["~/Library/Application Support/-One 'two'/a b"],
+    }),
+    [],
+  )
+}
+
+///|
 test "defaults of the system and an app outside Applications are refused" {
   for domain in ["NSGlobalDomain", "com.apple.finder", "-g"] {
     assert_eq(faults({ "defaults": [Json::string(domain)] }).length(), 1)

@@ -229,7 +229,7 @@ impl @help.Command for Command with fn help(self) {
           #|
           #|- `team`: the ten characters of the team that signs it; when it is there, `app install` refuses an app another team signed.
           #|- `kind`, `version`, `name`, `platform` (`mac` or `iphone`) and `bundle_id` are needed; so is `installed` on a Mac: `/Applications/<name>.app`, or under `~/Applications/`.
-          #|- `data`: the directories the app's data is in, each its own alone and under `~/`: `state aside` moves them away whole, so one that others share is refused. `defaults`: its defaults domains.
+          #|- `data` holds separate directories. The app's own directory must match its name or bundle identifier, for example `~/Library/Application Support/Example`, `~/Library/Caches/com.example.app` or `~/.example`. A subdirectory is enough. Check that no other app uses it before running `state aside`, which moves it whole. For `defaults`, give the app's bundle identifier once or leave the list empty.
           #|- `status`: the program that answers the app's status, and its arguments. Left out, the app is judged by its windows alone, and the run says so.
           #|- `far_side`: `true` for an app that works between two devices; `false` when left out.
           #|- `users_have`: the versions users have, which it is upgraded from.

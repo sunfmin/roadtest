@@ -366,7 +366,11 @@ pub fn App::read(text : String) -> Result[App, Array[String]] {
   }
   let platform = file.code("platform", @device.Platform::all(), Mac)
   let bundle_id = file.need("bundle_id")
-  if bundle_id != "" && !(domain(bundle_id) && bundle_id.contains(".")) {
+  let valid_bundle = domain(bundle_id) &&
+    bundle_id.contains(".") &&
+    !bundle_id.has_suffix(".") &&
+    !bundle_id.contains("..")
+  if bundle_id != "" && !valid_bundle {
     file.fault("`\{bundle_id}` is no bundle identifier")
   }
   let team = file.text("team")
@@ -379,7 +383,8 @@ pub fn App::read(text : String) -> Result[App, Array[String]] {
       if file.object.get("installed") is (None | Some(Null)) {
         file.fault("`installed` is missing: where the app is on a Mac")
       }
-    (Mac, Some(at)) if !app_path(at) =>
+    (Mac, Some(at)) if !app_path(at) ||
+      file.object.get("installed") != Some(Json(at)) =>
       file.fault(
         "`installed` is `/Applications/<name>.app` or under `~/Applications/`, not `\{at}`",
       )
@@ -388,16 +393,27 @@ pub fn App::read(text : String) -> Result[App, Array[String]] {
     _ => ()
   }
   let data = file.texts("data")
+  let seen = []
   for at in data {
-    if !own_directory(at) {
+    let tree = at.to_lower() + "/"
+    if !own_directory(at, name, bundle_id) {
       file.fault(
         "`data` holds `\{at}`, which is not a directory of the app's own under `~/`: a test moves it away whole",
       )
+    } else if seen
+      .iter()
+      .any(other => tree.has_prefix(other) || other.has_prefix(tree)) {
+      file.fault("`data` holds `\{at}` and another path to the same data")
     }
+    seen.push(tree)
   }
   let defaults = file.texts("defaults")
-  for at in defaults {
-    if !domain(at) || !at.contains(".") || at.has_prefix("com.apple.") {
+  for i, at in defaults {
+    if !domain(at) ||
+      !at.contains(".") ||
+      at.to_lower().has_prefix("com.apple.") ||
+      (valid_bundle && at != bundle_id) ||
+      defaults[:i].contains(at) {
       file.fault(
         "`defaults` holds `\{at}`, which is no domain of the app's own",
       )
@@ -543,7 +559,12 @@ fn app_path(path : String) -> Bool {
     [.. "/Applications/", .. rest] | [.. "~/Applications/", .. rest] => rest
     _ => return false
   }
-  path.has_suffix(".app") && steps(inside) is Some(_)
+  guard steps(inside) is Some(parts) && parts.last() is Some(app) else {
+    return false
+  }
+  app.has_suffix(".app") &&
+  app != ".app" &&
+  !parts[:parts.length() - 1].iter().any(p => p.to_lower().has_suffix(".app"))
 }
 
 ///|
@@ -557,14 +578,35 @@ let shared : Array[String] = [
 ///|
 /// Whether `path` is a directory of one app alone, under the home: a test
 /// moves it away whole, so none that others share.
-fn own_directory(path : String) -> Bool {
+fn own_directory(path : String, name : String, bundle : String) -> Bool {
   guard path is [.. "~/", .. rest] && steps(rest) is Some(steps) else {
     return false
   }
-  // `~/Library/<kind>` holds every app's.
-  if steps[0].to_lower() == "library" && steps.length() < 3 {
-    return false
+  // The first private directory must name this app. Matching just a
+  // descendant would let a path reach into another app's directory.
+  let own = (dir : String) => {
+    dir.to_lower() == name.to_lower() || dir.to_lower() == bundle.to_lower()
   }
-  let lower = steps.join("/").to_lower()
-  !shared.iter().any(other => other.to_lower() == lower)
+  match steps {
+    [
+      "Library",
+      "Application Support"
+      | "Caches"
+      | "Logs"
+      | "WebKit"
+      | "HTTPStorages",
+      dir,
+      ..,
+    ] => own(dir)
+    ["Library", "Containers", id, ..] => id == bundle
+    ["Library", "Saved Application State", state, ..] =>
+      state == "\{bundle}.savedState"
+    [".config" | ".cache", dir, ..] => own(dir)
+    [".local", "share" | "state", dir, ..] =>
+      dir.to_lower() != "roadtest" && own(dir)
+    [dir, ..] =>
+      !shared.iter().any(other => other.to_lower() == dir.to_lower()) &&
+      (own(dir) || (dir is [.. ".", .. rest] && own(rest.to_owned())))
+    _ => false
+  }
 }
