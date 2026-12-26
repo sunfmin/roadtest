@@ -259,7 +259,7 @@ let english : Words = {
       NotBefore => "The last release did not measure it."
       OtherDevices => "The last release was measured on other devices."
       OtherLine => "The network was not the same as for the last release."
-      Observed => "An observer may have affected the measurements."
+      Observed => "Something else that was running may have changed this."
       OtherBuild => "It was measured on another build of the app."
       NotMeasured(lost) =>
         match lost {
@@ -407,7 +407,7 @@ let chinese : Words = {
       OtherDevices => "上一版是在别的设备上测量的。"
       OtherLine => "网络情况和上一版测量时不同。"
       Observed =>
-        "测量时有其他程序在旁观看或占用网络，结果可能受到了影响。"
+        "测量时有其他程序在运行，可能影响了这个结果。"
       OtherBuild =>
         "测量时，设备上的应用不是被测试的那一个。"
       NotMeasured(lost) =>

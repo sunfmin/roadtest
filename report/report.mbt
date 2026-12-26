@@ -323,8 +323,13 @@ fn Page::write_figures(self : Page, out : StringBuilder, t : Words) -> Unit {
       ),
     )
     let why = line(figure.why.map_or("", why => (t.why)(why)))
+    let changed = if figure.observed && !(figure.why is Some(Observed)) {
+      line((t.why)(Observed))
+    } else {
+      ""
+    }
     out.write_string(
-      "<tr><th scope=\"row\">\{escape((t.name)(figure.name, figure.title))}<span class=\"mark \{mark}\">\{says}</span>\{limit}\{why}</th><td>\{shown(figure.now)}</td><td>\{shown(figure.before)}</td></tr>\n",
+      "<tr><th scope=\"row\">\{escape((t.name)(figure.name, figure.title))}<span class=\"mark \{mark}\">\{says}</span>\{limit}\{why}\{changed}</th><td>\{shown(figure.now)}</td><td>\{shown(figure.before)}</td></tr>\n",
     )
   }
   out.write_string("</tbody>\n</table>\n")
@@ -332,7 +337,7 @@ fn Page::write_figures(self : Page, out : StringBuilder, t : Words) -> Unit {
     let marked = self.figures.filter(it => it.observed).length()
     let changed = if marked == 0 {
       t.changed_none
-    } else if marked == self.figures.length() {
+    } else if self.figures.all(it => it.observed || it.now is None) {
       t.changed_all
     } else {
       t.changed_some

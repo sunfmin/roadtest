@@ -498,6 +498,24 @@ test "the line on what was watching says whether it changed the measurements" {
       "Screen Sharing. It may have changed all of these measurements.",
     ),
   )
+  // One that was not measured was not changed either.
+  let none = {
+    ..memory,
+    name: "launch",
+    now: None,
+    why: Some(NotMeasured(None)),
+  }
+  assert_true(says([watched, none], English).contains("changed all of these"))
+  // Each is marked in its own row, whatever else is told there, and once.
+  for why in [None, Some(@report.Why::OtherLine), Some(Observed)] {
+    let html = says([{ ..watched, why, }, { ..memory, name: "cpu", }], English)
+    assert_eq(
+      html
+      .split("Something else that was running may have changed this.")
+      .count(),
+      2,
+    )
+  }
   assert_true(
     says([memory], Chinese).contains("没有影响这些测量结果"),
   )

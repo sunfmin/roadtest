@@ -21,7 +21,7 @@ let style : String =
   #|dl{margin:0 0 10px}dt{font-weight:600}dd{margin:0 0 10px}
   #|article dt{font-size:14px;color:var(--soft)}
   #|.tag{display:inline-block;background:var(--unsure-bg);color:var(--unsure);border-radius:6px;padding:2px 8px;font-size:14px}
-  #|table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+  #|table{width:100%;margin-bottom:12px;border-collapse:collapse;font-variant-numeric:tabular-nums}
   #|th,td{text-align:right;vertical-align:top;padding:10px 0 10px 12px;border-bottom:1px solid var(--line);font-weight:400}
   #|th:first-child{text-align:left;padding-left:0}
   #|td{white-space:nowrap}
