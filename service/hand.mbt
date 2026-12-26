@@ -24,6 +24,7 @@ let hand_start : String =
   #|use strict; use warnings;
   #|use Digest::SHA; use Fcntl qw(:flock :DEFAULT); use File::Basename; use File::Find;
   #|use File::Path qw(make_path remove_tree); use JSON::PP; use POSIX ();
+  #|use IO::Handle; use IO::Select;
   #|$| = 1; $SIG{PIPE} = 'IGNORE';
   #|my $home = $ENV{HOME};
   #|$ENV{PATH} = join ':', $ENV{PATH} // '', '/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin', "$home/homebrew/bin", "$home/.local/bin";
@@ -35,18 +36,25 @@ let hand_start : String =
   #|# What a program says: its exit code, stdout, stderr. A reference first is its stdin.
   #|sub said {
   #|  my $in = ref $_[0] ? ${ shift() } : ''; my @cmd = @_;
-  #|  open(my $err, '+>', undef) or die "no temporary file: $!\n";
-  #|  pipe(my $r, my $w); pipe(my $ir, my $iw);
+  #|  # A device with a full disk must still be able to turn its network on.
+  #|  pipe(my $r, my $w) && pipe(my $ir, my $iw) && pipe(my $er, my $ew) or die "no pipe: $!\n";
   #|  my $pid = fork; defined $pid or die "no process: $!\n";
   #|  if (!$pid) {
-  #|    open(STDIN, '<&', $ir); open(STDOUT, '>&', $w); open(STDERR, '>&', $err);
-  #|    close $_ for $r, $w, $ir, $iw;
+  #|    open(STDIN, '<&', $ir) && open(STDOUT, '>&', $w) && open(STDERR, '>&', $ew) or POSIX::_exit(127);
+  #|    close $_ for $r, $w, $ir, $iw, $er, $ew;
   #|    { no warnings; exec { $cmd[0] } @cmd; } POSIX::_exit(127);
   #|  }
-  #|  close $w; close $ir; print $iw $in; close $iw;
-  #|  my $out = do { local $/; <$r> } // ''; waitpid $pid, 0;
+  #|  close $w; close $ew; close $ir; print $iw $in; close $iw;
+  #|  my ($out, $said) = ('', ''); my $pipes = IO::Select->new($r, $er);
+  #|  while ($pipes->count) {
+  #|    for my $f ($pipes->can_read) {
+  #|      my $n = sysread $f, my $part, 65536; defined $n or die "cannot read a pipe: $!\n";
+  #|      if (!$n) { $pipes->remove($f); close $f }
+  #|      elsif ($f == $r) { $out .= $part } else { $said .= $part }
+  #|    }
+  #|  }
+  #|  waitpid($pid, 0) == $pid or die "cannot wait for a process: $!\n";
   #|  my $code = $? & 127 ? 128 + ($? & 127) : $? >> 8;
-  #|  seek $err, 0, 0; my $said = do { local $/; <$err> } // '';
   #|  return ($code, $out, $said);
   #|}
   #|# The same, where any end but a good one ends this program too.
@@ -71,13 +79,25 @@ let hand_start : String =
   #|  }
   #|  $path
   #|}
-  #|sub held { open(my $f, '<', $_[0]) or die "$_[0]: $!\n"; local $/; <$f> }
+  #|sub held {
+  #|  my $path = shift; sysopen(my $f, $path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK) or die "$path: $!\n";
+  #|  -f $f or die "$path: not a regular file\n";
+  #|  my $text = '';
+  #|  while (1) { my $n = sysread $f, my $part, 65536; defined $n or die "$path: $!\n"; last unless $n; $text .= $part }
+  #|  close $f or die "$path: $!\n"; $text
+  #|}
+  #|sub sync_parent {
+  #|  my $dir = dirname(shift); sysopen(my $f, $dir, O_RDONLY | O_NOFOLLOW) or die "$dir: $!\n";
+  #|  $f->sync && close $f or die "$dir: $!\n";
+  #|}
+  #|sub saved { my ($f, $path) = @_; $f->flush && $f->sync && close $f or die "$path: $!\n" }
   #|# Written whole or not at all, and on the disk before anything goes on.
   #|sub hold {
   #|  my ($to, $text) = @_;
-  #|  open(my $f, '>', "$to.new") or die "$to: $!\n";
-  #|  print $f $text; $f->flush; $f->sync; close $f or die "$to: $!\n";
-  #|  rename "$to.new", $to or die "$to: $!\n";
+  #|  !there("$to.new") || unlink("$to.new") or die "$to.new: $!\n";
+  #|  sysopen(my $f, "$to.new", O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600) or die "$to: $!\n";
+  #|  print $f $text or die "$to: $!\n"; saved($f, $to);
+  #|  rename "$to.new", $to or die "$to: $!\n"; sync_parent($to);
   #|}
   #|sub until_so { my ($seconds, $so) = @_; my $end = time + $seconds;
   #|  while (1) { return 1 if $so->(); return 0 if time >= $end; select undef, undef, undef, 0.1 } }
@@ -127,7 +147,8 @@ let hand_start : String =
   #|# Only an atomic rename keeps an original intact, including open files.
   #|sub moved { my ($from, $to) = @_;
   #|  there($to) and die "`$to` is already there\n";
-  #|  rename $from, $to or die "`$from` cannot be moved: $!" . asks() . "\n" }
+  #|  rename $from, $to or die "`$from` cannot be moved: $!" . asks() . "\n";
+  #|  sync_parent($to); sync_parent($from) if dirname($from) ne dirname($to) }
   #|sub asks { $!{EPERM} || $!{EACCES} ? '; ask its person to allow the program that runs roadtest there App Management and Full Disk Access (System Settings, Privacy & Security), or to do it as an administrator' : '' }
   #|sub copied { my ($from, $to, $expected) = @_; my $package = !defined $expected;
   #|  $expected //= sum($from, 1);
@@ -363,6 +384,11 @@ let hand_actions : String =
   #|  my @cmd = ('networksetup', $kind eq 'wifi' ? '-setairportpower' : '-setnetworkserviceenabled', $name, $to);
   #|  $kind eq 'wifi' ? must(@cmd) : admin(@cmd);
   #|  until_so(10, sub { !!is_on($thing) == ($to eq 'on') }) or die "`$name` did not turn $to\n"; }
+  #|sub reconnect {
+  #|  my $ok = 1;
+  #|  for my $thing (@_) { eval { is_on($thing) || turn($thing, 'on'); 1 } or $ok = 0 }
+  #|  $ok
+  #|}
   #|
   #|sub locked { must('ioreg', '-n', 'Root', '-d1', '-a') =~ m{<key>IOConsoleLocked</key>\s*<true/>} }
   #|sub vnc { local @ENV{qw(CUA_VNC_SERVER CUA_VNC_USER CUA_VNC_PASSWORD CUA_VNC_LOG)} = ('127.0.0.1', (getpwuid $<)[0], $secret, '/dev/null');
@@ -425,17 +451,21 @@ let hand_actions : String =
   #|);
   #|my %does = (
   #|  quit => sub { quit(installed(@_)) }, aside => \&aside, place => \&place,
-  #|  receive => sub { make_path($kept, { mode => 0700 }); open(my $f, '>', "$kept/package.zip") or die "$kept: $!\n";
-  #|    my $part; while (sysread STDIN, $part, 1 << 20) { print $f $part or die "$kept: $!\n" } close $f or die "$kept: $!\n" },
+  #|  receive => sub { make_path($kept, { mode => 0700 });
+  #|    sysopen(my $f, "$kept/package.zip", O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600) or die "$kept: $!\n";
+  #|    while (1) { my $n = sysread STDIN, my $part, 1 << 20; defined $n or die "reading the package: $!\n";
+  #|      last unless $n; print $f $part or die "$kept: $!\n" }
+  #|    saved($f, "$kept/package.zip"); sync_parent("$kept/package.zip") },
   #|  kill => sub { my @p = pids(installed(@_)) or die "the app is not running\n"; kill KILL => @p; my %old = map { $_ => 1 } @p;
   #|    until_so(10, sub { !grep { $old{$_} } pids($_[0]) }) or die "the app did not end\n" },
   #|  'net-cut' => sub { my ($seconds, @things) = @_; make_path($kept, { mode => 0700 });
   #|    apart(sub {
-  #|      my $end = time + 1 + $seconds; sleep 1; my $why = '';
-  #|      eval { turn($_, 'off') for @things; 1 } or $why = $@; hold("$kept/net", $why eq '' ? 'off' : "failed: $why");
-  #|      sleep 1 while $why eq '' && time < $end;
-  #|      for (1 .. 60) { last if eval { is_on($_) || turn($_, 'on') for @things; 1 }; sleep 2 }
-  #|      hold("$kept/net", 'back') if $why eq '';
+  #|      my $end = time + 1 + $seconds; sleep 1;
+  #|      my $cut = eval { turn($_, 'off') for @things; hold("$kept/net", 'off'); 1 };
+  #|      sleep 1 while $cut && time < $end;
+  #|      my $back;
+  #|      for (1 .. 60) { last if $back = reconnect(@things); sleep 2 }
+  #|      hold("$kept/net", $cut && $back ? 'back' : 'failed to cut and restore the network');
   #|    }) },
   #|  'net-said' => sub { print -e "$kept/net" ? held("$kept/net") : 'set' },
   #|  lock => sub { must('osascript', '-l', 'JavaScript', '-e', q{ObjC.import('Foundation'); $.NSBundle.bundleWithPath('/System/Library/PrivateFrameworks/login.framework').load; ObjC.bindFunction('SACLockScreenImmediate', ['int', []]); $.SACLockScreenImmediate()});
@@ -453,7 +483,7 @@ let hand_actions : String =
   #|my %backs = (
   #|  back => \&back,
   #|  open => sub { my $app = installed(@_); return if pids($app); must('open', '-g', $app); until_so(15, sub { scalar pids($app) }) or die "the app did not open\n" },
-  #|  'net-back' => sub { stop_apart(); is_on($_) || turn($_, 'on') for @_ },
+  #|  'net-back' => sub { stop_apart(); reconnect(@_) or die "the network did not come back\n" },
   #|  unlock => \&unlock,
   #|  'sleep-back' => sub { stop_apart(); admin('pmset', 'schedule', 'cancel', 'wake', held("$kept/wake"), $id) if -e "$kept/wake" && wake_set(); unlock() if $_[0] eq 'unlocked' },
   #|  'input-back' => \&choose,
