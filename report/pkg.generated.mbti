@@ -91,6 +91,7 @@ pub(all) enum Why {
   NotBefore
   OtherDevices
   OtherLine
+  Observed
   NotMeasured
 }
 

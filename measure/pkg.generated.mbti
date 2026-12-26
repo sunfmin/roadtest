@@ -1,0 +1,133 @@
+// Generated file, DON'T EDIT IT
+package "roadtest/measure"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn app_pid(String, String) -> Int32?
+
+pub fn bare_line(kind~ : String, p50_us~ : Int32, p95_us~ : Int32, kib_s~ : Int32, elapsed_ms~ : Int32) -> BareLine
+
+pub fn compare(Figure, Figure?, now~ : Conditions, before~ : Conditions, floor? : Floor) -> Comparison
+
+pub fn counter_rate(Int32?, Int32?, Int32) -> Int32?
+
+pub fn line_kind(String, String) -> String?
+
+pub fn per_second(Int32, Int32) -> Int32?
+
+pub fn repeats(FixedArray[Int32]) -> Repeats?
+
+pub fn round_trips(String) -> (Int32, Int32)?
+
+pub fn status_number(@json.Json, String) -> Int32?
+
+pub fn window(String, String, String, elapsed_ms~ : Int32) -> Window?
+
+pub fn window_ms(Int32, Int32) -> Int32?
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum BareLine {
+  Local
+  Missing
+  Measured(Line)
+}
+pub fn BareLine::difference(Self, Self) -> String?
+pub impl @json.ToJson for BareLine
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Change {
+  Better
+  Same
+  Worse
+  NotComparable
+}
+pub fn Change::code(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub struct Comparison {
+  change : Change
+  reason : String
+  margin : Int32?
+  under_floor : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Conditions {
+  devices : String
+  line : BareLine
+  observed : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Direction {
+  Lower
+  Higher
+}
+pub impl @json.ToJson for Direction
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Figure {
+  name : String
+  unit : String
+  better : Direction
+  repeats : Repeats
+}
+pub fn Figure::under_floor(Self, Floor) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Figures {
+  conditions : Conditions
+  values : FixedArray[Figure]
+}
+pub fn Figures::read(@json.Json) -> Self?
+pub fn Figures::release(Self) -> @json.Json
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Floor {
+  at_least : Int32?
+  at_most : Int32?
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Line {
+  kind : String
+  p50_us : Int32
+  p95_us : Int32
+  kib_s : Int32
+  elapsed_ms : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Process {
+  pid : Int32
+  executable : String
+  cpu_percent : Int32?
+  memory_kib : Int32?
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Repeats {
+  count : Int32
+  median : Int32
+  spread : Int32
+}
+pub fn Repeats::margin(Self) -> Int32?
+pub fn Repeats::margin_reason(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub struct Window {
+  processes : FixedArray[Process]
+  cpu_percent : Int32?
+  memory_kib : Int32?
+}
+
+// Type aliases
+
+// Traits
