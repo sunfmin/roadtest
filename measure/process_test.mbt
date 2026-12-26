@@ -20,6 +20,16 @@ test "CPU is the difference in CPU time for every process of the installed app, 
 }
 
 ///|
+test "ask for the first window of the app itself, never of a helper or a different app" {
+  let helpers =
+    #| 5 0:00 8 /A.app/Contents/Helpers/B.app/Contents/MacOS/B
+    #| 3 0:00 9 /AA.app/Contents/MacOS/AA
+  assert_eq(@measure.app_pid("/A.app", helpers), None)
+  let both = helpers + "\n7 0:00 9 /A.app/Contents/MacOS/A"
+  assert_eq(@measure.app_pid("/A.app", both), Some(7))
+}
+
+///|
 test "CPU time crosses a day, and is added up before rounding to percent" {
   let a = "1 23:59:59.99 1 /A.app/Contents/a\n2 0:00.0 1 /A.app/Contents/b"
   let b = "1 1-00:00:00 1 /A.app/Contents/a\n2 0:00.01 1 /A.app/Contents/b"

@@ -98,6 +98,21 @@ fn snapshots(text : String, bundle : String) -> Map[Int32, Snapshot]? {
 }
 
 ///|
+/// Look for the first window on the app's own process. A helper
+/// whose path goes through another bundle is not the app.
+pub fn app_pid(bundle : String, text : String) -> Int32? {
+  guard bundle != "" && snapshots(text, bundle) is Some(rows) else {
+    return None
+  }
+  for pid, row in rows {
+    if row.executable.has_prefix("MacOS/") {
+      return Some(pid)
+    }
+  }
+  None
+}
+
+///|
 /// Two `ps -o pid=,time=,rss=,comm=` readings, in either order of PIDs.
 pub fn window(
   bundle : String,
