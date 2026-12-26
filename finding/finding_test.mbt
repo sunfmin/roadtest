@@ -8,6 +8,8 @@ test "a version is newer by its numbers, not by its letters" {
       ("1.4 (12)", "1.4 (9)"),
       ("1.4+12", "1.4 (9)"),
       ("2.0-beta.1", "1.9.9"),
+      ("2.0-beta.1", "2.0-alpha.2"),
+      ("2.0-rc.1", "2.0-beta.3"),
       ("v1.4.1", "1.4"),
     ] {
     let (later, earlier) = pair

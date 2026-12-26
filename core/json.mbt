@@ -96,6 +96,34 @@ pub impl ToJson for Answer with fn to_json(self) {
       { "undos": ToJson::to_json(undos), "cursor": ToJson::to_json(cursor) }
     Undone(done~, left~) =>
       { "done": ToJson::to_json(done), "left": ToJson::to_json(left) }
+    RunShown(run~) => { "run": parsed(run) }
+    Next(what~, command~, read~) =>
+      {
+        "what": ToJson::to_json(what),
+        "command": @help.nullable(command),
+        "read": @help.nullable(read),
+      }
+    Unsolved(unsolved~, cursor~) =>
+      { "unsolved": parsed(unsolved), "cursor": ToJson::to_json(cursor) }
+    FindingShown(finding~) => { "finding": parsed(finding) }
+    AppShown(app~) => { "app": parsed(app) }
+    StateShown(state~) => { "state": parsed(state) }
+    Written(written~, changed~, undo~, irreversible~) => {
+      let object : Map[String, Json] = Map([])
+      if parsed(written) is Object(fields) {
+        for key, value in fields {
+          object[key] = value
+        }
+      }
+      object["changed"] = ToJson::to_json(changed)
+      if irreversible is Some(why) {
+        object["undo"] = Json::null()
+        object["irreversible"] = ToJson::to_json(why)
+      } else if changed {
+        object["undo"] = ToJson::to_json(undo)
+      }
+      Json::object(object)
+    }
     Refused(error~, faults~) =>
       { "error": ToJson::to_json(error), "faults": ToJson::to_json(faults) }
   }
@@ -161,6 +189,46 @@ pub impl @json.FromJson for Answer with fn from_json(json, path) {
     Undos(undos=@json.from_json(undos, path~), cursor~)
   } else if object.get("done") is Some(done) && object.get("left") is Some(left) {
     Undone(done=@json.from_json(done, path~), left=@json.from_json(left, path~))
+  } else if object.get("changed") is Some(changed) &&
+    (
+      object.contains("run") ||
+      object.contains("result") ||
+      object.contains("finding") ||
+      object.contains("report") ||
+      object.contains("app") ||
+      object.contains("state") ||
+      object.contains("disturbance")
+    ) {
+    let written = object.copy()
+    for key in ["changed", "undo", "irreversible"] {
+      written.remove(key)
+    }
+    Written(
+      written=Json::object(written).stringify(),
+      changed=@json.from_json(changed, path~),
+      undo=match object.get("undo") {
+        None | Some(Null) => []
+        Some(undo) => @json.from_json(undo, path~)
+      },
+      irreversible=optional_from(object.get("irreversible"), path),
+    )
+  } else if object.get("app") is Some(app) {
+    AppShown(app=app.stringify())
+  } else if object.get("state") is Some(state) {
+    StateShown(state=state.stringify())
+  } else if object.get("run") is Some(run) {
+    RunShown(run=run.stringify())
+  } else if object.get("what") is Some(String(what)) {
+    Next(
+      what~,
+      command=optional_from(object.get("command"), path),
+      read=optional_from(object.get("read"), path),
+    )
+  } else if object.get("unsolved") is Some(unsolved) &&
+    object.get("cursor") is Some(String(cursor)) {
+    Unsolved(unsolved=unsolved.stringify(), cursor~)
+  } else if object.get("finding") is Some(finding) {
+    FindingShown(finding=finding.stringify())
   } else {
     raise path.error("no answer has these fields")
   }

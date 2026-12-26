@@ -141,19 +141,7 @@ async fn World::evidence(
   count : Int32,
   run : Int32?,
 ) -> Array[Json] {
-  // The store knows its own file: the data directory is where that is.
-  let file = self.store.read(tx => {
-    let rows = tx.query(
-      "SELECT file FROM pragma_database_list WHERE name = 'main'",
-      [],
-    )
-    rows[0].text_by("file")
-  })
-  let data = match file.rev_find("/") {
-    Some(at) => file[:at].to_owned()
-    None => "."
-  }
-  let dir = "\{data}/evidence/\{@async.now()}"
+  let dir = "\{self.data_dir()}/evidence/\{@async.now()}"
   let all = take(sides, app, count, dir)
   all.map(taken => {
     let row = self.store.write(dry_run=false, tx => {

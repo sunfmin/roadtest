@@ -56,6 +56,28 @@ fn project_arg(verbs~ : Array[String] = []) -> @help.Arg {
 }
 
 ///|
+/// The person's yes to one call on the Mac they work at.
+fn agreed_arg(verbs~ : Array[String] = []) -> @help.Arg {
+  @help.Arg::flag(
+    "agreed",
+    help="The person whose Mac it is said yes to this, just now in this conversation; for this one call. Never pass it on your own.",
+    field=Switch,
+    verbs~,
+  )
+}
+
+///|
+/// The flag of a write that only answers what it would do.
+fn dry_run_arg(verbs~ : Array[String] = []) -> @help.Arg {
+  @help.Arg::flag(
+    "dry-run",
+    help="Answer what it would do, and do nothing.",
+    field=Switch,
+    verbs~,
+  )
+}
+
+///|
 impl @help.Command for Command with fn help(self) {
   match self {
     Doctor =>
@@ -204,6 +226,7 @@ impl @help.Command for Command with fn help(self) {
           #|}
           #|```
           #|
+          #|- `team`: the ten characters of the team that signs it; when it is there, `app install` refuses an app another team signed.
           #|- `kind`, `version`, `name`, `platform` (`mac` or `iphone`) and `bundle_id` are needed; so is `installed` on a Mac: `/Applications/<name>.app`, or under `~/Applications/`.
           #|- `data`: the directories the app's data is in, each its own alone and under `~/`: `state aside` moves them away whole, so one that others share is refused. `defaults`: its defaults domains.
           #|- `status`: the program that answers the app's status, and its arguments. Left out, the app is judged by its windows alone, and the run says so.
@@ -238,6 +261,33 @@ impl @help.Command for Command with fn help(self) {
         group=by_the_agent,
         text=(
           #|Starts, shows or ends a run: one go at testing one version of the app.
+          #|A run is started by a person's word, or by an agent told to release; never on a timer. One is open at a time, and it outlives the session that began it: `roadtest next` says how to go on.
+          #|
+          #|## Kinds
+          #|
+          #|{table:kind}
+          #|
+          #|A full run needs every case the project has, in each of its areas, and an area without a case counts as untested. A case that says in `does_not_apply` why the app needs none is no need.
+          #|
+          #|## The verdict
+          #|
+          #|It is computed from what was recorded; no command sets it.
+          #|
+          #|{table:verdict}
+          #|
+          #|A finding said to be fixed counts as unsolved until its retest passed. The verdict is advice: the person decides.
+          #|
+          #|## What ending does
+          #|
+          #|`end` of a full run writes the verdict and the figures into the project, `roadtest/releases/<version>.json`, for the next release to be compared with: commit it. It names no device. Then it removes the evidence of all but the last {const:kept_runs} runs from this host, never that of a finding still unsolved.
+          #|
+          #|## Answers
+          #|
+          #|- `start`: `{"run": {"id", "kind", "version", "device", "far", "project", "started_at", "ended_at"}, "changed": true, "undo": null, "irreversible": "…"}`.
+          #|- `show`: `{"run": {…, "verdict", "reasons": [{"reason", "count"}], "cases": [{"case", "area", "outcome", "why", "finding"}]}}`; `case` is `null` for an area without one.
+          #|- `end`: what `show` answers, with `"release"`, the file written, `null` for a quick run, and `"evidence_removed"`, how many pieces, beside `"changed"`.
+          #|
+          #|`start` is refused `run_open` while a run is open; `end` is refused `no_run` when none is.
         ),
         args=[
           @help.Arg::positional("verb", help="What to do.", values=[
@@ -270,6 +320,12 @@ impl @help.Command for Command with fn help(self) {
           ]),
           far_arg(verbs=["start"]),
           project_arg(verbs=["start"]),
+          @help.Arg::flag(
+            "dry-run",
+            help="Answer what it would do, and write nothing.",
+            field=Switch,
+            verbs=["start", "end"],
+          ),
         ],
       )
     Next =>
@@ -278,6 +334,11 @@ impl @help.Command for Command with fn help(self) {
         group=by_the_agent,
         text=(
           #|Answers the one thing to do now, with its command or the topic to read.
+          #|It reads the run and keeps nothing, so a new session goes on where another ended. It changes nothing.
+          #|
+          #|The order: undos an ended command left halfway; findings said to be fixed in this version; required cases nobody tried; failed cases without a finding; what was put aside on purpose; then `run end`, the report, and last a flow for the case of a grave finding that was closed.
+          #|
+          #|Answers `{"what": "<what to do>", "command": "…" | null, "read": "<the page to read first>" | null}`. A part of a command in `<…>` is yours to fill in. Do it, then ask again, until `command` is `null`.
         ),
         args=[project_arg()],
       )
@@ -287,6 +348,13 @@ impl @help.Command for Command with fn help(self) {
         group=by_the_agent,
         text=(
           #|Records what became of a case of the open run.
+          #|What was not tested has not passed: record `untested` with its reason in `--why` rather than nothing. A second word on a case replaces the first.
+          #|
+          #|{table:outcome}
+          #|
+          #|A failed case leaves a finding: record that with `roadtest finding add`, and name it here in `--finding`.
+          #|
+          #|Answers `{"result": {"run", "case", "outcome", "why", "finding", "at"}, "changed": true, "undo": […]}`: `undo` records what was there before, and is `null`, with `irreversible` saying why, for the first word on a case. It is refused `no_run` without an open run, and `not_there` for a case the project does not have.
         ),
         args=[
           @help.Arg::positional("case", help="The case, by its id.", field=Text),
@@ -308,6 +376,11 @@ impl @help.Command for Command with fn help(self) {
             value_name="ID",
             field=Optional(Whole),
           ),
+          @help.Arg::flag(
+            "dry-run",
+            help="Answer what it would do, and write nothing.",
+            field=Switch,
+          ),
         ],
       )
     App =>
@@ -316,6 +389,18 @@ impl @help.Command for Command with fn help(self) {
         group=by_the_agent,
         text=(
           #|Installs or removes the app under test on a device, or reads its version there.
+          #|`install` takes the package that will be released, a `.app`, `.zip` or `.dmg` on this host. It is read here first: its bundle identifier is the project's, its signature is whole, and its team is the project's where `team` names one; else it is refused `bad_package` and the device is not touched. Then the app there is closed, copied, the copy verified, and moved away, and the new one put in its place and read again. An older version may be installed, as for a test of an upgrade.
+          #|
+          #|`remove` keeps a verified copy the same way. Both are undone by `roadtest undo all`: the app that was there is put back whole. The app's data is not touched by either: `roadtest state` moves that.
+          #|
+          #|On an `own` device `remove` is refused until its person agrees, each time, since they may be using that app: ask them, in their language, what the refusal says, and pass `--agreed` only when they answered yes in this conversation. It covers this one call.
+          #|
+          #|## Answers
+          #|
+          #|- `version`: `{"app": {"device": "spare", "installed": true, "version": "1.4.2", "build": "310", "team": "ABCDE12345", "signature": "whole", "open": false}}`; `"installed": false` alone where there is none.
+          #|- `install` and `remove`: the same after it, with `"before": "1.4.1"`, `"changed": true` and `undo`. Installed again as it is, `"changed": false`.
+          #|
+          #|Where macOS says `Operation not permitted`, the program that runs `roadtest` there lacks App Management: a person allows it in System Settings, Privacy & Security.
         ),
         args=[
           @help.Arg::positional("verb", help="What to do.", values=[
@@ -332,6 +417,8 @@ impl @help.Command for Command with fn help(self) {
           ),
           device_arg("The registered device."),
           project_arg(),
+          agreed_arg(verbs=["remove"]),
+          dry_run_arg(verbs=["install", "remove"]),
         ],
       )
     State =>
@@ -340,6 +427,17 @@ impl @help.Command for Command with fn help(self) {
         group=by_the_agent,
         text=(
           #|Moves the app's data on a device aside, so that it starts as for a new user, and puts it back.
+          #|The data is what the project names in `data` and `defaults`. `aside` closes the app, copies the data, verifies the copy by checksum, and only then moves it away; `restore` closes the app, puts the data back and verifies it. What the new user's walk made is kept beside, in the last of `walks`, never mixed in; delete it by hand when nobody needs it.
+          #|
+          #|Put it back as soon as the walk ends. Aside already, `aside` changes nothing: for another fresh start, `restore` first. An app that was open is opened again by `roadtest undo all`.
+          #|
+          #|On an `own` device `aside` is refused until its person agrees, each time, since they may be using that app: ask them, in their language, what the refusal says, and pass `--agreed` only when they answered yes in this conversation. It covers this one call; `restore` needs none.
+          #|
+          #|## Answers
+          #|
+          #|`{"state": {"device": "spare", "aside": true, "since": "…", "data": ["~/…"], "defaults": ["…"], "walks": ["/…"]}}`; `aside` and `restore` with `changed` and `undo` too. `restore` has `"undo": null` and says why in `irreversible`.
+          #|
+          #|Where macOS says `Operation not permitted`, the program that runs `roadtest` there lacks Full Disk Access: a person allows it in System Settings, Privacy & Security.
         ),
         args=[
           @help.Arg::positional("verb", help="What to do.", values=[
@@ -349,6 +447,8 @@ impl @help.Command for Command with fn help(self) {
           ]),
           device_arg("The registered device."),
           project_arg(),
+          agreed_arg(verbs=["aside"]),
+          dry_run_arg(verbs=["aside", "restore"]),
         ],
       )
     Undo =>
@@ -368,7 +468,7 @@ impl @help.Command for Command with fn help(self) {
           #|## Answers
           #|
           #|- `list`: `{"undos": [{"id": "3", "device": "spare", "what": "the app's data is aside", "state": "kept", "problem": null, "at": "…"}], "cursor": "…"}`, the next to be done first.
-          #|- `all`: `{"done": […], "left": […]}`. Read `left`: what is there is still not as it was, `problem` saying why the last try failed. That exits 0 too.
+          #|- `all`: `{"done": […], "left": […]}`. Read `left`: what is there is still not as it was, `problem` saying why the last try failed. That exits 0 too. With `--dry-run`, `done` is what it would do.
         ),
         args=[
           @help.Arg::positional("verb", help="What to do.", values=[
@@ -381,6 +481,7 @@ impl @help.Command for Command with fn help(self) {
             value_name="NAME",
             field=Optional(Text),
           ),
+          dry_run_arg(verbs=["all"]),
         ],
       )
     Disturb =>
@@ -389,6 +490,22 @@ impl @help.Command for Command with fn help(self) {
         group=by_the_agent,
         text=(
           #|Puts a device in trouble on purpose, for a time, with its way back set first.
+          #|With `--seconds` the command holds it that long, puts it back, and answers; look at the app from another shell meanwhile. Without, all but `network-off` and `sleep` stay until `roadtest undo all`.
+          #|
+          #|- `kill`: ends the app's processes as a crash would; its way back opens it again.
+          #|- `network-off`: the device itself brings its network back when the time is over, set before the cut, whether it can be reached or not. Wi-Fi alone needs no password; a wired service needs an administrator's.
+          #|- `lock`: its way back types the password through the device's own Screen Sharing and Cua Driver; that both work is seen before it locks.
+          #|- `sleep`: the time to wake at is set first, which needs an administrator's password; unlocked after as for `lock`.
+          #|- `input-method`: takes another of the input methods the person has, one that composes (such as Pinyin) when there is one.
+          #|- `permission-off`: `macpermit` on the device switches off `--permission`, or each one that is on. The app sees it once it is opened again.
+          #|
+          #|What cannot be done or could not be put back without a person is refused before anything is changed, and the fix says what to ask them for: record the case `untested` until it is there. The password comes from the device's `--password-command`.
+          #|
+          #|On an `own` device only `kill` is allowed, and only once its person agrees, each time: ask them, in their language, what the refusal says, and pass `--agreed` only when they answered yes in this conversation. It covers this one call.
+          #|
+          #|## Answers
+          #|
+          #|`{"disturbance": {"condition": "kill", "device": "spare", "seconds": null, "read": "its processes ended"}, "changed": true, "undo": ["roadtest undo all --device spare"]}`; `read` is what the device showed. `undo` is empty when it is back already.
         ),
         args=[
           @help.Arg::positional(
@@ -400,11 +517,19 @@ impl @help.Command for Command with fn help(self) {
           device_arg("The registered device."),
           @help.Arg::option(
             "seconds",
-            help="How long, before it is put back.",
+            help="How long, before it is put back; the command waits it out. Not given, `network-off` is for 30, `sleep` for 60, and the others stay until `undo all`.",
             value_name="SECONDS",
             field=Optional(Whole),
           ),
+          @help.Arg::option(
+            "permission",
+            help="For `permission-off`, which one; every one that is on when not given.",
+            values=@codes.values(@device.Permission::all()),
+            field=Optional(Code("@device.Permission")),
+          ),
           project_arg(),
+          agreed_arg(),
+          dry_run_arg(),
         ],
       )
     Flow =>
@@ -423,7 +548,7 @@ impl @help.Command for Command with fn help(self) {
           #|
           #|One act a line, and under it one or more lines `then CHECK`: an act with none is refused before anything is played. A `#` begins a comment. A word with a space goes in double quotes, with `\"`, `\\` and `\n` inside. `NAME` is a control's identifier or, when none has it, its label.
           #|
-          #|- Acts: `press NAME`, `pick NAME CHOICE` (of a list), `set NAME VALUE` (a field or slider, whatever it held), `type NAME TEXT` (added where the cursor is), `type-secret NAME` (the device's password, from its `--password-command`, into a password field only), `key cmd+shift+s` with `in NAME` when it is for one control, and `wait-until CHECK`, which only waits.
+          #|- Acts: `press NAME`, `pick NAME CHOICE` (of a list), `set NAME VALUE` (a field or slider, whatever it held), `type NAME TEXT` (added where the cursor is), `type-secret NAME` (the device's password, from its `--password-command`, into a password field only), `key cmd+shift+s` with `in NAME` when it is for one control, `menu TITLE TITLE…` (an item of the app's menus in the menu bar, by the titles down to it), `status-item TITLE…` (the app's icon at the right of the menu bar: an item of its menu or, with no title, the icon itself), and `wait-until CHECK`, which only waits.
           #|- Checks: `value NAME VALUE` (a switch is `on` or `off`), `see TEXT`, `gone TEXT`, `usable NAME`, `unusable NAME`, `status FIELD VALUE` (a field of the app's status, as `link.state` or `links.0.state`). `far` before one reads it on the far side.
           #|- `see` wants one whole text, since "Not connected" holds "connected"; `…` at its start or end lets the rest be anything. `gone` wants the text in no text at all, not even as a part.
           #|- `within 800ms`, `10s` or `2m` at the end of a line is its limit, {const:flow_usual} ms when not given: for an act, until its control is there and usable; for a check, from the moment the act was sent.
@@ -435,11 +560,12 @@ impl @help.Command for Command with fn help(self) {
           #|A failed step says `likelier` first, `script` or `app`, and `because`; then `failure` and what was `seen`:
           #|
           #|- `not_found`, `found_twice`, `disabled`, `covered` (a dialog nobody answered lies over it), `not_secure` (a secret for a field that shows it) and `refused` (by the driver): the act was not sent.
+          #|- `out_of_reach`: the driver has no way to a menu or a status item while the app shows no window, as many apps of the menu bar do. It says nothing of the app: open a window first, or let a person do that step.
           #|- `not_so`: it was sent, and what must then be true was not in its time. `no_status`: the project's status command failed. `not_running`: the app is not.
           #|
           #|`evidence` has what was taken at once of each device (`roadtest evidence --help`).
           #|
-          #|Steps are played with the app where it is, behind the person's windows. One that the driver can only send in front takes the front of a `free` device; on an `own` one it waits until keyboard and mouse have been idle, and is `untested` when that takes too long.
+          #|Steps are played with the app where it is, behind the person's windows. One that the driver can only send in front takes the front of a `free` device; on an `own` one it waits until keyboard and mouse have been idle, and is `untested` when that takes too long. `status-item` always needs the front. So does what is disabled, before it counts as such: some controls and menu items are disabled only while the app is behind, so a `disabled` step, `usable` and `unusable` are read again in front.
         ),
         args=[
           @help.Arg::positional("verb", help="What to do.", values=[
@@ -535,6 +661,31 @@ impl @help.Command for Command with fn help(self) {
         group=by_the_agent,
         text=(
           #|Records a problem so that another agent can see it again, and follows it to its retest.
+          #|roadtest changes no code: who fixes it is not its business. `show` answers a finding whole, for whatever hands out work.
+          #|
+          #|## The record
+          #|
+          #|`add` reads one JSON object, from stdin or `--from`, and refuses it `bad_finding` until it holds all of these, naming everything it lacks at once:
+          #|
+          #|{table:finding_field}
+          #|
+          #|`grave` is for what stops a release: the app cannot be used, loses data, acts on the wrong thing, or states what is not true. `evidence` takes the paths `roadtest evidence take` answered, or its `id` where no picture could be taken. Write `title`, `seen`, `expected` and `fixed_means` in the person's language: the report shows them as they are.
+          #|
+          #|## Where it stands
+          #|
+          #|{table:state}
+          #|
+          #|- `waiting` says which version holds the fix, newer than the one it was seen in.
+          #|- `retest` is for its own case, played again on its own device in that version, in an open run. Only `--outcome passed` closes it. `failed` opens it again, and needs evidence taken in this run since. It records the case's outcome in the run too.
+          #|- `withdraw` takes back what was no problem of the app, with `--why`.
+          #|
+          #|A closed or withdrawn finding never moves again: what is seen later is one of its own.
+          #|
+          #|## Answers
+          #|
+          #|- `list`: `{"unsolved": [{"id", "state", "title", "grave", "case", "device", "version", "fixed_in"}], "cursor": "…"}`.
+          #|- `show`: `{"finding": {"id", "run", "state", "record": {…}, "fixed_in", "why", "at"}}`.
+          #|- The others: `{"finding": {…}, "changed": true, "undo": […]}`, or `"undo": null` with `irreversible` saying why. A move that is not allowed is refused `finding_stays`.
         ),
         args=[
           @help.Arg::positional("verb", help="What to do.", values=[
@@ -580,6 +731,12 @@ impl @help.Command for Command with fn help(self) {
             field=Text,
             verbs=["withdraw"],
           ),
+          @help.Arg::flag(
+            "dry-run",
+            help="Answer what it would do, and write nothing.",
+            field=Switch,
+            verbs=["add", "waiting", "retest", "withdraw"],
+          ),
         ],
       )
     Report =>
@@ -588,6 +745,13 @@ impl @help.Command for Command with fn help(self) {
         group=by_the_agent,
         text=(
           #|Writes the one page a person reads after a run, its verdict first, and answers its path.
+          #|It is of the open run, else of the last one. The page is one HTML file on this host, for a phone too, with no script and its pictures inside: the verdict and its reasons, what the person must decide, the grave findings with a picture each, the figures beside the last release's, what was not tested and why, then the rest folded away.
+          #|
+          #|Showing it is yours: you know where the person is. It holds pictures of a real device, so do not publish it.
+          #|
+          #|`--language` is `en` or `zh-Hans`; `en` when not given. The page's own words are in it; what was recorded stays as it was written.
+          #|
+          #|Answers `{"report": "<path>", "bytes": <n>, "changed": true, "undo": null, "irreversible": "…"}`. The same command writes the page again.
         ),
         args=[
           @help.Arg::option(
@@ -597,6 +761,11 @@ impl @help.Command for Command with fn help(self) {
             field=Optional(Text),
           ),
           project_arg(),
+          @help.Arg::flag(
+            "dry-run",
+            help="Answer what it would do, and write nothing.",
+            field=Switch,
+          ),
         ],
       )
     Changes =>
@@ -704,6 +873,12 @@ fn manual() -> @help.Help[Command] {
   .table("refusal", @core.Refusal::all())
   .table("area", @project.Area::all())
   .table("side", @project.Side::all())
+  .table("kind", @run.Kind::all())
+  .table("outcome", @run.Outcome::all())
+  .table("verdict", @run.Verdict::all())
+  .table("state", @finding.State::all())
+  .table("finding_field", @finding.fields)
+  .constant("kept_runs", @run.KEPT_RUNS)
   .table("undo", [@journal.State::Halfway, Kept])
   .constant("app_kind", @project.kind)
   .constant("app_version", @project.VERSION)

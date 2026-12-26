@@ -1,0 +1,655 @@
+///|
+/// A host with two made-up devices, `spare-desk` and `far-desk`, and a
+/// project whose app has a case in each area, all under one scratch
+/// directory.
+priv struct Host {
+  root : String
+  db : String
+  project : String
+}
+
+///|
+async fn with_host(body : async (Host) -> Unit) -> Unit {
+  @scratch.with_dir("run", async fn(root) {
+    let root = @fs.realpath(root)
+    let host = { root, db: "\{root}/data/store.db", project: "\{root}/app", }
+    @fs.mkdir("\{host.project}/roadtest/flows", recursive=true)
+    let case_ = (id : String, area : String) => {
+      let json : Json = {
+        "id": id,
+        "area": area,
+        "situation": "Do \{id}",
+        "expected": "It is done",
+      }
+      json
+    }
+    let app : Json = {
+      "kind": "roadtest.app",
+      "version": 1,
+      "name": "Lantern",
+      "platform": "mac",
+      "bundle_id": "com.example.lantern",
+      "installed": "/Applications/Lantern.app",
+      "far_side": true,
+      "cases": [
+        case_("first", "first_use"),
+        case_("upgrade", "upgrade"),
+        case_("open", "main"),
+        case_("sleep", "trouble"),
+        case_("older", "mixed_versions"),
+        {
+          "id": "alone",
+          "area": "far_without_app",
+          "does_not_apply": "it needs itself on both sides",
+        },
+        {
+          "id": "speed",
+          "area": "figures",
+          "does_not_apply": "nothing is slow",
+        },
+      ],
+    }
+    @fs.write_text(
+      "\{host.project}/roadtest/app.json",
+      app.stringify(),
+      create_mode=CreateNew,
+    )
+    for name in ["spare-desk", "far-desk"] {
+      host.ask(
+        Device(
+          Add(
+            name~,
+            platform=Mac,
+            tier=Connect,
+            reach=Local,
+            address=None,
+            password_command=None,
+            dry_run=false,
+          ),
+        ),
+      )
+      |> ignore
+    }
+    body(host)
+  })
+}
+
+///|
+/// What `request` answers, as JSON; every answer reads back as itself.
+async fn Host::ask(self : Host, request : @core.Request) -> Json {
+  let json = ToJson::to_json(handle(request, db=self.db))
+  let back : @core.Answer = @json.from_json(json)
+  assert_eq(ToJson::to_json(back), json)
+  json
+}
+
+///|
+/// What `request` answers when it is not refused.
+async fn Host::done(self : Host, request : @core.Request) -> Json {
+  let json = self.ask(request)
+  assert_false(json is { "faults": _, .. }, msg=json.stringify())
+  json
+}
+
+///|
+/// The code `request` is refused for.
+async fn Host::refused(self : Host, request : @core.Request) -> String {
+  match self.ask(request) {
+    { "faults": [{ "code": String(code), .. }, ..], .. } => code
+    json => json.stringify()
+  }
+}
+
+///|
+async fn Host::start(
+  self : Host,
+  version : String,
+  kind~ : @run.Kind = Full,
+) -> Unit {
+  self.done(
+    Run(
+      Start(
+        kind~,
+        version~,
+        device="spare-desk",
+        far=Some("far-desk"),
+        project=Some(self.project),
+        dry_run=false,
+      ),
+    ),
+  )
+  |> ignore
+}
+
+///|
+fn result(
+  case : String,
+  outcome : @run.Outcome,
+  why? : String,
+  finding? : Int32,
+) -> @core.Request {
+  Result(case~, outcome~, why~, finding~, dry_run=false)
+}
+
+///|
+/// Every case passes, but `except`.
+async fn Host::pass(self : Host, except~ : String = "") -> Unit {
+  for case in ["first", "upgrade", "open", "sleep", "older"] {
+    if case != except {
+      self.done(result(case, Passed)) |> ignore
+    }
+  }
+}
+
+///|
+/// Writes to the store what only a real device gives.
+async fn[T] Host::write(self : Host, body : (@db.Tx) -> T raise) -> T {
+  let store = @db.open(self.db, migrations=@core.migrations)
+  defer store.close()
+  store.write(dry_run=false, body).0
+}
+
+///|
+/// Evidence of the open run: one picture's file, and its path.
+async fn Host::evidence(self : Host, name : String) -> String {
+  let dir = "\{self.root}/data/evidence/\{name}"
+  @fs.mkdir(dir, recursive=true)
+  let path = "\{dir}/spare-desk-0-1.jpg"
+  @fs.write_text(path, "a picture", create_mode=CreateNew)
+  self.write(tx => {
+    add_evidence(
+      tx,
+      run=open_run(tx).map(run => run.id),
+      finding=None,
+      device="spare-desk",
+      files=[path],
+      status=None,
+    )
+  })
+  |> ignore
+  path
+}
+
+///|
+/// Records a finding of `open`, seen in `version`: its id.
+async fn Host::find(
+  self : Host,
+  version : String,
+  evidence : String,
+  grave~ : Bool = true,
+  device~ : String = "spare-desk",
+) -> Int32 {
+  let record : Json = {
+    "title": "It stays black",
+    "grave": grave,
+    "case": "open",
+    "device": device,
+    "version": version,
+    "situation": "a fresh install",
+    "steps": ["open it"],
+    "seen": "a black window",
+    "expected": "a picture",
+    "evidence": [evidence],
+    "fixed_means": "the picture shows",
+  }
+  let from = "\{self.root}/finding.json"
+  @fs.write_text(from, record.stringify(), create_mode=CreateOrTruncate)
+  match self.done(Finding(Add(from~, dry_run=false))) {
+    { "finding": { "id": Number(id, ..), .. }, .. } => id.to_int()
+    json => fail(json.stringify())
+  }
+}
+
+///|
+/// The verdict of the run open or last.
+async fn Host::verdict(self : Host) -> String {
+  match self.done(Run(Show(id=None))) {
+    { "run": { "verdict": String(verdict), .. }, .. } => verdict
+    json => json.stringify()
+  }
+}
+
+///|
+/// The command `next` answers.
+async fn Host::next(self : Host) -> String {
+  match self.done(Next(project=None)) {
+    { "command": String(command), .. } => command
+    { "command": Null, .. } => "none"
+    json => json.stringify()
+  }
+}
+
+///|
+async test "the verdict is computed from what was recorded: untested, failed and grave each hold a release back" {
+  with_host(async fn(host) {
+    host.start("2.4")
+    assert_eq(host.verdict(), "cannot_say")
+    host.pass()
+    assert_eq(host.verdict(), "ready")
+    host.done(result("sleep", Untested, why="its person was there")) |> ignore
+    assert_eq(host.verdict(), "cannot_say")
+    host.done(result("sleep", Failed)) |> ignore
+    assert_eq(host.verdict(), "not_ready")
+    host.done(result("sleep", Passed)) |> ignore
+    let small = host.find("2.4", host.evidence("a"), grave=false)
+    assert_eq(host.verdict(), "ready")
+    host.done(Finding(Withdraw(id=small, why="no problem", dry_run=false)))
+    |> ignore
+    host.find("2.4", host.evidence("b")) |> ignore
+    assert_eq(host.verdict(), "not_ready")
+  })
+}
+
+///|
+async test "a quick run never answers ready, and writes no release" {
+  with_host(async fn(host) {
+    host.start("2.4", kind=Quick)
+    host.pass()
+    assert_eq(host.verdict(), "cannot_say")
+    assert_true(host.done(Run(End(dry_run=false))) is { "release": Null, .. })
+    assert_false(@fs.exists("\{host.project}/roadtest/releases"))
+  })
+}
+
+///|
+async test "an untested case is recorded with its reason, and no case the project has not" {
+  with_host(async fn(host) {
+    assert_eq(host.refused(result("open", Passed)), "no_run")
+    host.start("2.4")
+    assert_eq(host.refused(result("open", Untested, why=" ")), "usage")
+    assert_eq(host.refused(result("nosuch", Passed)), "not_there")
+    assert_eq(host.refused(result("alone", Passed)), "not_there")
+    assert_eq(host.refused(result("open", Failed, finding=9)), "not_there")
+  })
+}
+
+///|
+async test "a finding is closed only by a passed retest in a newer version on its own device" {
+  with_host(async fn(host) {
+    let retest = (id, outcome) => {
+      @core.Request::Finding(Retest(id~, outcome~, dry_run=false))
+    }
+    let waiting = (id, version) => {
+      @core.Request::Finding(Waiting(id~, version~, dry_run=false))
+    }
+    host.start("2.4")
+    let id = host.find("2.4", host.evidence("a"))
+    assert_eq(host.refused(retest(id, Passed)), "finding_stays")
+    assert_eq(host.refused(waiting(id, "2.4")), "finding_stays")
+    host.done(waiting(id, "2.5")) |> ignore
+    // The same version, and one before the fix, show nothing.
+    assert_eq(host.refused(retest(id, Passed)), "finding_stays")
+    host.done(Run(End(dry_run=false))) |> ignore
+    host.start("2.4.1")
+    assert_eq(host.refused(retest(id, Passed)), "finding_stays")
+    host.done(Run(End(dry_run=false))) |> ignore
+    // Another device shows nothing either.
+    host.done(
+      Device(
+        Add(
+          name="third-desk",
+          platform=Mac,
+          tier=Connect,
+          reach=Local,
+          address=None,
+          password_command=None,
+          dry_run=false,
+        ),
+      ),
+    )
+    |> ignore
+    host.done(
+      Run(
+        Start(
+          kind=Quick,
+          version="2.5",
+          device="far-desk",
+          far=Some("third-desk"),
+          project=Some(host.project),
+          dry_run=false,
+        ),
+      ),
+    )
+    |> ignore
+    assert_eq(host.refused(retest(id, Passed)), "finding_stays")
+    host.done(Run(End(dry_run=false))) |> ignore
+    host.start("2.5")
+    let closed = host.done(retest(id, Passed))
+    assert_true(
+      closed is { "finding": { "state": String("closed"), .. }, .. },
+      msg=closed.stringify(),
+    )
+    assert_true(
+      host
+      .done(Run(Show(id=None)))
+      .stringify()
+      .contains("\"case\":\"open\",\"area\":\"main\",\"outcome\":\"passed\""),
+    )
+    // Closed is for good.
+    assert_eq(host.refused(retest(id, Failed)), "finding_stays")
+  })
+}
+
+///|
+async test "a failed retest opens the finding again with the new evidence" {
+  with_host(async fn(host) {
+    host.start("2.4")
+    let old = host.evidence("a")
+    let id = host.find("2.4", old)
+    host.done(Finding(Waiting(id~, version="2.5", dry_run=false))) |> ignore
+    host.done(Run(End(dry_run=false))) |> ignore
+    host.start("2.5")
+    let retest = @core.Request::Finding(
+      Retest(id~, outcome=Failed, dry_run=false),
+    )
+    assert_eq(host.refused(retest), "bad_finding")
+    let new = host.evidence("b")
+    let opened = host.done(retest)
+    assert_true(
+      opened
+      is {
+        "finding": {
+          "state": String("open"),
+          "record": { "evidence": [String(first), String(second)], .. },
+          ..
+        },
+        ..
+      } &&
+      (first, second) == (new, old),
+      msg=opened.stringify(),
+    )
+    assert_eq(host.verdict(), "not_ready")
+  })
+}
+
+///|
+async test "a finding is refused until it holds all of it, every fault at once" {
+  with_host(async fn(host) {
+    host.start("2.4")
+    let from = "\{host.root}/finding.json"
+    let add = @core.Request::Finding(Add(from~, dry_run=false))
+    assert_eq(host.refused(add), "bad_finding")
+    @fs.write_text(from, "{\"title\":\"x\"}", create_mode=CreateOrTruncate)
+    guard host.ask(add) is { "faults": Array(faults), .. } else {
+      fail("taken")
+    }
+    assert_eq(faults.length(), 10)
+    @fs.write_text(
+      from,
+      "{\"title\":\"x\",\"grave\":true,\"case\":\"nosuch\",\"device\":\"nosuch\",\"version\":\"2.4\",\"situation\":\"x\",\"steps\":[\"x\"],\"seen\":\"x\",\"expected\":\"x\",\"evidence\":[\"/nosuch.jpg\"],\"fixed_means\":\"x\"}",
+      create_mode=CreateOrTruncate,
+    )
+    guard host.ask(add) is { "faults": Array(faults), .. } else {
+      fail("taken")
+    }
+    assert_eq(faults.length(), 3)
+    assert_true(host.done(Finding(List)) is { "unsolved": [], .. })
+  })
+}
+
+///|
+async test "next goes on where another session ended: the fix, the cases, the end, the report, and last the flow owed" {
+  with_host(async fn(host) {
+    assert_eq(host.next(), "none")
+    host.start("2.4")
+    host.pass()
+    let id = host.find("2.4", host.evidence("a"))
+    host.done(result("open", Failed)) |> ignore
+    assert_eq(
+      host.next(),
+      "roadtest result open --outcome failed --finding <ID>",
+    )
+    host.done(result("open", Failed, finding=id)) |> ignore
+    assert_eq(host.next(), "roadtest run end")
+    // A page of the open run is not its report.
+    host.done(Report(language=None, project=None, dry_run=false)) |> ignore
+    host.done(Finding(Waiting(id~, version="2.5", dry_run=false))) |> ignore
+    host.done(Run(End(dry_run=false))) |> ignore
+    assert_eq(host.next(), "roadtest report --language <en|zh-Hans>")
+    host.start("2.5")
+    // The retest comes before every case nobody tried.
+    let retest = "roadtest finding retest \{id} --outcome <passed|failed>"
+    assert_eq(host.next(), retest)
+    // An undo left halfway comes before the retest, a kept one after the
+    // cases.
+    let change : Change = {
+      what: "the network is off",
+      read: ["/usr/bin/true"],
+      back: ["/usr/bin/true"],
+      clean: [],
+      password: false,
+      left: false,
+    }
+    let half = host.write(tx => add_undo(tx, "spare-desk", change, "", ""))
+    let put_back = "roadtest undo all --device spare-desk"
+    assert_eq(host.next(), put_back)
+    host.write(tx => set_undo(tx, half.id, Kept, owner="", problem=""))
+    assert_eq(host.next(), retest)
+    host.done(Finding(Retest(id~, outcome=Passed, dry_run=false))) |> ignore
+    assert_true(host.next().has_prefix("roadtest result first --outcome"))
+    host.pass(except="open")
+    assert_eq(host.next(), put_back)
+    host.write(tx => set_undo(tx, half.id, Closed, owner="", problem=""))
+    assert_eq(host.next(), "roadtest run end")
+    host.done(Run(End(dry_run=false))) |> ignore
+    host.done(Report(language=None, project=None, dry_run=false)) |> ignore
+    assert_eq(host.next(), "roadtest flow record open")
+    @fs.write_text(
+      "\{host.project}/roadtest/flows/open.flow",
+      "",
+      create_mode=CreateNew,
+    )
+    assert_eq(host.next(), "none")
+  })
+}
+
+///|
+async test "only the verdict and the figures of a release are written into the project, with no device's name" {
+  with_host(async fn(host) {
+    host.start("2.4")
+    host.pass()
+    host.find("2.4", host.evidence("a")) |> ignore
+    host.write(tx => {
+      add_figures(
+        tx,
+        run=open_run(tx).map_or(0, run => run.id),
+        figures=started(900),
+        line=None,
+      )
+    })
+    |> ignore
+    let ended = host.done(Run(End(dry_run=false)))
+    let path = "\{host.project}/roadtest/releases/2.4.json"
+    assert_true(ended is { "release": String(at), .. } && at == path)
+    let there = @fs.readdir("\{host.project}/roadtest")
+    // Texts are in order of their length first.
+    there.sort()
+    assert_eq(there, ["flows", "app.json", "releases"])
+    assert_eq(@fs.readdir("\{host.project}/roadtest/releases"), ["2.4.json"])
+    let text = @fs.read_text(path)
+    guard @json.parse(text) is Object(file) else { fail(text) }
+    assert_eq(file.keys().collect(), [
+      "kind", "version", "app_version", "day", "verdict", "reasons", "figures",
+    ])
+    assert_eq(file.get("verdict"), Some("not_ready"))
+    assert_eq(file.get("figures"), Some(started(900)))
+    for private in ["spare-desk", "far-desk", host.root, "black"] {
+      assert_false(text.contains(private), msg=private)
+    }
+  })
+}
+
+///|
+/// What `measure take` leaves: the time to start, three times, in ms.
+fn started(median : Int32, line~ : Int32 = 5000) -> Json {
+  let figures = @measure.Figures::{
+    conditions: {
+      devices: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      line: @measure.bare_line(
+        kind="wired",
+        p50_us=line,
+        p95_us=line * 2,
+        kib_s=50000,
+        elapsed_ms=30000,
+      ),
+    },
+    values: [
+      {
+        name: "launch",
+        unit: "ms",
+        better: Lower,
+        repeats: @measure.repeats([median - 10, median, median + 10]).unwrap(),
+      },
+    ],
+  }
+  figures.release()
+}
+
+///|
+async test "a figure is compared only with the last release's on the same line, and a worse one is not ready" {
+  with_host(async fn(host) {
+    let measured = (figures : Json) => {
+      host.write(tx => {
+        guard open_run(tx) is Some(run) else { fail("no run") }
+        add_figures(tx, run=run.id, figures~, line=None)
+      })
+      |> ignore
+    }
+    host.start("2.9")
+    host.pass()
+    measured(started(900))
+    // No earlier release: nothing it could be worse than.
+    assert_eq(host.verdict(), "ready")
+    host.done(Run(End(dry_run=false))) |> ignore
+    host.start("2.10")
+    host.pass()
+    measured(started(1200, line=9000))
+    assert_eq(host.verdict(), "cannot_say")
+    measured(started(910))
+    assert_eq(host.verdict(), "ready")
+    measured(started(1200))
+    assert_eq(host.verdict(), "not_ready")
+    guard host.done(Report(language=None, project=None, dry_run=false))
+      is { "report": String(path), .. } else {
+      fail("no path")
+    }
+    let html = @fs.read_text(path)
+    for part in ["1200 ms", "900 ms", ">2.9<", "1 measurement is worse"] {
+      assert_true(html.contains(part), msg=part)
+    }
+  })
+}
+
+///|
+async test "the evidence of the oldest runs is removed as new ones come, never that of an open finding" {
+  with_host(async fn(host) {
+    host.start("1.0")
+    let shown = host.evidence("shown")
+    host.find("1.0", shown) |> ignore
+    let old = host.evidence("old")
+    host.done(Run(End(dry_run=false))) |> ignore
+    for version in ["1.1", "1.2", "1.3", "1.4"] {
+      host.start(version)
+      host.done(Run(End(dry_run=false))) |> ignore
+    }
+    assert_true(@fs.exists(old))
+    host.start("1.5")
+    let dry = host.done(Run(End(dry_run=true)))
+    assert_true(dry is { "evidence_removed": Number(1, ..), .. })
+    assert_true(@fs.exists(old))
+    host.done(Run(End(dry_run=false))) |> ignore
+    assert_false(@fs.exists(old))
+    assert_true(@fs.exists(shown))
+  })
+}
+
+///|
+async test "one run is open at a time, and every write of it with --dry-run writes nothing" {
+  with_host(async fn(host) {
+    let start = dry_run => {
+      @core.Request::Run(
+        Start(
+          kind=Full,
+          version="2.4",
+          device="spare-desk",
+          far=Some("far-desk"),
+          project=Some(host.project),
+          dry_run~,
+        ),
+      )
+    }
+    assert_true(host.done(start(true)) is { "changed": True, .. })
+    assert_eq(host.refused(Run(Show(id=None))), "not_there")
+    host.done(start(false)) |> ignore
+    assert_eq(host.refused(start(false)), "run_open")
+    let path = host.evidence("a")
+    let id = host.find("2.4", path)
+    let before = host.done(Db(Export))
+    let from = "\{host.root}/finding.json"
+    for
+      request in (
+        [
+          Result(
+            case="open",
+            outcome=Passed,
+            why=None,
+            finding=None,
+            dry_run=true,
+          ),
+          Finding(Add(from~, dry_run=true)),
+          Finding(Waiting(id~, version="2.5", dry_run=true)),
+          Finding(Withdraw(id~, why="none", dry_run=true)),
+          Run(End(dry_run=true)),
+          Report(language=None, project=None, dry_run=true),
+        ] : Array[@core.Request]) {
+      assert_true(host.done(request) is { "changed": True, .. })
+    }
+    assert_eq(host.done(Db(Export)), before)
+    assert_false(@fs.exists("\{host.project}/roadtest/releases"))
+    assert_false(@fs.exists("\{host.root}/data/reports"))
+  })
+}
+
+///|
+async test "a second word on a case answers the command that takes it back, the same word changes nothing" {
+  with_host(async fn(host) {
+    host.start("2.4")
+    let first = host.done(result("open", Untested, why="it's late"))
+    assert_true(first is { "undo": Null, "irreversible": String(_), .. })
+    let same = host.done(result("open", Untested, why="it's late"))
+    assert_true(same is { "changed": False, .. })
+    let second = host.done(result("open", Passed))
+    assert_true(
+      second is { "undo": [String(command)], .. } &&
+      command ==
+      "roadtest result open --outcome untested --why 'it'\"'\"'s late'",
+      msg=second.stringify(),
+    )
+  })
+}
+
+///|
+async test "the report stays on the host: one page beside the store, in the language asked for" {
+  with_host(async fn(host) {
+    host.start("2.4")
+    host.pass()
+    let report = (language : String) => {
+      @core.Request::Report(
+        language=Some(language),
+        project=None,
+        dry_run=false,
+      )
+    }
+    assert_eq(host.refused(report("fr")), "usage")
+    guard host.done(report("zh-Hans")) is { "report": String(path), .. } else {
+      fail("no path")
+    }
+    assert_eq(path, "\{host.root}/data/reports/run-1.html")
+    let html = @fs.read_text(path)
+    assert_true(html.contains("可以发布"))
+    assert_true(html.contains("it needs itself on both sides"))
+    // The app has no status command: the run says so.
+    assert_true(html.contains("只能根据窗口显示的内容判断"))
+    assert_eq(@fs.readdir("\{host.root}/data/reports"), ["run-1.html"])
+  })
+}

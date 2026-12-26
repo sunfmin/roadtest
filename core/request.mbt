@@ -16,7 +16,7 @@ pub(all) enum Request {
   /// `next`, as `--help` says.
   Next(project~ : String?)
   /// `result`, as `--help` says.
-  Result(case~ : String, outcome~ : @run.Outcome, why~ : String?, finding~ : Int32?)
+  Result(case~ : String, outcome~ : @run.Outcome, why~ : String?, finding~ : Int32?, dry_run~ : Bool)
   /// `app`, as `--help` says.
   App(AppVerb, device~ : String, project~ : String?)
   /// `state`, as `--help` says.
@@ -24,7 +24,7 @@ pub(all) enum Request {
   /// `undo`, as `--help` says.
   Undo(UndoVerb, device~ : String?)
   /// `disturb`, as `--help` says.
-  Disturb(condition~ : @device.Condition, device~ : String, seconds~ : Int32?, project~ : String?)
+  Disturb(condition~ : @device.Condition, device~ : String, seconds~ : Int32?, permission~ : @device.Permission?, project~ : String?, agreed~ : Bool, dry_run~ : Bool)
   /// `flow`, as `--help` says.
   Flow(FlowVerb, name~ : String?, project~ : String?)
   /// `evidence`, as `--help` says.
@@ -34,7 +34,7 @@ pub(all) enum Request {
   /// `finding`, as `--help` says.
   Finding(FindingVerb)
   /// `report`, as `--help` says.
-  Report(language~ : String?, project~ : String?)
+  Report(language~ : String?, project~ : String?, dry_run~ : Bool)
   /// `changes`, as `--help` says.
   Changes(since~ : String?)
   /// `db`, as `--help` says.
@@ -68,11 +68,11 @@ pub(all) enum ProjectVerb {
 #derive(Eq, Debug)
 pub(all) enum RunVerb {
   /// `run start`: Starts a run of one version.
-  Start(kind~ : @run.Kind, version~ : String, device~ : String, far~ : String?, project~ : String?)
+  Start(kind~ : @run.Kind, version~ : String, device~ : String, far~ : String?, project~ : String?, dry_run~ : Bool)
   /// `run show`: Shows a run: its cases, outcomes and verdict.
   Show(id~ : Int32?)
   /// `run end`: Ends the open run.
-  End
+  End(dry_run~ : Bool)
 }
 
 ///|
@@ -80,9 +80,9 @@ pub(all) enum RunVerb {
 #derive(Eq, Debug)
 pub(all) enum AppVerb {
   /// `app install`: Installs the app from its package, as a user would.
-  Install(path~ : String)
+  Install(path~ : String, dry_run~ : Bool)
   /// `app remove`: Removes the app, once a verified copy is kept.
-  Remove
+  Remove(agreed~ : Bool, dry_run~ : Bool)
   /// `app version`: Reads the version installed.
   Version
 }
@@ -92,9 +92,9 @@ pub(all) enum AppVerb {
 #derive(Eq, Debug)
 pub(all) enum StateVerb {
   /// `state aside`: Moves the data to a verified copy.
-  Aside
+  Aside(agreed~ : Bool, dry_run~ : Bool)
   /// `state restore`: Puts the data back and verifies it.
-  Restore
+  Restore(dry_run~ : Bool)
   /// `state status`: Says what is aside, changing nothing.
   Status
 }
@@ -106,7 +106,7 @@ pub(all) enum UndoVerb {
   /// `undo list`: Lists the open undos, the next to be done first.
   List
   /// `undo all`: Does each open undo, last first.
-  All
+  All(dry_run~ : Bool)
 }
 
 ///|
@@ -145,17 +145,17 @@ pub(all) enum MeasureVerb {
 #derive(Eq, Debug)
 pub(all) enum FindingVerb {
   /// `finding add`: Records a finding, read as one JSON object.
-  Add(from~ : String)
+  Add(from~ : String, dry_run~ : Bool)
   /// `finding list`: Lists the findings not closed.
   List
   /// `finding show`: Shows one finding whole.
   Show(id~ : Int32)
   /// `finding waiting`: Says a version fixes it: it waits for its retest.
-  Waiting(id~ : Int32, version~ : String)
+  Waiting(id~ : Int32, version~ : String, dry_run~ : Bool)
   /// `finding retest`: Records its own case played again on its own device.
-  Retest(id~ : Int32, outcome~ : @run.Outcome)
+  Retest(id~ : Int32, outcome~ : @run.Outcome, dry_run~ : Bool)
   /// `finding withdraw`: Takes back a finding that was none.
-  Withdraw(id~ : Int32, why~ : String)
+  Withdraw(id~ : Int32, why~ : String, dry_run~ : Bool)
 }
 
 ///|
@@ -182,33 +182,34 @@ pub impl ToJson for Request with fn to_json(self) {
       @help.tagged("device", [("name", ToJson::to_json(name))], verb="check")
     Project(Check, project~) =>
       @help.tagged("project", [("project", @help.nullable(project))], verb="check")
-    Run(Start(kind~, version~, device~, far~, project~)) =>
-      @help.tagged("run", [("kind", ToJson::to_json(kind)), ("version", ToJson::to_json(version)), ("device", ToJson::to_json(device)), ("far", @help.nullable(far)), ("project", @help.nullable(project))], verb="start")
+    Run(Start(kind~, version~, device~, far~, project~, dry_run~)) =>
+      @help.tagged("run", [("kind", ToJson::to_json(kind)), ("version", ToJson::to_json(version)), ("device", ToJson::to_json(device)), ("far", @help.nullable(far)), ("project", @help.nullable(project)), ("dry_run", ToJson::to_json(dry_run))], verb="start")
     Run(Show(id~)) =>
       @help.tagged("run", [("id", @help.nullable(id))], verb="show")
-    Run(End) => @help.tagged("run", [], verb="end")
+    Run(End(dry_run~)) =>
+      @help.tagged("run", [("dry_run", ToJson::to_json(dry_run))], verb="end")
     Next(project~) =>
       @help.tagged("next", [("project", @help.nullable(project))])
-    Result(case~, outcome~, why~, finding~) =>
-      @help.tagged("result", [("case", ToJson::to_json(case)), ("outcome", ToJson::to_json(outcome)), ("why", @help.nullable(why)), ("finding", @help.nullable(finding))])
-    App(Install(path~), device~, project~) =>
-      @help.tagged("app", [("path", ToJson::to_json(path)), ("device", ToJson::to_json(device)), ("project", @help.nullable(project))], verb="install")
-    App(Remove, device~, project~) =>
-      @help.tagged("app", [("device", ToJson::to_json(device)), ("project", @help.nullable(project))], verb="remove")
+    Result(case~, outcome~, why~, finding~, dry_run~) =>
+      @help.tagged("result", [("case", ToJson::to_json(case)), ("outcome", ToJson::to_json(outcome)), ("why", @help.nullable(why)), ("finding", @help.nullable(finding)), ("dry_run", ToJson::to_json(dry_run))])
+    App(Install(path~, dry_run~), device~, project~) =>
+      @help.tagged("app", [("path", ToJson::to_json(path)), ("device", ToJson::to_json(device)), ("project", @help.nullable(project)), ("dry_run", ToJson::to_json(dry_run))], verb="install")
+    App(Remove(agreed~, dry_run~), device~, project~) =>
+      @help.tagged("app", [("device", ToJson::to_json(device)), ("project", @help.nullable(project)), ("agreed", ToJson::to_json(agreed)), ("dry_run", ToJson::to_json(dry_run))], verb="remove")
     App(Version, device~, project~) =>
       @help.tagged("app", [("device", ToJson::to_json(device)), ("project", @help.nullable(project))], verb="version")
-    State(Aside, device~, project~) =>
-      @help.tagged("state", [("device", ToJson::to_json(device)), ("project", @help.nullable(project))], verb="aside")
-    State(Restore, device~, project~) =>
-      @help.tagged("state", [("device", ToJson::to_json(device)), ("project", @help.nullable(project))], verb="restore")
+    State(Aside(agreed~, dry_run~), device~, project~) =>
+      @help.tagged("state", [("device", ToJson::to_json(device)), ("project", @help.nullable(project)), ("agreed", ToJson::to_json(agreed)), ("dry_run", ToJson::to_json(dry_run))], verb="aside")
+    State(Restore(dry_run~), device~, project~) =>
+      @help.tagged("state", [("device", ToJson::to_json(device)), ("project", @help.nullable(project)), ("dry_run", ToJson::to_json(dry_run))], verb="restore")
     State(Status, device~, project~) =>
       @help.tagged("state", [("device", ToJson::to_json(device)), ("project", @help.nullable(project))], verb="status")
     Undo(List, device~) =>
       @help.tagged("undo", [("device", @help.nullable(device))], verb="list")
-    Undo(All, device~) =>
-      @help.tagged("undo", [("device", @help.nullable(device))], verb="all")
-    Disturb(condition~, device~, seconds~, project~) =>
-      @help.tagged("disturb", [("condition", ToJson::to_json(condition)), ("device", ToJson::to_json(device)), ("seconds", @help.nullable(seconds)), ("project", @help.nullable(project))])
+    Undo(All(dry_run~), device~) =>
+      @help.tagged("undo", [("device", @help.nullable(device)), ("dry_run", ToJson::to_json(dry_run))], verb="all")
+    Disturb(condition~, device~, seconds~, permission~, project~, agreed~, dry_run~) =>
+      @help.tagged("disturb", [("condition", ToJson::to_json(condition)), ("device", ToJson::to_json(device)), ("seconds", @help.nullable(seconds)), ("permission", @help.nullable(permission)), ("project", @help.nullable(project)), ("agreed", ToJson::to_json(agreed)), ("dry_run", ToJson::to_json(dry_run))])
     Flow(Check, name~, project~) =>
       @help.tagged("flow", [("name", @help.nullable(name)), ("project", @help.nullable(project))], verb="check")
     Flow(Play, name~, project~) =>
@@ -221,19 +222,19 @@ pub impl ToJson for Request with fn to_json(self) {
       @help.tagged("measure", [("seconds", ToJson::to_json(seconds)), ("repeat", ToJson::to_json(repeat)), ("project", @help.nullable(project))], verb="take")
     Measure(Compare(against~), project~) =>
       @help.tagged("measure", [("against", ToJson::to_json(against)), ("project", @help.nullable(project))], verb="compare")
-    Finding(Add(from~)) =>
-      @help.tagged("finding", [("from", ToJson::to_json(from))], verb="add")
+    Finding(Add(from~, dry_run~)) =>
+      @help.tagged("finding", [("from", ToJson::to_json(from)), ("dry_run", ToJson::to_json(dry_run))], verb="add")
     Finding(List) => @help.tagged("finding", [], verb="list")
     Finding(Show(id~)) =>
       @help.tagged("finding", [("id", ToJson::to_json(id))], verb="show")
-    Finding(Waiting(id~, version~)) =>
-      @help.tagged("finding", [("id", ToJson::to_json(id)), ("version", ToJson::to_json(version))], verb="waiting")
-    Finding(Retest(id~, outcome~)) =>
-      @help.tagged("finding", [("id", ToJson::to_json(id)), ("outcome", ToJson::to_json(outcome))], verb="retest")
-    Finding(Withdraw(id~, why~)) =>
-      @help.tagged("finding", [("id", ToJson::to_json(id)), ("why", ToJson::to_json(why))], verb="withdraw")
-    Report(language~, project~) =>
-      @help.tagged("report", [("language", @help.nullable(language)), ("project", @help.nullable(project))])
+    Finding(Waiting(id~, version~, dry_run~)) =>
+      @help.tagged("finding", [("id", ToJson::to_json(id)), ("version", ToJson::to_json(version)), ("dry_run", ToJson::to_json(dry_run))], verb="waiting")
+    Finding(Retest(id~, outcome~, dry_run~)) =>
+      @help.tagged("finding", [("id", ToJson::to_json(id)), ("outcome", ToJson::to_json(outcome)), ("dry_run", ToJson::to_json(dry_run))], verb="retest")
+    Finding(Withdraw(id~, why~, dry_run~)) =>
+      @help.tagged("finding", [("id", ToJson::to_json(id)), ("why", ToJson::to_json(why)), ("dry_run", ToJson::to_json(dry_run))], verb="withdraw")
+    Report(language~, project~, dry_run~) =>
+      @help.tagged("report", [("language", @help.nullable(language)), ("project", @help.nullable(project)), ("dry_run", ToJson::to_json(dry_run))])
     Changes(since~) =>
       @help.tagged("changes", [("since", @help.nullable(since))])
     Db(Export) => @help.tagged("db", [], verb="export")
@@ -256,28 +257,29 @@ pub impl @json.FromJson for Request with fn from_json(json, path) {
     ("project", Some("check")) =>
       Project(Check, project=fields.optional("project"))
     ("run", Some("start")) =>
-      Run(Start(kind=fields.need("kind"), version=fields.need("version"), device=fields.need("device"), far=fields.optional("far"), project=fields.optional("project")))
+      Run(Start(kind=fields.need("kind"), version=fields.need("version"), device=fields.need("device"), far=fields.optional("far"), project=fields.optional("project"), dry_run=fields.or("dry_run", false)))
     ("run", Some("show")) => Run(Show(id=fields.optional("id")))
-    ("run", Some("end")) => Run(End)
+    ("run", Some("end")) => Run(End(dry_run=fields.or("dry_run", false)))
     ("next", None) => Next(project=fields.optional("project"))
     ("result", None) =>
-      Result(case=fields.need("case"), outcome=fields.need("outcome"), why=fields.optional("why"), finding=fields.optional("finding"))
+      Result(case=fields.need("case"), outcome=fields.need("outcome"), why=fields.optional("why"), finding=fields.optional("finding"), dry_run=fields.or("dry_run", false))
     ("app", Some("install")) =>
-      App(Install(path=fields.need("path")), device=fields.need("device"), project=fields.optional("project"))
+      App(Install(path=fields.need("path"), dry_run=fields.or("dry_run", false)), device=fields.need("device"), project=fields.optional("project"))
     ("app", Some("remove")) =>
-      App(Remove, device=fields.need("device"), project=fields.optional("project"))
+      App(Remove(agreed=fields.or("agreed", false), dry_run=fields.or("dry_run", false)), device=fields.need("device"), project=fields.optional("project"))
     ("app", Some("version")) =>
       App(Version, device=fields.need("device"), project=fields.optional("project"))
     ("state", Some("aside")) =>
-      State(Aside, device=fields.need("device"), project=fields.optional("project"))
+      State(Aside(agreed=fields.or("agreed", false), dry_run=fields.or("dry_run", false)), device=fields.need("device"), project=fields.optional("project"))
     ("state", Some("restore")) =>
-      State(Restore, device=fields.need("device"), project=fields.optional("project"))
+      State(Restore(dry_run=fields.or("dry_run", false)), device=fields.need("device"), project=fields.optional("project"))
     ("state", Some("status")) =>
       State(Status, device=fields.need("device"), project=fields.optional("project"))
     ("undo", Some("list")) => Undo(List, device=fields.optional("device"))
-    ("undo", Some("all")) => Undo(All, device=fields.optional("device"))
+    ("undo", Some("all")) =>
+      Undo(All(dry_run=fields.or("dry_run", false)), device=fields.optional("device"))
     ("disturb", None) =>
-      Disturb(condition=fields.need("condition"), device=fields.need("device"), seconds=fields.optional("seconds"), project=fields.optional("project"))
+      Disturb(condition=fields.need("condition"), device=fields.need("device"), seconds=fields.optional("seconds"), permission=fields.optional("permission"), project=fields.optional("project"), agreed=fields.or("agreed", false), dry_run=fields.or("dry_run", false))
     ("flow", Some("check")) =>
       Flow(Check, name=fields.optional("name"), project=fields.optional("project"))
     ("flow", Some("play")) =>
@@ -290,17 +292,18 @@ pub impl @json.FromJson for Request with fn from_json(json, path) {
       Measure(Take(seconds=fields.or("seconds", 6), repeat=fields.or("repeat", 5)), project=fields.optional("project"))
     ("measure", Some("compare")) =>
       Measure(Compare(against=fields.or("against", "last")), project=fields.optional("project"))
-    ("finding", Some("add")) => Finding(Add(from=fields.or("from", "-")))
+    ("finding", Some("add")) =>
+      Finding(Add(from=fields.or("from", "-"), dry_run=fields.or("dry_run", false)))
     ("finding", Some("list")) => Finding(List)
     ("finding", Some("show")) => Finding(Show(id=fields.need("id")))
     ("finding", Some("waiting")) =>
-      Finding(Waiting(id=fields.need("id"), version=fields.need("version")))
+      Finding(Waiting(id=fields.need("id"), version=fields.need("version"), dry_run=fields.or("dry_run", false)))
     ("finding", Some("retest")) =>
-      Finding(Retest(id=fields.need("id"), outcome=fields.need("outcome")))
+      Finding(Retest(id=fields.need("id"), outcome=fields.need("outcome"), dry_run=fields.or("dry_run", false)))
     ("finding", Some("withdraw")) =>
-      Finding(Withdraw(id=fields.need("id"), why=fields.need("why")))
+      Finding(Withdraw(id=fields.need("id"), why=fields.need("why"), dry_run=fields.or("dry_run", false)))
     ("report", None) =>
-      Report(language=fields.optional("language"), project=fields.optional("project"))
+      Report(language=fields.optional("language"), project=fields.optional("project"), dry_run=fields.or("dry_run", false))
     ("changes", None) => Changes(since=fields.optional("since"))
     ("db", Some("export")) => Db(Export)
     (command, verb) => raise fields.unknown(command, verb)

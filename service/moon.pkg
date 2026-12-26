@@ -13,8 +13,12 @@ import {
   "roadtest/flow",
   "roadtest/help",
   "roadtest/journal",
+  "roadtest/measure",
+  "roadtest/plan",
   "roadtest/project",
+  "roadtest/report",
   "roadtest/run",
+  "roadtest/scratch",
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/process",
@@ -25,7 +29,3 @@ import {
   "moonbitlang/core/json",
   "moonbitlang/core/string",
 }
-
-import {
-  "roadtest/scratch",
-} for "wbtest"

@@ -21,19 +21,37 @@ pub async fn handle(request : @core.Request, db~ : String) -> @core.Answer {
       Doctor(project~) => answer_doctor(world, project~)
       Run(verb) => answer_run(world, verb)
       Next(project~) => answer_next(world, project~)
-      Result(case~, outcome~, why~, finding~) =>
-        answer_result(world, case~, outcome~, why~, finding~)
+      Result(case~, outcome~, why~, finding~, dry_run~) =>
+        answer_result(world, case~, outcome~, why~, finding~, dry_run~)
       App(verb, device~, project~) => answer_app(world, verb, device~, project~)
       State(verb, device~, project~) =>
         answer_state(world, verb, device~, project~)
-      Disturb(condition~, device~, seconds~, project~) =>
-        answer_disturb(world, condition~, device~, seconds~, project~)
+      Disturb(
+        condition~,
+        device~,
+        seconds~,
+        permission~,
+        project~,
+        agreed~,
+        dry_run~,
+      ) =>
+        answer_disturb(
+          world,
+          condition~,
+          device~,
+          seconds~,
+          permission~,
+          project~,
+          agreed~,
+          dry_run~,
+        )
       Flow(verb, name~, project~) => answer_flow(world, verb, name~, project~)
       Evidence(verb, device~, far~, count~, project~) =>
         answer_evidence(world, verb, device~, far~, count~, project~)
       Measure(verb, project~) => answer_measure(world, verb, project~)
       Finding(verb) => answer_finding(world, verb)
-      Report(language~, project~) => answer_report(world, language~, project~)
+      Report(language~, project~, dry_run~) =>
+        answer_report(world, language~, project~, dry_run~)
       Device(verb) => answer_device(world, verb)
       Project(verb, project~) => answer_project(world, verb, project~)
       Undo(verb, device~) => answer_undo(world, verb, device~)
@@ -79,6 +97,33 @@ fn[T] refuse(
   fix : String,
 ) -> T raise Refuse {
   raise Refuse(@core.Answer::refuse(code, message, fix))
+}
+
+///|
+/// One write of the store in which a command may still be refused: nothing
+/// of it is kept then, and the refusal is answered as it is, where
+/// `store.write` alone would call it the store's failure.
+fn[T] World::settle(
+  self : World,
+  body : (@db.Tx) -> T raise,
+  dry_run~ : Bool,
+) -> (T, Bool) raise {
+  let mut refusal : @core.Answer? = None
+  self.store.write(dry_run~, tx => {
+    body(tx) catch {
+      Refuse(answer) => {
+        refusal = Some(answer)
+        raise Refuse(answer)
+      }
+      error => raise error
+    }
+  }) catch {
+    error =>
+      match refusal {
+        Some(answer) => raise Refuse(answer)
+        None => raise error
+      }
+  }
 }
 
 ///|

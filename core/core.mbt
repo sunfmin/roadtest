@@ -52,6 +52,16 @@ pub(all) enum Refusal {
   NoFlow
   /// A flow has faults, and nothing of it was played.
   BadFlow
+  /// A run is open already, and one is at a time.
+  RunOpen
+  /// The run, the case or the finding named is not there.
+  NotThere
+  /// A finding lacks a part, or names what is not there.
+  BadFinding
+  /// The finding may not go from where it stands to where it was sent.
+  FindingStays
+  /// The package holds no such app, or not the project's.
+  BadPackage
 }
 
 ///|
@@ -76,6 +86,11 @@ pub fn Refusal::all() -> Array[Refusal] {
     NoRun,
     NoFlow,
     BadFlow,
+    RunOpen,
+    NotThere,
+    BadFinding,
+    FindingStays,
+    BadPackage,
   ]
 }
 
@@ -100,6 +115,11 @@ pub impl @help.Table for Refusal with fn code(self) {
     NoRun => "no_run"
     NoFlow => "no_flow"
     BadFlow => "bad_flow"
+    RunOpen => "run_open"
+    NotThere => "not_there"
+    BadFinding => "bad_finding"
+    FindingStays => "finding_stays"
+    BadPackage => "bad_package"
   }
 }
 
@@ -137,6 +157,16 @@ pub impl @help.Table for Refusal with fn help(self) {
       "The project has no `roadtest/flows/<name>.flow`, or the name is not of letters, digits, `-` and `_`."
     BadFlow =>
       "A flow has faults, each named with its line: nothing of it was played."
+    RunOpen =>
+      "A run is open already, and one is at a time: go on with it (`roadtest next`), or end it."
+    NotThere =>
+      "The run, the case or the finding named is not there: the message says where it was looked for."
+    BadFinding =>
+      "The finding lacks a part, or names what is not there: one fault for each, all at once."
+    FindingStays =>
+      "The finding may not make this move from where it stands: the message says why, the fix what comes first."
+    BadPackage =>
+      "The package cannot be read, or its app is not the project's by its bundle identifier or its signature: the device was not touched."
   }
 }
 
@@ -198,6 +228,28 @@ pub(all) enum Answer {
   Undos(undos~ : FixedArray[@journal.Undo], cursor~ : String)
   /// `undo all`: the undos it did, and those still open.
   Undone(done~ : FixedArray[@journal.Undo], left~ : FixedArray[@journal.Undo])
+  /// `app version`: the app on a device, JSON as text.
+  AppShown(app~ : String)
+  /// `state status`: where the app's data is, JSON as text.
+  StateShown(state~ : String)
+  /// `run show`: a run with its cases and its verdict, JSON as text.
+  RunShown(run~ : String)
+  /// `next`: the one thing to do now, the command for it, and the page to
+  /// read first.
+  Next(what~ : String, command~ : String?, read~ : String?)
+  /// `finding list`: the findings not solved, JSON as text.
+  Unsolved(unsolved~ : String, cursor~ : String)
+  /// `finding show`: one finding whole, JSON as text.
+  FindingShown(finding~ : String)
+  /// A write of `run`, `result`, `finding`, `report`, `app`, `state` or
+  /// `disturb`: what it wrote, one JSON object as text, whether anything changed, the commands that take
+  /// it back, and, where none do, why.
+  Written(
+    written~ : String,
+    changed~ : Bool,
+    undo~ : FixedArray[String],
+    irreversible~ : String?,
+  )
 }
 
 ///|
@@ -250,6 +302,11 @@ pub fn Refusal::exit_code(
     NoRun => ExitCode::new(17)
     NoFlow => ExitCode::new(18)
     BadFlow => ExitCode::new(19)
+    RunOpen => ExitCode::new(20)
+    NotThere => ExitCode::new(21)
+    BadFinding => ExitCode::new(22)
+    FindingStays => ExitCode::new(23)
+    BadPackage => ExitCode::new(24)
   }
 }
 

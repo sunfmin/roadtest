@@ -1,32 +1,516 @@
 ///|
-/// `run`: start, shows or ends a run.
-fn answer_run(world : World, verb : @core.RunVerb) -> @core.Answer {
-  ignore(world)
-  ignore(verb)
-  not_built("run")
+/// A run with all its verdict rests on, read anew each time.
+priv struct Standing {
+  run : RunRow
+  app : @project.App
+  needs : Array[@plan.Need]
+  /// Every finding of the project seen up to this run.
+  findings : Array[FindingRow]
+  compared : Compared
+  verdict : @run.Verdict
+  reasons : Array[@run.Reason]
+}
+
+///|
+/// The findings of the project `dir` seen in the runs up to `run`: what is
+/// seen later says nothing of that run.
+fn findings_of(
+  tx : @db.Tx,
+  dir : String,
+  run : Int32,
+) -> Array[FindingRow] raise {
+  finding_rows(tx).filter(it => {
+    guard it.run is Some(seen) && seen <= run else { return false }
+    run_row(tx, seen) is Some(row) && row.project == dir
+  })
+}
+
+///|
+/// Whether `run` can test `finding` again: said to be fixed in its version
+/// or an earlier one, that version newer than the one it was seen in, and
+/// the finding's own device among the run's.
+fn can_retest(run : RunRow, finding : FindingRow) -> Bool {
+  finding.state is Waiting &&
+  has_fix(run, finding) &&
+  on_its_device(run, finding)
+}
+
+///|
+/// Whether the version of `run` is one that is said to fix `finding`.
+fn has_fix(run : RunRow, finding : FindingRow) -> Bool {
+  @finding.newer(run.version, than=finding.record.version) &&
+  !(finding.fixed_in is Some(fix) && @finding.newer(fix, than=run.version))
+}
+
+///|
+fn on_its_device(run : RunRow, finding : FindingRow) -> Bool {
+  run.device == finding.record.device || run.far == Some(finding.record.device)
+}
+
+///|
+/// How `run` stands now.
+async fn World::standing(self : World, run : RunRow) -> Standing {
+  let (_, app) = self.project(Some(run.project))
+  let (results, findings) = self.store.read(tx => {
+    (result_rows(tx, run.id), findings_of(tx, run.project, run.id))
+  })
+  let needs = @plan.plan(
+    run.kind,
+    app,
+    results.map(it => {
+      case_id: it.case_id,
+      outcome: it.outcome,
+      why: it.why,
+      finding: it.finding,
+    }),
+    waiting=findings
+      .filter(it => can_retest(run, it))
+      .map(it => it.record.case_id),
+  )
+  let compared = self.compared(run, app)
+  let cases = FixedArray::from_array(needs.map(it => it.outcome))
+  let problems = FixedArray::from_array(
+    findings.map(it => @run.Problem::{
+      grave: it.record.grave,
+      unsolved: it.state.unsolved(),
+    }),
+  )
+  let figures = FixedArray::from_array(compared.figures.map(it => it.judged))
+  {
+    run,
+    app,
+    needs,
+    findings,
+    compared,
+    verdict: @run.judge(run.kind, cases~, problems~, figures~),
+    reasons: @run.reasons(run.kind, cases~, problems~, figures~),
+  }
+}
+
+///|
+/// The run as `show` and `end` answer it.
+impl ToJson for Standing with fn to_json(self) {
+  guard ToJson::to_json(self.run) is Object(run) else { Json::null() }
+  run["verdict"] = ToJson::to_json(self.verdict)
+  run["reasons"] = ToJson::to_json(self.reasons)
+  run["cases"] = ToJson::to_json(self.needs)
+  Json::object(run)
+}
+
+///|
+/// The open run, or the refusal `no_run`.
+fn World::open(self : World) -> RunRow raise {
+  match self.store.read(open_run) {
+    Some(run) => run
+    None =>
+      refuse(
+        NoRun,
+        "no run is open",
+        "a run is started by a person's word: `\{@core.binary} run start --help`",
+      )
+  }
+}
+
+///|
+/// The run a command that names none is about: the open one, else the last;
+/// of the project at `project` when one is given.
+async fn World::current(self : World, project : String?) -> RunRow? {
+  let dir = match project {
+    Some(_) => Some(self.project(project).0)
+    None => None
+  }
+  self.store.read(tx => {
+    match (dir, open_run(tx)) {
+      (None, Some(run)) => Some(run)
+      (None, None) => last_run(tx)
+      (Some(dir), _) =>
+        // Only the last run of a project can be the open one.
+        one_run(
+          tx,
+          "SELECT * FROM runs WHERE project = ? ORDER BY id DESC LIMIT 1",
+          [Text(dir)],
+        )
+    }
+  })
+}
+
+///|
+/// `run`: starts, shows or ends a run.
+async fn answer_run(world : World, verb : @core.RunVerb) -> @core.Answer {
+  match verb {
+    Start(kind~, version~, device~, far~, project~, dry_run~) =>
+      world.start_run(kind~, version~, device~, far~, project~, dry_run~)
+    Show(id~) => {
+      let run = match id {
+        Some(id) => world.store.read(tx => run_row(tx, id))
+        None => world.current(None)
+      }
+      guard run is Some(run) else {
+        refuse(
+          NotThere,
+          match id {
+            Some(id) => "there is no run \{id}"
+            None => "there is no run yet"
+          },
+          "`\{@core.binary} run show` without a number answers the last one; a run is started by a person's word",
+        )
+      }
+      RunShown(run=ToJson::to_json(world.standing(run)).stringify())
+    }
+    End(dry_run~) => world.finish_run(dry_run~)
+  }
+}
+
+///|
+async fn World::start_run(
+  self : World,
+  kind~ : @run.Kind,
+  version~ : String,
+  device~ : String,
+  far~ : String?,
+  project~ : String?,
+  dry_run~ : Bool,
+) -> @core.Answer {
+  let usage = message => {
+    raise Refuse(@core.Answer::usage(message, command="run"))
+  }
+  let version = version.trim().to_owned()
+  if @run.file_name(version) is None {
+    usage(
+      "`\{version}` is no version: it is of letters, digits, spaces and `.-_+()`, a letter or digit first",
+    )
+  }
+  let still_none = (open : RunRow?) => {
+    if open is Some(run) {
+      refuse(
+        RunOpen,
+        "run \{run.id}, of \{run.version}, is open",
+        "go on with it, `\{@core.binary} next`, or end it, `\{@core.binary} run end`",
+      )
+    }
+  }
+  still_none(self.store.read(open_run))
+  let (dir, app) = self.project(project)
+  self.registered(device) |> ignore
+  if far is Some(far) {
+    if !app.far_side {
+      usage("the project says the app has no far side, so `--far` is left out")
+    }
+    if far == device {
+      usage("`--far` is another device than `--device`")
+    }
+    self.registered(far) |> ignore
+  } else if app.far_side {
+    usage(
+      "the app works between two devices: `--far` names the one a result is read on",
+    )
+  }
+  let (run, changed) = self.settle(dry_run~, tx => {
+    still_none(open_run(tx))
+    add_run(tx, kind~, version~, device~, far~, project=dir)
+  })
+  let run : Json = { "run": ToJson::to_json(run) }
+  Written(
+    written=run.stringify(),
+    changed~,
+    undo=[],
+    irreversible=Some("a run is ended, never taken back"),
+  )
+}
+
+///|
+/// Ends the open run. The project's file is written first: a run cut off
+/// here is still open, and ending it again writes the same.
+async fn World::finish_run(self : World, dry_run~ : Bool) -> @core.Answer {
+  let run = self.open()
+  let standing = self.standing(run)
+  let release = match (run.kind, @run.file_name(run.version)) {
+    (Full, Some(name)) => Some(self.write_release(standing, name, dry_run~))
+    _ => None
+  }
+  let (run, changed) = self.settle(dry_run~, tx => {
+    match open_run(tx) {
+      Some(now) if now.id == run.id => end_run(tx, now)
+      _ =>
+        refuse(
+          NoRun,
+          "run \{run.id} was ended by another command",
+          "run `\{@core.binary} run show \{run.id}`",
+        )
+    }
+  })
+  if !dry_run {
+    // A page written before the end is not the run's last word.
+    @fs.remove(self.report_path(run), allow_missing=true)
+  }
+  let removed = self.prune(dry_run~)
+  guard ToJson::to_json({ ..standing, run, }) is Object(shown) else {
+    fail("a run is an object")
+  }
+  let written : Json = {
+    "run": Json::object(shown),
+    "release": @help.nullable(release),
+    "evidence_removed": ToJson::to_json(removed),
+  }
+  Written(
+    written=written.stringify(),
+    changed~,
+    undo=[],
+    irreversible=Some(
+      "an ended run is not opened again; the file it wrote is the repository's to take back",
+    ),
+  )
+}
+
+///|
+/// Writes the verdict and the figures of a full run into the project, and
+/// answers the file's path. Nothing in it can name a device: the figures
+/// hold a random key for each.
+async fn World::write_release(
+  self : World,
+  standing : Standing,
+  name : String,
+  dry_run~ : Bool,
+) -> String {
+  let dir = "\{standing.run.project}/\{releases_path}"
+  let path = "\{dir}/\{name}"
+  let day = self.store.read(now)[:10].to_owned()
+  let text = @run.Release::{
+    version: standing.run.version,
+    day,
+    verdict: standing.verdict,
+    reasons: FixedArray::from_array(standing.reasons),
+    figures: standing.compared.kept.stringify(),
+  }.text()
+  if !dry_run {
+    @fs.mkdir(dir, recursive=true, allow_existing=true)
+    let draft = "\{path}.new"
+    @fs.write_text(draft, text, create_mode=CreateOrTruncate)
+    @fs.rename(draft, path, replace=true)
+  }
+  path
+}
+
+///|
+/// Removes the evidence of the oldest runs, as `run` decides, and answers
+/// how many pieces. A piece whose file is already gone is forgotten too.
+async fn World::prune(self : World, dry_run~ : Bool) -> Int32 {
+  let dir = "\{self.data_dir()}/evidence/"
+  let old = self.store.read(tx => {
+    let unsolved = finding_rows(tx).filter(it => it.state.unsolved())
+    let newest = last_run(tx).map_or(0, run => run.id)
+    evidence_rows(tx).filter(row => {
+      // Taken outside a run, it is as old as the last run begun before it.
+      let run = match row.run {
+        Some(run) => run
+        None =>
+          tx.query(
+            "SELECT coalesce(max(id), 0) FROM runs WHERE started_at <= ?",
+            [Text(row.at)],
+          )[0].int(0)
+      }
+      @run.evidence_goes(
+        newer=newest - run,
+        unsolved=unsolved
+          .iter()
+          .any(it => row.finding == Some(it.id) || shows(row, it.record)),
+      )
+    })
+  })
+  if !dry_run {
+    for row in old {
+      for file in row.files {
+        // Only what this tool put there is ever deleted.
+        if file.has_prefix(dir) && !file.contains("/../") {
+          @fs.remove(file, allow_missing=true)
+        }
+      }
+      self.store.write(dry_run=false, tx => remove_evidence(tx, row)) |> ignore
+    }
+  }
+  old.length()
+}
+
+///|
+/// Whether `record` names this piece of evidence, by a file or by its id.
+fn shows(row : EvidenceRow, record : @finding.Record) -> Bool {
+  record.evidence
+  .iter()
+  .any(it => it == row.id.to_string() || row.files.contains(it))
+}
+
+///|
+/// The flows of the project `dir`, by name.
+async fn flow_names(dir : String) -> Array[String] {
+  let at = "\{dir}/\{flows_path}"
+  if !@fs.exists(at) {
+    return []
+  }
+  @fs.readdir(at).filter_map(file => {
+    file.strip_suffix(".flow").map(name => name.to_owned())
+  })
 }
 
 ///|
 /// `next`: the one thing to do now.
-fn answer_next(world : World, project~ : String?) -> @core.Answer {
-  ignore(world)
-  ignore(project)
-  not_built("next")
+async fn answer_next(world : World, project~ : String?) -> @core.Answer {
+  let ways = []
+  for undo in @journal.order(world.store.read(tx => open_undos(tx, None))) {
+    // One a command is at work on is that command's.
+    if !world.at_work(undo.owner) {
+      ways.push(@plan.Way::{
+        device: undo.device,
+        what: undo.what,
+        kept: undo.state is Kept,
+      })
+    }
+  }
+  let known = (it : FindingRow) => @plan.Known::{
+    id: it.id,
+    title: it.record.title,
+    case_id: it.record.case_id,
+    device: it.record.device,
+  }
+  let now = match world.current(project) {
+    None =>
+      @plan.Now::{
+        kind: Full,
+        needs: [],
+        ways,
+        retests: [],
+        unflowed: [],
+        flows: [],
+        ended: true,
+        reported: true,
+      }
+    Some(run) => {
+      let standing = world.standing(run)
+      let flows = flow_names(run.project)
+      {
+        kind: run.kind,
+        needs: standing.needs,
+        ways,
+        retests: standing.findings.filter(it => can_retest(run, it)).map(known),
+        unflowed: standing.findings
+        .filter(it => {
+          it.record.grave &&
+          it.state is Closed &&
+          !flows.contains(@plan.flow_name(it.record.case_id))
+        })
+        .map(known),
+        flows,
+        ended: run.ended_at is Some(_),
+        reported: @fs.exists(world.report_path(run)),
+      }
+    }
+  }
+  let next = now.next(@core.binary)
+  Next(what=next.what, command=next.command, read=next.read)
+}
+
+///|
+/// The case `id` of `app`, which applies to it, or the refusal.
+fn case_of(app : @project.App, id : String) -> @project.Case raise {
+  match app.cases.iter().find_first(it => it.id == id) {
+    Some({ does_not_apply: Some(why), .. }) =>
+      refuse(
+        NotThere,
+        "the project says the case `\{id}` does not apply: \{why}",
+        "take its `does_not_apply` out of `\{@project.path}` when it does",
+      )
+    Some(case_) => case_
+    None => {
+      let ids = app.cases
+        .filter(it => it.does_not_apply is None)
+        .map(it => "`\{it.id}`")
+        .join(", ")
+      refuse(
+        NotThere,
+        "the project has no case `\{id}`",
+        "its cases are \{ids}; a new one is written into `\{@project.path}`",
+      )
+    }
+  }
 }
 
 ///|
 /// `result`: records what became of a case.
-fn answer_result(
+async fn answer_result(
   world : World,
   case~ : String,
   outcome~ : @run.Outcome,
   why~ : String?,
   finding~ : Int32?,
+  dry_run~ : Bool,
 ) -> @core.Answer {
-  ignore(world)
-  ignore(case)
-  ignore(outcome)
-  ignore(why)
-  ignore(finding)
-  not_built("result")
+  let usage = message => {
+    raise Refuse(@core.Answer::usage(message, command="result"))
+  }
+  let why = why.bind(it => {
+    if it.trim().is_empty() {
+      None
+    } else {
+      Some(it.trim().to_owned())
+    }
+  })
+  if outcome is Untested && why is None {
+    usage("a case is `untested` for a reason: give it in `--why`")
+  }
+  if finding is Some(_) && !(outcome is Failed) {
+    usage("`--finding` is for a case that failed")
+  }
+  let run = world.open()
+  let (_, app) = world.project(Some(run.project))
+  case_of(app, case) |> ignore
+  if finding is Some(id) {
+    let row = world.finding(id)
+    if row.record.case_id != case {
+      refuse(
+        NotThere,
+        "finding \{id} is of the case `\{row.record.case_id}`, not of `\{case}`",
+        "name a finding of this case, or record one with `\{@core.binary} finding add`",
+      )
+    }
+  }
+  let ((before, row), changed) = world.store.write(dry_run~, tx => {
+    let before = result_rows(tx, run.id)
+      .iter()
+      .find_first(it => it.case_id == case)
+    (before, set_result(tx, run=run.id, case_id=case, outcome~, why~, finding~))
+  })
+  let written : Json = { "result": ToJson::to_json(row) }
+  Written(
+    written=written.stringify(),
+    changed~,
+    undo=match before {
+      Some(before) => [before.command()]
+      None => []
+    },
+    irreversible=if changed && before is None {
+      Some("a case once recorded is recorded again, never taken back")
+    } else {
+      None
+    },
+  )
+}
+
+///|
+/// The command that records this result.
+fn ResultRow::command(self : ResultRow) -> String {
+  let words = [
+    @core.binary,
+    "result",
+    self.case_id,
+    "--outcome",
+    @help.Table::code(self.outcome),
+  ]
+  if self.why is Some(why) {
+    words.push("--why")
+    words.push(@device.quoted(why))
+  }
+  if self.finding is Some(id) {
+    words.push("--finding")
+    words.push(id.to_string())
+  }
+  words.join(" ")
 }

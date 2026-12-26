@@ -33,8 +33,17 @@ pub(all) enum Answer {
   FlowsChecked(flows~ : String)
   FlowPlayed(played~ : String)
   EvidenceTaken(evidence~ : String)
+  Measured(measured~ : String)
+  Compared(compared~ : String)
   Undos(undos~ : FixedArray[@journal.Undo], cursor~ : String)
   Undone(done~ : FixedArray[@journal.Undo], left~ : FixedArray[@journal.Undo])
+  AppShown(app~ : String)
+  StateShown(state~ : String)
+  RunShown(run~ : String)
+  Next(what~ : String, command~ : String?, read~ : String?)
+  Unsolved(unsolved~ : String, cursor~ : String)
+  FindingShown(finding~ : String)
+  Written(written~ : String, changed~ : Bool, undo~ : FixedArray[String], irreversible~ : String?)
 }
 pub fn Answer::exit_code(Self) -> ExitCode
 pub fn Answer::refuse(Refusal, String, String) -> Self
@@ -46,8 +55,8 @@ pub impl @json.ToJson for Answer
 
 #derive(Eq, @debug.Debug)
 pub(all) enum AppVerb {
-  Install(path~ : String)
-  Remove
+  Install(path~ : String, dry_run~ : Bool)
+  Remove(agreed~ : Bool, dry_run~ : Bool)
   Version
 }
 
@@ -87,12 +96,12 @@ pub impl @json.ToJson for Fault
 
 #derive(Eq, @debug.Debug)
 pub(all) enum FindingVerb {
-  Add(from~ : String)
+  Add(from~ : String, dry_run~ : Bool)
   List
   Show(id~ : Int32)
-  Waiting(id~ : Int32, version~ : String)
-  Retest(id~ : Int32, outcome~ : @run.Outcome)
-  Withdraw(id~ : Int32, why~ : String)
+  Waiting(id~ : Int32, version~ : String, dry_run~ : Bool)
+  Retest(id~ : Int32, outcome~ : @run.Outcome, dry_run~ : Bool)
+  Withdraw(id~ : Int32, why~ : String, dry_run~ : Bool)
 }
 
 #derive(Eq, @debug.Debug)
@@ -142,6 +151,11 @@ pub(all) enum Refusal {
   NoRun
   NoFlow
   BadFlow
+  RunOpen
+  NotThere
+  BadFinding
+  FindingStays
+  BadPackage
 }
 pub fn Refusal::all() -> Array[Self]
 pub fn Refusal::exit_code(Self) -> ExitCode
@@ -156,16 +170,16 @@ pub(all) enum Request {
   Project(ProjectVerb, project~ : String?)
   Run(RunVerb)
   Next(project~ : String?)
-  Result(case~ : String, outcome~ : @run.Outcome, why~ : String?, finding~ : Int32?)
+  Result(case~ : String, outcome~ : @run.Outcome, why~ : String?, finding~ : Int32?, dry_run~ : Bool)
   App(AppVerb, device~ : String, project~ : String?)
   State(StateVerb, device~ : String, project~ : String?)
   Undo(UndoVerb, device~ : String?)
-  Disturb(condition~ : @device.Condition, device~ : String, seconds~ : Int32?, project~ : String?)
+  Disturb(condition~ : @device.Condition, device~ : String, seconds~ : Int32?, permission~ : @device.Permission?, project~ : String?, agreed~ : Bool, dry_run~ : Bool)
   Flow(FlowVerb, name~ : String?, project~ : String?)
   Evidence(EvidenceVerb, device~ : String, far~ : String?, count~ : Int32, project~ : String?)
   Measure(MeasureVerb, project~ : String?)
   Finding(FindingVerb)
-  Report(language~ : String?, project~ : String?)
+  Report(language~ : String?, project~ : String?, dry_run~ : Bool)
   Changes(since~ : String?)
   Db(DbVerb)
 }
@@ -174,22 +188,22 @@ pub impl @json.ToJson for Request
 
 #derive(Eq, @debug.Debug)
 pub(all) enum RunVerb {
-  Start(kind~ : @run.Kind, version~ : String, device~ : String, far~ : String?, project~ : String?)
+  Start(kind~ : @run.Kind, version~ : String, device~ : String, far~ : String?, project~ : String?, dry_run~ : Bool)
   Show(id~ : Int32?)
-  End
+  End(dry_run~ : Bool)
 }
 
 #derive(Eq, @debug.Debug)
 pub(all) enum StateVerb {
-  Aside
-  Restore
+  Aside(agreed~ : Bool, dry_run~ : Bool)
+  Restore(dry_run~ : Bool)
   Status
 }
 
 #derive(Eq, @debug.Debug)
 pub(all) enum UndoVerb {
   List
-  All
+  All(dry_run~ : Bool)
 }
 
 // Type aliases

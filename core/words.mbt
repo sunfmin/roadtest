@@ -10,6 +10,7 @@ pub fn Answer::words(self : Answer) -> String {
     Undos(undos~, ..) if undos.length() == 0 => "no undo is open"
     Undone(done~, left~) if done.length() == 0 && left.length() == 0 =>
       "nothing to put back"
+    Unsolved(unsolved="[]", ..) => "no finding is unsolved"
     _ => @help.words(ToJson::to_json(self))
   }
 }

@@ -20,7 +20,7 @@ pub fn newer(version : String, than~ : String) -> Bool {
       if x.0 == y.0 {
         order(x.1, y.1)
       } else {
-        x.0.compare(y.0)
+        alphabetical(x.0, y.0)
       }
   }
   if early != 0 {
@@ -106,6 +106,23 @@ fn order(a : Array[Int64], b : Array[Int64]) -> Int32 {
     let y = b.get(i).unwrap_or(0L)
     if x != y {
       return x.compare(y)
+    }
+  }
+  0
+}
+
+///|
+/// `a` against `b` as a dictionary has them: `compare` puts the shorter
+/// text first.
+fn alphabetical(a : String, b : String) -> Int32 {
+  let left = a.iter()
+  let right = b.iter()
+  while true {
+    match (left.next(), right.next()) {
+      (None, None) => return 0
+      (None, Some(_)) => return -1
+      (Some(_), None) => return 1
+      (Some(x), Some(y)) => if x != y { return x.compare(y) }
     }
   }
   0
