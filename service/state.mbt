@@ -24,17 +24,15 @@ async fn answer_state(
         )
       }
       world.unblocked(device.name)
-      let there = world.aside_undo(device, app) is Some(_)
+      let there = world.checked_aside(
+        device,
+        app,
+        world.aside_undo(device, app),
+      )
       if !there && !dry_run {
         world.close_app(device, MoveData, app, agreed~)
-        let id = new_id()
-        let plan = to_move(
-          device,
-          app,
-          paths=app.data,
-          domains=app.defaults,
-          away="\{walks}/\{app.bundle_id}",
-        )
+        let id = world.new_id()
+        let plan = data_plan(device, app)
         let change = move_change(id, plan, what=data_aside(app))
         world.change_from(device, MoveData, change, agreed~, before => {
           world.move_aside(device, id, plan, before)
@@ -47,6 +45,7 @@ async fn answer_state(
       let device = world.registered(device)
       let (_, app) = world.project(project)
       guard world.aside_undo(device, app) is Some(undo) else {
+        world.checked_aside(device, app, None) |> ignore
         return world.state_written(device, app, aside=false, changed=false)
       }
       if !world.claim(undo, world.me(), dry_run~) {
@@ -96,6 +95,54 @@ fn World::aside_undo(
 }
 
 ///|
+fn data_plan(device : @device.Device, app : @project.App) -> String raise {
+  to_move(
+    device,
+    app,
+    paths=app.data,
+    domains=app.defaults,
+    away="\{walks}/\{app.bundle_id}",
+  )
+}
+
+///|
+/// Only report a whole move of these paths with matching records here
+/// and there. Restore still uses the original undo if a record was lost.
+async fn World::checked_aside(
+  self : World,
+  device : @device.Device,
+  app : @project.App,
+  undo : @journal.Undo?,
+) -> Bool {
+  let fix = "check the project and use `\{@core.binary} undo all --device \{device.name}` with the store that moved the data"
+  let args = match undo {
+    None => ["state", app.bundle_id]
+    Some(undo) => {
+      guard undo.state is Kept &&
+        undo.read is [.., "placed", id, plan] &&
+        plan == data_plan(device, app) else {
+        refuse(
+          UndoOpen,
+          "the open undo is not a whole move of these paths",
+          fix,
+        )
+      }
+      [id, app.bundle_id, undo.before]
+    }
+  }
+  self.by_hand(
+    device,
+    "data-state",
+    args,
+    what="checking the data against its undo",
+    code=UndoOpen,
+    fix~,
+  )
+  |> ignore
+  undo is Some(_)
+}
+
+///|
 /// Where the data of `app` is on `device`: `aside` when a command has just
 /// made it so, else as the device is read.
 async fn World::state_of(
@@ -105,19 +152,9 @@ async fn World::state_of(
   aside : Bool?,
 ) -> Json {
   let undo = self.aside_undo(device, app)
-  let aside = match (aside, undo) {
-    (Some(aside), _) => aside
-    (None, None) => false
-    (None, Some(undo)) =>
-      self
-      .must(
-        device,
-        [..undo.read],
-        what="reading whether the data is aside",
-        limit=undo_limit,
-      )
-      .trim() ==
-      "aside"
+  let aside = match aside {
+    Some(aside) => aside
+    None => self.checked_aside(device, app, undo)
   }
   {
     "device": Json(device.name),

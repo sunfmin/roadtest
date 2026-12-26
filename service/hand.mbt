@@ -213,7 +213,8 @@ let hand_actions : String =
   #|}
   #|sub snapshot {
   #|  my $want = shift;
-  #|  $json->encode({ key => $want->{key}, paths => [map { sum(directory($_)) } @{ $want->{paths} }],
+  #|  $json->encode({ key => $want->{key}, data => length($want->{away}) ? $want->{app}[1] : '',
+  #|    paths => [map { sum(directory($_)) } @{ $want->{paths} }],
   #|    domains => [map { digest(domain($_)) } @{ $want->{domains} }] })
   #|}
   #|sub verify {
@@ -224,10 +225,35 @@ let hand_actions : String =
   #|  return "aside\n" if there($mark) || there("$kept/manifest");
   #|  snapshot(plan($_[0]))
   #|}
+  #|sub changes_in {
+  #|  my $dir = directory(shift); return () unless there($dir);
+  #|  opendir(my $d, $dir) or die "$dir: $!\n";
+  #|  local $! = 0; my @ids = grep { /^roadtest-\d+(?:-[0-9a-f]{32})?\z/ } readdir $d;
+  #|  !$! or die "$dir: $!\n";
+  #|  closedir $d or die "$dir: $!\n"; @ids
+  #|}
+  #|# A second store may know nothing of this walk. Check under the
+  #|# device lock, including moves whose marker was lost or not yet made.
+  #|sub asides {
+  #|  my $bundle = shift; my %active;
+  #|  for (changes_in("$root/aside")) { $active{$_} = 1 if held("$root/aside/$_") eq $bundle }
+  #|  for (changes_in("$root/kept")) {
+  #|    my $record = directory("$root/kept/$_") . '/manifest';
+  #|    $active{$_} = 1 if there($record) && ($json->decode(held($record))->{data} // '') eq $bundle;
+  #|  }
+  #|  keys %active
+  #|}
+  #|sub data_state {
+  #|  my ($bundle, $before) = @_; my @active = asides($bundle);
+  #|  return '' if !@active && !defined $before;
+  #|  return '' if @active == 1 && $active[0] eq $id && defined $before && held("$kept/manifest") eq $before;
+  #|  die "this store and the device disagree about the data of `$bundle`\n";
+  #|}
   #|
   #|# Moves every path and domain away, a verified copy of each made before anything is touched.
   #|sub aside {
   #|  my ($text, $before) = @_; my $want = plan($text); my $was = $json->decode($before);
+  #|  data_state($want->{app}[1]) if length $want->{away};
   #|  my $app = target(@{ $want->{app} }); closed($app);
   #|  make_path("$kept/copy", "$kept/original", dirname($mark), { mode => 0700 });
   #|  my $i = 0;
@@ -430,6 +456,7 @@ let hand_actions : String =
   #|
   #|my %reads = (
   #|  placed => \&placed,
+  #|  'data-state' => \&data_state,
   #|  running => sub { my $app = target(splice @_, 0, 3); movable($_) for @_; pids($app) ? "open\n" : "closed\n" },
   #|  net => sub { join '', map { "$_ " . (is_on($_) ? 'on' : 'off') . "\n" } @_ },
   #|  screen => sub { locked() ? "locked\n" : "unlocked\n" },
@@ -500,7 +527,9 @@ let hand_actions : String =
   #|      }
   #|    }
   #|    stop_apart(); make_path(dirname($ended), { mode => 0700 }); hold($ended, ''); gone($kept); unlink "$mark.new";
-  #|    for (glob(quotemeta(dirname($ended)) . '/*')) { unlink $_ if -M $_ > 7 } },
+  #|    for (changes_in(dirname($ended))) {
+  #|      my $old = "$root/ended/$_"; unlink $old if there($old) && -f _ && -z _ && -M _ > 7
+  #|    } },
   #|);
   #|
   #|eval {
@@ -572,8 +601,11 @@ async fn World::asked(
 
 ///|
 /// The name of one change: its own on every device, and nobody's.
-fn new_id() -> String {
-  "roadtest-\{@async.now()}"
+fn World::new_id(self : World) -> String raise {
+  let suffix = self.store.read(tx => {
+    tx.query("SELECT lower(hex(randomblob(16)))", [])[0].text(0)
+  })
+  "roadtest-\{@async.now()}-\{suffix}"
 }
 
 ///|
@@ -620,7 +652,7 @@ async fn World::close_app(
   app : @project.App,
   agreed~ : Bool,
 ) -> Unit {
-  let id = new_id()
+  let id = self.new_id()
   let which = target(app)
   let paths = if act is MoveData { app.data } else { [] }
   let running = self.by_hand(

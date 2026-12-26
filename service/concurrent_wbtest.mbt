@@ -150,3 +150,15 @@ async test "a busy undo skipped at the start still protects the one beneath it w
     assert_eq(open(world).length(), 2)
   })
 }
+
+///|
+async test "two changes begun in the same instant never share a copy directory" {
+  on_a_device(async fn(world, _spare, _dir) {
+    let seen : Array[String] = []
+    for _ in 0..<64 {
+      let id = world.new_id()
+      assert_false(seen.contains(id))
+      seen.push(id)
+    }
+  })
+}

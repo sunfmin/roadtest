@@ -37,7 +37,7 @@ async fn answer_app(
         )
       }
       world.close_app(device, RemoveApp, app, agreed~)
-      let id = new_id()
+      let id = world.new_id()
       let plan = to_move(device, app, paths=[at])
       let change = move_change(
         id,
@@ -275,7 +275,7 @@ async fn World::install(
     )
     |> ignore
     self.close_app(device, Install, app, agreed=false)
-    let id = new_id()
+    let id = self.new_id()
     let plan = to_move(device, app, paths=[at], replacement=found.sum)
     let change = move_change(
       id,
