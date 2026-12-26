@@ -20,16 +20,21 @@ test "a project's floor holds whatever the margin" {
     Some(figure([10, 10, 10])),
     now=here,
     before=here,
-    floor=11,
+    floor={ at_least: None, at_most: Some(11), },
   )
   assert_eq(same.change, Same)
   assert_true(same.under_floor)
-  assert_false(now.under_floor(12))
+  assert_false(now.under_floor({ at_least: Some(12), at_most: Some(12), }))
   let short = figure([9], better=Higher)
-  let missing = @measure.compare(short, None, now=here, before=here, floor=10)
+  let missing = @measure.compare(short, None, now=here, before=here, floor={
+    at_least: Some(10),
+    at_most: None,
+  })
   assert_eq(missing.change, NotComparable)
   assert_true(missing.under_floor)
-  assert_false(short.under_floor(9))
+  assert_false(short.under_floor({ at_least: Some(9), at_most: None, }))
+  assert_true(short.under_floor({ at_least: Some(1), at_most: Some(8), }))
+  assert_true(short.under_floor({ at_least: Some(10), at_most: Some(11), }))
 }
 
 ///|

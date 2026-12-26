@@ -54,21 +54,38 @@ pub struct Comparison {
 }
 
 ///|
+/// The project may require both a minimum and a maximum.
+#derive(Eq, Debug)
+pub(all) struct Floor {
+  at_least : Int32?
+  at_most : Int32?
+}
+
+///|
 pub fn Figure::under_floor(
   self : Figure,
-  floor : Int32,
+  floor : Floor,
 ) -> Bool where {
   proof_ensure: result => {
-    match self.better {
-      Lower => result == (self.repeats.median > floor)
-      Higher => result == (self.repeats.median < floor)
+    match (floor.at_least, floor.at_most) {
+      (Some(lo), Some(hi)) =>
+        result == (self.repeats.median < lo || self.repeats.median > hi)
+      (Some(lo), None) => result == (self.repeats.median < lo)
+      (None, Some(hi)) => result == (self.repeats.median > hi)
+      (None, None) => !result
     }
   },
 } {
-  match self.better {
-    Lower => self.repeats.median > floor
-    Higher => self.repeats.median < floor
+  let value = self.repeats.median
+  let low = match floor.at_least {
+    Some(lo) => value < lo
+    None => false
   }
+  let high = match floor.at_most {
+    Some(hi) => value > hi
+    None => false
+  }
+  low || high
 }
 
 ///|
@@ -119,7 +136,7 @@ pub fn compare(
   last : Figure?,
   now~ : Conditions,
   before~ : Conditions,
-  floor? : Int32,
+  floor? : Floor,
 ) -> Comparison {
   let under_floor = floor is Some(floor) && current.under_floor(floor)
   fn cannot(reason : String) -> Comparison {

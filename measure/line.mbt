@@ -15,6 +15,7 @@ pub struct Line {
   p50_us : Int32
   p95_us : Int32
   kib_s : Int32
+  elapsed_ms : Int32
 }
 
 ///|
@@ -44,7 +45,7 @@ pub fn bare_line(
     !in_time(elapsed_ms) {
     Missing
   } else {
-    Measured({ kind, p50_us, p95_us, kib_s, })
+    Measured({ kind, p50_us, p95_us, kib_s, elapsed_ms, })
   }
 }
 
