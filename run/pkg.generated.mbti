@@ -8,6 +8,12 @@ import {
 }
 
 // Values
+pub const KEPT_RUNS : Int32 = 5
+
+pub fn evidence_goes(newer~ : Int32, unsolved~ : Bool) -> Bool
+
+pub fn file_name(String) -> String?
+
 pub fn judge(Kind, cases~ : FixedArray[Outcome], problems~ : FixedArray[Problem], figures~ : FixedArray[Judged]) -> Verdict
 
 pub fn reasons(Kind, cases~ : FixedArray[Outcome], problems~ : FixedArray[Problem], figures~ : FixedArray[Judged]) -> Array[Reason]
@@ -64,6 +70,15 @@ pub(all) enum Reason {
 }
 pub fn Reason::code(Self) -> (String, Int32)
 pub impl @json.ToJson for Reason
+
+pub(all) struct Release {
+  version : String
+  day : String
+  verdict : Verdict
+  reasons : Array[Reason]
+  figures : String
+}
+pub fn Release::text(Self) -> String raise
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Turn {
