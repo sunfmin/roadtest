@@ -293,7 +293,7 @@ async test "the data goes aside and comes back as it was, what a new user's walk
     // Asked what it would do, it does nothing.
     let dry = bench.did([..aside, "--dry-run"])
     assert_true(
-      dry is { "changed": True, "undo": [_], .. },
+      dry is { "would": { "changed": True, "undo": [_], .. }, .. },
       msg=dry.stringify(),
     )
     assert_eq(bench.home(), before)
@@ -390,7 +390,14 @@ async test "the app is installed from a .app, a .zip and a .dmg, an older versio
     }
     assert_true(
       bench.did([..install("new.zip"), "--dry-run"])
-      is { "changed": True, "app": { "version": String("2.0"), .. }, .. },
+      is {
+        "would": {
+          "changed": True,
+          "app": { "version": String("2.0"), .. },
+          ..
+        },
+        ..
+      },
     )
     assert_eq(bench.home(), before)
     let answer = bench.did(install("new.zip"))
@@ -525,7 +532,10 @@ async test "a killed app is opened again, and one that was open is closed before
     let open = "bin/open -g \"$PWD/home/Applications/Example.app\"; sleep 0.5"
     let running = "/usr/bin/pgrep -f '^\{bench.root}/home/Applications/' | wc -l | tr -d ' \\n'"
     bench.sh(open) |> ignore
-    assert_true(bench.did([..kill, "--dry-run"]) is { "changed": True, .. })
+    assert_true(
+      bench.did([..kill, "--dry-run"])
+      is { "would": { "changed": True, .. }, .. },
+    )
     assert_eq(bench.sh(running), "1")
     let answer = bench.did(kill)
     assert_true(
@@ -564,7 +574,10 @@ async test "a change that cuts the way to the device carries its own return on i
     ])
     |> ignore
     let cut = ["disturb", "network-off", "--device", "far", "--seconds", "5"]
-    assert_true(bench.did([..cut, "--dry-run"]) is { "changed": True, .. })
+    assert_true(
+      bench.did([..cut, "--dry-run"])
+      is { "would": { "changed": True, .. }, .. },
+    )
     assert_true(bench.mac() is { "wifi": { "en0": Number(1, ..), .. }, .. })
     // Its command killed once the network is off, nobody is left to call it back.
     @async.with_task_group(group => {

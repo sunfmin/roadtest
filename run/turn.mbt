@@ -6,7 +6,7 @@ pub(all) enum Turn {
   Restore
   /// A finding said to be fixed in the version under test.
   Retest
-  /// A required case nobody tried.
+  /// A required case with nothing recorded that counts.
   Try
   /// A failed case without its finding.
   Record
@@ -24,7 +24,7 @@ pub(all) enum Turn {
 
 ///|
 /// Whose turn it is, of how many there are of each: open undos first, then
-/// retests, then the required cases nobody tried, then the end, then the report. What
+/// retests, then the required cases with nothing recorded, then the end, then the report. What
 /// was left aside on purpose stays until the run is over: the app under test
 /// may be part of it, and the end reads which build is there. `ended` says whether the run is over, `reported` whether its page
 /// was written.

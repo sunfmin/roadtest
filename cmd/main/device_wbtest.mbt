@@ -42,7 +42,7 @@ async test "a device is added once, listed, and removed, each write answering th
       "local",
     ]
     let (_, dry) = told(exe, db, [..add, "--dry-run"])
-    assert_true(dry is { "changed": True, .. })
+    assert_true(dry is { "would": { "changed": True, .. }, .. })
     assert_true(told(exe, db, ["device", "list"]).1 is { "devices": [], .. })
     let (code, first) = told(exe, db, add)
     assert_eq(code, 0)

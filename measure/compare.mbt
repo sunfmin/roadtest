@@ -12,6 +12,8 @@ pub(all) struct Figure {
   unit : String
   better : Direction
   repeats : Repeats
+  /// Taken beside an observer that can have changed this very figure.
+  observed : Bool
 }
 
 ///|
@@ -21,7 +23,6 @@ pub(all) struct Figure {
 pub(all) struct Conditions {
   devices : String
   line : BareLine
-  observed : Bool
 }
 
 ///|
@@ -143,10 +144,11 @@ pub fn compare(
   fn cannot(reason : String) -> Comparison {
     { change: NotComparable, reason, margin: None, under_floor, }
   }
-  if now.observed || before.observed {
-    let when = if now.observed && before.observed && last is Some(_) {
+  let observed_before = last is Some(old) && old.observed
+  if current.observed || observed_before {
+    let when = if current.observed && observed_before {
       "in both runs"
-    } else if now.observed {
+    } else if current.observed {
       "in this run"
     } else {
       "in the last release"
@@ -158,7 +160,7 @@ pub fn compare(
     } else {
       ""
     }
-    return cannot("the figures were taken beside an observer " + when + few)
+    return cannot("the figure was taken beside an observer " + when + few)
   }
   guard current.repeats.margin() is Some(m) else {
     return cannot(current.repeats.margin_reason() + " in this run")

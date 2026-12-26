@@ -56,7 +56,7 @@ async test "an image is detached even when the unpacking process is killed" {
 async test "the disk image stays attached until the package has been copied" {
   with_bench(async fn(bench) {
     let args = bench.image_on_bench()
-    assert_true(bench.did(args) is { "changed": True, .. })
+    assert_true(bench.did(args) is { "would": { "changed": True, .. }, .. })
     assert_true(@fs.exists("\{bench.root}/home/detached"))
     assert_eq(bench.version(), "1.0")
   })

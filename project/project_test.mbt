@@ -71,7 +71,7 @@ test "the project's files hold no device's name, user or address: a key that wou
     ],
   })
   assert_eq(found, [
-    "roadtest/app.json: `cases` 1: `on` is one of `device`, `far`, `both`, not `a-mac`",
+    "roadtest/app.json: case `a`: `on` is one of `device`, `far`, `both`, not `a-mac`",
   ])
 }
 
@@ -190,4 +190,35 @@ test "a file of another version, or that is not JSON, says so alone" {
 test "an app on one device has five areas to cover, one between two all seven" {
   assert_eq(@project.Area::required(far_side=false).length(), 5)
   assert_eq(@project.Area::required(far_side=true).length(), 7)
+}
+
+///|
+test "an app without a far side may say why a case that needs one does not apply, and a fault names its case by its id" {
+  let alone : Json = {
+    "id": "alone",
+    "area": "far_without_app",
+    "does_not_apply": "the app works on one device",
+  }
+  let far : Json = {
+    "id": "older",
+    "area": "mixed_versions",
+    "on": "far",
+    "does_not_apply": "the app works on one device",
+  }
+  assert_eq(faults({ "far_side": false, "cases": [alone, far] }), [])
+  let found = faults({
+    "far_side": false,
+    "cases": [
+      alone,
+      {
+        "id": "pair",
+        "area": "mixed_versions",
+        "situation": "s",
+        "expected": "e",
+      },
+    ],
+  })
+  assert_eq(found.length(), 1)
+  assert_true(found[0].contains("case `pair`"), msg=found[0])
+  assert_true(found[0].contains("does_not_apply"), msg=found[0])
 }

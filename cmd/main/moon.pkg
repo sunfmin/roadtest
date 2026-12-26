@@ -12,6 +12,7 @@ import {
   "roadtest/guide",
   "roadtest/help",
   "roadtest/journal",
+  "roadtest/measure",
   "roadtest/output",
   "roadtest/project",
   "roadtest/run",

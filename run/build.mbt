@@ -26,6 +26,8 @@ pub(all) enum Seen {
 /// What the device of a run held as the run ended.
 #derive(Eq, Debug)
 pub(all) enum AtEnd {
+  /// The run has not ended, so what it will end on is not known.
+  StillOpen
   /// The build the run is of.
   Tested
   /// Another one, or none.

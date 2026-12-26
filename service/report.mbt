@@ -4,6 +4,8 @@ priv struct Compared {
   /// The version they are compared with.
   previous : String?
   figures : Array[@report.Figure]
+  /// The processes seen using a device or its line as they were taken.
+  observers : Array[String]
   /// What the project keeps of them; null when none were taken.
   kept : Json
 }
@@ -42,11 +44,14 @@ async fn World::compared(
     for value in taken.values {
       figures.push(beside(value, taken.conditions, last, app))
     }
-    if taken.conditions.observed &&
-      taken.values.length() == 0 &&
+    if taken.values.length() == 0 &&
       row is Some(row) &&
       row.figures is { "without": Object(without), .. } {
+      let found = observers_of(row.figures)
       for name, _ in without {
+        if !observed_by(found, line=app.of_line(name)) {
+          continue
+        }
         figures.push({
           name,
           title: None,
@@ -90,9 +95,16 @@ async fn World::compared(
       })
     }
   }
+  let observers : Array[String] = []
+  for it in row.map_or([], row => observers_of(row.figures)) {
+    if it is { "process": String(name), .. } && !observers.contains(name) {
+      observers.push(name)
+    }
+  }
   {
     previous: last.map(it => it.0),
     figures,
+    observers,
     kept: taken.map_or(Json::null(), it => it.release()),
   }
 }
@@ -127,7 +139,7 @@ fn beside(
       Better | Same => Held
       Worse => Worse
       NotComparable =>
-        if last is None && !now.observed {
+        if last is None && !value.observed {
           Held
         } else {
           NotComparable
@@ -138,7 +150,7 @@ fn beside(
   let why : @report.Why? = match compared.margin {
     Some(margin) => Some(Moves((margin, value.unit)))
     None =>
-      if now.observed || before.observed {
+      if value.observed || (old is Some(old) && old.observed) {
         Some(Observed)
       } else if last is None {
         None
@@ -316,8 +328,10 @@ async fn World::page(
     problems,
     previous: compared.previous,
     figures: compared.figures.map(it => in_words(it, app, language)),
+    observers: compared.observers,
     cases: needs.map(it => {
       title: it.situation,
+      expected: it.expected,
       outcome: it.outcome,
       why: it.why,
     }),

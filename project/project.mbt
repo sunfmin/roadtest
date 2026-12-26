@@ -198,6 +198,14 @@ pub struct App {
 }
 
 ///|
+/// Whether the figure `name`, as `measure` answers it, is of the app's line:
+/// one of its status, unless the project says not, on either side.
+pub fn App::of_line(self : App, name : String) -> Bool {
+  let name = name.strip_prefix("far.").unwrap_or(name[:])
+  self.figures.iter().any(it => it.name[:] == name && it.line)
+}
+
+///|
 /// Whether the app is a part of macOS, which is never installed or removed.
 pub fn App::of_the_system(self : App) -> Bool {
   self.installed is Some([.. "/System/", ..])
@@ -426,15 +434,7 @@ pub fn App::read(text : String) -> Result[App, Array[String]] {
     }
   }
   let status = file.texts("status")
-  let far_side = match file.take("far_side") {
-    None => false
-    Some(True) => true
-    Some(False) => false
-    Some(_) => {
-      file.fault("`far_side` is `true` or `false`")
-      false
-    }
-  }
+  let far_side = file.flag("far_side", false)
   let users_have = file.texts("users_have")
   let cases = file.read_cases(far_side)
   let figures = file.read_figures(far_side, !status.is_empty())
@@ -484,6 +484,12 @@ fn Reader::read_cases(self : Reader, far_side : Bool) -> Array[Case] {
     if id != "" && !domain(id) {
       one.fault("`id` is of letters, digits, `-`, `_` and `.`, not `\{id}`")
     }
+    // Its place in the list names a case only until its id is known.
+    let one = if domain(id) {
+      { ..one, at: "\{self.at}: case `\{id}`", }
+    } else {
+      one
+    }
     if cases.iter().any(other => other.id == id && id != "") {
       one.fault("a second case `\{id}`")
     }
@@ -492,11 +498,14 @@ fn Reader::read_cases(self : Reader, far_side : Bool) -> Array[Case] {
     }
     let area = one.code("area", Area::all(), Main)
     let on = one.code("on", Side::all(), Device)
-    if !far_side &&
-      (on is (Far | Both) || area is (MixedVersions | FarWithoutApp)) {
-      one.fault("it needs a far side, and `far_side` is not `true`")
-    }
     let does_not_apply = one.text("does_not_apply")
+    if !far_side &&
+      does_not_apply is None &&
+      (on is (Far | Both) || area is (MixedVersions | FarWithoutApp)) {
+      one.fault(
+        "it needs a far side, and `far_side` is not `true`: leave the case out, or say in `does_not_apply` why the app needs none",
+      )
+    }
     // One that does not apply need not say what would be seen.
     let read = key => {
       if does_not_apply is Some(_) {

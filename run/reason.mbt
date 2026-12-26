@@ -14,6 +14,8 @@ pub(all) enum Reason {
   CasesUntested(Int32)
   /// Figures that could not be compared.
   FiguresNotComparable(Int32)
+  /// The run has not ended, and the build it ends on is read then.
+  StillOpen
   /// The device held another build than the run's as it ended, or none.
   AnotherBuild
   /// The device could not be read as the run ended.
@@ -32,6 +34,7 @@ pub fn Reason::code(self : Reason) -> (String, Int32) {
     FiguresUnderFloor(n) => ("figures_under_floor", n)
     CasesUntested(n) => ("cases_untested", n)
     FiguresNotComparable(n) => ("figures_not_comparable", n)
+    StillOpen => ("still_open", 1)
     AnotherBuild => ("another_build", 1)
     BuildUnread => ("build_unread", 1)
     OnlyQuick => ("only_quick", 1)
@@ -65,6 +68,7 @@ pub fn reasons(
     (figure(UnderFloor), FiguresUnderFloor(figure(UnderFloor))),
     (outcome(Untested), CasesUntested(outcome(Untested))),
     (figure(NotComparable), FiguresNotComparable(figure(NotComparable))),
+    (if at_end is StillOpen { 1 } else { 0 }, StillOpen),
     (if at_end is Another { 1 } else { 0 }, AnotherBuild),
     (if at_end is Unknown { 1 } else { 0 }, BuildUnread),
     (if kind is Quick { 1 } else { 0 }, OnlyQuick),

@@ -123,19 +123,23 @@ fn sample(
         why: None,
       },
     ],
+    observers: ["Screen Sharing"],
     cases: [
       {
         title: pick("First start", "首次启动"),
+        expected: pick("The first page shows.", "显示第一页。"),
         outcome: Passed,
         why: None,
       },
       {
         title: pick("Upgrade from 2.3", "从 2.3 升级"),
+        expected: pick("The settings are kept.", "设置保持不变。"),
         outcome: Passed,
         why: None,
       },
       {
         title: pick("The far Mac sleeps and wakes", "远端睡眠后唤醒"),
+        expected: pick("The screen shows again.", "重新显示画面。"),
         outcome: Failed,
         why: Some(
           pick("The picture did not come back.", "画面没有恢复。"),
@@ -143,6 +147,7 @@ fn sample(
       },
       {
         title: pick("The network drops for a minute", "断网一分钟"),
+        expected: pick("It connects again by itself.", "自动重新连接。"),
         outcome: Untested,
         why: Some(
           pick(
@@ -234,10 +239,21 @@ test "every text of a report is escaped" {
         why: Some(Moves((1, hostile))),
       },
     ],
+    observers: [hostile],
     cases: [
-      { title: hostile, outcome: Failed, why: Some(hostile), },
-      { title: hostile, outcome: Untested, why: Some(hostile), },
-      { title: hostile, outcome: Passed, why: None, },
+      {
+        title: hostile,
+        expected: hostile,
+        outcome: Failed,
+        why: Some(hostile),
+      },
+      {
+        title: hostile,
+        expected: hostile,
+        outcome: Untested,
+        why: Some(hostile),
+      },
+      { title: hostile, expected: hostile, outcome: Passed, why: None, },
     ],
     excused: [(hostile, hostile)],
     limits: [hostile],
@@ -297,5 +313,17 @@ test "a text by language is the one of the page's language, never another's" {
   assert_eq(
     @report.Language::Chinese.pick({ "en": "Rate", "zh-TW": "幀" }),
     None,
+  )
+}
+
+///|
+test "a passed case says what was expected, and the measurements name what was watching" {
+  let html = sample(English, None).html()
+  assert_true(
+    html.contains("<dt>First start</dt><dd>The first page shows.</dd>"),
+  )
+  assert_true(html.contains("using a device or its network: Screen Sharing."))
+  assert_true(
+    sample(Chinese, None).html().contains("网络：Screen Sharing。"),
   )
 }

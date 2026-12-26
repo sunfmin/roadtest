@@ -139,20 +139,24 @@ async fn World::add_finding(
   let json = @json.parse(text) catch {
     error => bad(["the record is not JSON: \{error}"])
   }
-  let record = match @finding.Record::read(json) {
-    Ok(record) => record
-    Err(faults) => bad(faults)
+  let read = @finding.Record::read(json)
+  let faults = match read {
+    Ok(_) => []
+    Err(faults) => faults
   }
   let (_, app) = self.project(Some(run.project))
   let evidence = self.store.read(evidence_rows)
-  let faults = []
-  if !app.cases.iter().any(it => it.id == record.case_id) {
-    faults.push("the project has no case `\{record.case_id}`")
+  // What it names is looked for in a record that lacks a part too, so that
+  // every fault is told at once.
+  let named = @finding.named(json)
+  if named.case_id is Some(id) && !app.cases.iter().any(it => it.id == id) {
+    faults.push("the project has no case `\{id}`")
   }
-  if self.store.read(tx => device_row(tx, record.device)) is None {
-    faults.push("no device `\{record.device}` is registered")
+  if named.device is Some(name) &&
+    self.store.read(tx => device_row(tx, name)) is None {
+    faults.push("no device `\{name}` is registered")
   }
-  for it in record.evidence {
+  for it in named.evidence {
     if !evidence
       .iter()
       .any(row => row.files.contains(it) || row.id.to_string() == it) {
@@ -161,9 +165,7 @@ async fn World::add_finding(
       )
     }
   }
-  if !faults.is_empty() {
-    bad(faults)
-  }
+  guard read is Ok(record) && faults.is_empty() else { bad(faults) }
   let (row, changed) = self.store.write(dry_run~, tx => {
     let row = add_finding(tx, record, run=Some(run.id))
     for piece in evidence {

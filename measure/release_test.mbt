@@ -3,7 +3,7 @@ test "the figures of a release are kept in the project, small and without device
   let devices = "00000000000000000000000000000001"
   let f = figure([1, 5, 4])
   let known : @measure.Figures = {
-    conditions: { devices, line: Local, observed: false, },
+    conditions: { devices, line: Local, },
     values: [f],
   }
   let json = known.release()
@@ -18,13 +18,14 @@ test "the figures of a release are kept in the project, small and without device
         "count": 3,
         "median": 4,
         "spread": 4,
+        "observed": false,
       },
     },
   })
   assert_eq(@measure.Figures::read(json), Some(known))
   let named = {
     ..known,
-    conditions: { devices: "private-name", line: Local, observed: false, },
+    conditions: { devices: "private-name", line: Local, },
   }
   assert_false(named.release().stringify().contains("private-name"))
   assert_eq(@measure.Figures::read(named.release()), None)
@@ -60,4 +61,25 @@ test "a release retains the same minute, direction and measured spread, never a 
   f["count"] = 3
   f["median"] = 2147483648
   assert_eq(@measure.Figures::read(json), None)
+}
+
+///|
+test "a release says of each figure whether an observer could change it, and one that says it of all means each" {
+  let kept : @measure.Figures = {
+    conditions: { devices: "00000000000000000000000000000001", line: Local, },
+    values: [
+      { ..figure([1, 2, 3]), observed: true, },
+      { ..figure([4, 5, 6]), name: "memory", },
+    ],
+  }
+  let json = kept.release()
+  assert_true(json is { "observed": True, .. })
+  assert_eq(@measure.Figures::read(json), Some(kept))
+  guard json is { "values": Object(values), .. } else { fail("no values") }
+  for _, value in values {
+    guard value is Object(fields) else { fail("no figure") }
+    fields.remove("observed")
+  }
+  guard @measure.Figures::read(json) is Some(old) else { fail("not read") }
+  assert_true(old.values.iter().all(f => f.observed))
 }

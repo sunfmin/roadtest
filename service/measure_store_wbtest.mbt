@@ -46,10 +46,7 @@ async test "even with every case passed the verdict cannot be ready on observed 
   with_host(async fn(host) {
     host.start("1.0")
     host.pass()
-    let figures = started(900)
-    guard figures is Object(fields) else { fail("no figures") }
-    fields["observed"] = true
-    host.measured(figures)
+    host.measured(started(900, observed=true))
     assert_eq(host.verdict(), "cannot_say")
     guard host.done(Report(language=Some("en"), project=None, dry_run=false))
       is { "report": String(path), .. } else {

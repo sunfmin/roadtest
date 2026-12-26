@@ -275,11 +275,143 @@ async test "figures taken beside an observer are kept as observed and compare as
       } else {
       fail(next.stringify())
     }
-    for _, comparison in comparisons {
+    for name in ["lag", "rate"] {
       assert_true(
-        comparison is { "comparison": String("not_comparable"), .. },
+        comparisons.get(name)
+        is Some({ "comparison": String("not_comparable"), .. }),
         msg=next.stringify(),
       )
     }
+  })
+}
+
+///|
+/// The fixture's app states nothing of a line, and no case applies to it: its
+/// verdict rests on its launch, CPU and memory alone.
+async fn Measuring::uses_no_network(self : Measuring) -> Unit {
+  let file = "\{self.root}/roadtest/app.json"
+  guard @json.parse(@fs.read_text(file)) is Object(app) else { fail("no app") }
+  for key in ["figures", "floors"] {
+    app.remove(key)
+  }
+  app["cases"] = Json(
+    @project.Area::required(far_side=false).map(area => {
+      let one : Json = {
+        "id": Json(@help.Table::code(area)),
+        "area": Json(area),
+        "does_not_apply": "it is made up",
+      }
+      one
+    }),
+  )
+  @fs.write_text(file, Json(app).stringify(), create_mode=CreateOrTruncate)
+}
+
+///|
+async test "a quiet Screen Sharing session changes the figures of the line alone: an app without a network still reaches ready, and the session is named" {
+  measuring(async fn(m) {
+    m.uses_no_network()
+    m.scene("still")
+    m.start("1.0")
+    let take = m.take(3)
+    assert_true(
+      take
+      is {
+        "observed": False,
+        "fix": Null,
+        "observers": [
+          {
+            "process": String("Screen Sharing"),
+            "kib_s": 0,
+            "cpu_percent": 0,
+            "observes": String("line_figures"),
+            ..
+          },
+          _,
+        ],
+        "figures": { "memory": { "observed": False, .. }, .. },
+        ..
+      },
+      msg=take.stringify(),
+    )
+    let ended = m.ask(["run", "end"])
+    assert_true(
+      ended is { "run": { "verdict": String("ready"), .. }, .. },
+      msg=ended.stringify(),
+    )
+    guard m.ask(["report"]) is { "report": String(path), .. } else {
+      fail("no report")
+    }
+    assert_true(@fs.read_text(path).contains("Screen Sharing"))
+    m.start("2.0")
+    m.take(3) |> ignore
+    let next = m.ask(["measure", "compare"])
+    assert_true(
+      next
+      is {
+        "comparisons": { "memory": { "comparison": String("same"), .. }, .. },
+        ..
+      },
+      msg=next.stringify(),
+    )
+  })
+}
+
+///|
+async test "CPU and memory are observed by a session that is hot, moves much or records the screen, never by a quiet one" {
+  measuring(async fn(m) {
+    m.start("1.0")
+    for
+      scene, all in {
+        "still": false,
+        "client": false,
+        "hot": true,
+        "busy": true,
+        "recording": true,
+      } {
+      m.scene(scene)
+      let take = m.take(1)
+      assert_true(
+        take
+        is {
+          "observed": True,
+          "figures": {
+            "lag": { "observed": True, .. },
+            "memory": { "observed": memory, .. },
+            ..
+          },
+          ..
+        } &&
+        memory == Json(all),
+        msg="\{scene}: \{take.stringify()}",
+      )
+    }
+  })
+}
+
+///|
+async test "a figure the project says is not of the line is not observed by a quiet session" {
+  measuring(async fn(m) {
+    let file = "\{m.root}/roadtest/app.json"
+    let text = @fs.read_text(file).replace(
+      old="\"name\":\"lag\",",
+      new="\"name\":\"lag\",\"line\":false,",
+    )
+    @fs.write_text(file, text, create_mode=CreateOrTruncate)
+    m.scene("still")
+    m.start("1.0")
+    let take = m.take(1)
+    assert_true(
+      take
+      is {
+        "figures": {
+          "lag": { "observed": False, .. },
+          "rate": { "observed": True, .. },
+          ..
+        },
+        ..
+      },
+      msg=take.stringify(),
+    )
   })
 }

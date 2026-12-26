@@ -112,8 +112,9 @@ async fn World::compare_figures(
       "before": @help.nullable(old.map(f => f.repeats.median)),
       "margin": @help.nullable(c.margin),
       "comparison": Json(c.change.code()),
+      "observed": Json(value.observed),
       "reason": if last is None &&
-        !now.observed &&
+        !value.observed &&
         value.repeats.margin() is Some(_) {
         "there is no earlier release with figures"
       } else {
@@ -153,27 +154,21 @@ async fn World::compare_figures(
       }
     }
   }
-  let found = match row.figures {
-    { "observers": Array(found), .. } => found
-    _ => []
-  }
   let answer : Json = {
     "run": Json(run.id),
     "against": @help.nullable(last.map(it => it.0)),
     "line": Json(now.line),
     "previous_line": @help.nullable(last.map(it => it.1.conditions.line)),
-    "observed": Json(now.observed),
-    "observers": Json(found),
-    "fix": if now.observed {
+    "observed": Json(taken.observed()),
+    "observers": Json(observers_of(row.figures)),
+    "fix": if taken.observed() {
       Json(observer_fix)
-    } else if last is Some((_, old)) && old.conditions.observed {
+    } else if last is Some((_, old)) && old.observed() {
       "Use an earlier release measured without an observer, or measure that release again."
     } else {
       Json::null()
     },
-    "previous_observed": @help.nullable(
-      last.map(it => it.1.conditions.observed),
-    ),
+    "previous_observed": @help.nullable(last.map(it => it.1.observed())),
     "comparisons": Json(comparisons),
   }
   Compared(compared=answer.stringify())
@@ -275,6 +270,16 @@ async fn World::measure_app(
       }
     }
   }
+  let watched = observers(
+    [..first, ..after],
+    match line {
+      Measured(line) => Some(line.kib_s)
+      _ => None
+    },
+  )
+  let observes = (name : String) => {
+    observed_by(watched.found, line=app.of_line(name))
+  }
   let values : Array[@measure.Figure] = []
   let readings : Map[String, Array[Int32]] = Map([])
   let without : Map[String, String] = Map([])
@@ -283,7 +288,13 @@ async fn World::measure_app(
     for name, series in side.series {
       if @measure.repeats(FixedArray::from_array(series.values))
         is Some(repeats) {
-        values.push({ name, unit: series.unit, better: series.better, repeats, })
+        values.push({
+          name,
+          unit: series.unit,
+          better: series.better,
+          repeats,
+          observed: observes(name),
+        })
         readings[name] = series.values
       }
     }
@@ -292,16 +303,10 @@ async fn World::measure_app(
     }
     windows.append(side.windows)
   }
-  let watched = observers(
-    [..first, ..after],
-    match line {
-      Measured(line) => Some(line.kib_s)
-      _ => None
-    },
-  )
-  let observed = !watched.found.is_empty()
+  let observed = values.iter().any(f => f.observed) ||
+    without.keys().any(observes)
   let figures = @measure.Figures::{
-    conditions: { devices, line, observed, },
+    conditions: { devices, line, },
     values: FixedArray::from_array(values),
   }
   guard figures.release() is Object(record) &&

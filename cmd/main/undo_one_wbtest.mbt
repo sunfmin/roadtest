@@ -39,7 +39,10 @@ async test "one change is put back alone, and the app under test stays with ever
     let mac = told_of(bench.mac())
     assert_true(
       bench.did([..one, "--dry-run"])
-      is { "done": [{ "id": String(it), .. }], "left": [_, _], .. } &&
+      is {
+        "would": { "done": [{ "id": String(it), .. }], "left": [_, _], .. },
+        ..
+      } &&
       it == id,
     )
     assert_eq(told_of(bench.mac()), mac)

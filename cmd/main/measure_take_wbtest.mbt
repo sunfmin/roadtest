@@ -111,6 +111,7 @@ let readings_script : String =
   #|        echo "10:00:0$i.000000,Quiet.80,$((i*256)),0,"
   #|        case "$scene" in
   #|          client) echo "10:00:0$i.000000,Screen Sharing.81,$((i*8192)),0," ;;
+  #|          still|hot) echo "10:00:0$i.000000,Screen Sharing.81,0,0," ;;
   #|          busy) echo "10:00:0$i.000000,Other.82,0,$((i*1073741824))," ;;
   #|          own) echo "10:00:0$i.000000,Main.9999991,0,$((i*1073741824)),"
   #|               echo "10:00:0$i.000000,Worker.9999992,$((i*1073741824)),0," ;;
@@ -119,15 +120,19 @@ let readings_script : String =
   #|  lsof) test "$scene" = server || exit 1; printf 'p83\ncscreensharingd\n' ;;
   #|  pmset) if test "$scene" = recording; then echo 'pid 84(Recorder): Screen recording'; fi ;;
   #|  ps) if test "$1" = -axww; then
-  #|        echo "9999991 $HOME/Applications/Fixture.app/Contents/MacOS/Main"
-  #|        echo "9999992 $HOME/Applications/Fixture.app/Contents/Helpers/Worker"
-  #|        echo '80 /bin/Quiet'
-  #|        echo '82 /bin/Other'
-  #|        echo '83 /bin/screensharingd'
-  #|        echo '84 /bin/Recorder'
-  #|        echo '85 /bin/roadtest'
-  #|        echo '86 /bin/ssh'
-  #|        if test "$scene" = client; then echo '81 /bin/Screen Sharing'; fi
+  #|        test "$*" = "-axww -o pid=,pcpu=,comm="
+  #|        echo "9999991 90.0 $HOME/Applications/Fixture.app/Contents/MacOS/Main"
+  #|        echo "9999992 90.0 $HOME/Applications/Fixture.app/Contents/Helpers/Worker"
+  #|        echo '80   0.0 /bin/Quiet'
+  #|        echo '82   0.0 /bin/Other'
+  #|        echo '83   0.0 /bin/screensharingd'
+  #|        echo '84   0.0 /bin/Recorder'
+  #|        echo '85   0.0 /bin/roadtest'
+  #|        echo '86   0.0 /bin/ssh'
+  #|        case "$scene" in
+  #|          client|still) echo '81   0.4 /bin/Screen Sharing' ;;
+  #|          hot) echo '81  45.2 /bin/Screen Sharing' ;;
+  #|        esac
   #|        exit 0
   #|      fi
   #|      test "$5" = pid=,time=,rss=,comm=

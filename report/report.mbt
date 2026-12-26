@@ -19,6 +19,8 @@ pub(all) struct Page {
   /// The version the figures are compared with.
   previous : String?
   figures : Array[Figure]
+  /// What was seen using a device or its network as they were measured.
+  observers : Array[String]
   /// Each required case, and any other tried.
   cases : Array[Case]
   /// Why a case or an area does not apply to this app: what, and why.
@@ -108,6 +110,8 @@ pub(all) enum Why {
 #derive(Debug)
 pub(all) struct Case {
   title : String
+  /// What should be seen; empty for an area without a case.
+  expected : String
   outcome : @run.Outcome
   /// Why it is untested, or what was seen.
   why : String?
@@ -205,7 +209,7 @@ fn Page::write_rest(
     list(out, solved.map(it => escape(it.title)))
   })
   fold(out, t.passed, passed.length(), () => {
-    list(out, passed.map(it => escape(it.title)))
+    pairs(out, passed.map(it => (escape(it.title), escape(it.expected))))
   })
   fold(out, t.excused, self.excused.length(), () => {
     pairs(out, self.excused.map(it => (escape(it.0), escape(it.1))))
@@ -274,6 +278,9 @@ fn Page::write_figures(self : Page, out : StringBuilder, t : Words) -> Unit {
     )
   }
   out.write_string("</tbody>\n</table>\n")
+  if !self.observers.is_empty() {
+    paragraph(out, (t.beside)(self.observers.map(escape).join(", ")))
+  }
 }
 
 ///|

@@ -9,6 +9,9 @@ pub struct StatusFigure {
   better : String
   on : Side
   per_second : Bool
+  /// Whether it says something of the app's line, as it does unless the
+  /// project says not: any session on the line can change it then.
+  line : Bool
   /// What a person calls it, by language tag; empty when only `name` does.
   title : Map[String, String]
   /// `unit` in a person's words, by language tag.
@@ -24,6 +27,7 @@ pub impl ToJson for StatusFigure with fn to_json(self) {
     "better": Json(self.better),
     "on": Json(self.on),
     "per_second": Json(self.per_second),
+    "line": Json(self.line),
     "title": ToJson::to_json(self.title),
     "unit_words": ToJson::to_json(self.unit_words),
   }
@@ -38,6 +42,20 @@ fn Reader::limit(self : Reader, key : String) -> Int32? {
     None
   } else {
     Some(limit)
+  }
+}
+
+///|
+/// The mark at `key`, `other` when it is left out.
+fn Reader::flag(self : Reader, key : String, other : Bool) -> Bool {
+  match self.take(key) {
+    None => other
+    Some(True) => true
+    Some(False) => false
+    Some(_) => {
+      self.fault("`\{key}` is `true` or `false`")
+      other
+    }
   }
 }
 
@@ -110,14 +128,8 @@ fn Reader::read_figures(
     if !far_side && on != Device {
       one.fault("it needs a far side, and `far_side` is not `true`")
     }
-    let per_second = match one.take("per_second") {
-      None | Some(False) => false
-      Some(True) => true
-      _ => {
-        one.fault("`per_second` is `true` or `false`")
-        false
-      }
-    }
+    let per_second = one.flag("per_second", false)
+    let line = one.flag("line", true)
     let title = one.by_language("title", most=80)
     let unit_words = one.by_language("unit_words", most=32)
     one.end()
@@ -128,6 +140,7 @@ fn Reader::read_figures(
       better,
       on,
       per_second,
+      line,
       title,
       unit_words,
     })

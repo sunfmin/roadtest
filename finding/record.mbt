@@ -136,6 +136,37 @@ pub fn Record::read(json : Json) -> Result[Record, Array[String]] {
 }
 
 ///|
+/// What a record names that must be there, as far as it can be read: one
+/// that lacks a part still names the rest.
+pub struct Named {
+  case_id : String?
+  device : String?
+  evidence : Array[String]
+}
+
+///|
+/// What `json` names, by the same reading as [Record::read].
+pub fn named(json : Json) -> Named {
+  let text = (value : Json?) => {
+    match value {
+      Some(String(text)) if !blank(text) => Some(text.trim().to_owned())
+      _ => None
+    }
+  }
+  guard json is Object(object) else {
+    return { case_id: None, device: None, evidence: [], }
+  }
+  {
+    case_id: text(object.get("case")),
+    device: text(object.get("device")),
+    evidence: match object.get("evidence") {
+      Some(Array(items)) => items.filter_map(item => text(Some(item)))
+      _ => []
+    },
+  }
+}
+
+///|
 /// What the field `name` wants.
 fn wanted(name : String) -> String {
   let what = fields

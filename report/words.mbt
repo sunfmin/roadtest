@@ -71,6 +71,8 @@ priv struct Words {
   figure : String
   name : (String, String?) -> String
   why : (Why) -> String
+  /// The names, escaped, of what else used the devices.
+  beside : (String) -> String
   before : String
   not_worse : String
   first : String
@@ -149,7 +151,7 @@ let english : Words = {
       (Ready, _) => "Ready to release"
       (NotReady, _) => "Not ready to release"
       (CannotSay, Full) => "Cannot say yet"
-      (CannotSay, Quick) => "No problem found so far"
+      (CannotSay, Quick) => "No serious problem found so far"
     }
   },
   kind: kind => {
@@ -171,6 +173,7 @@ let english : Words = {
         "\{count(n, "required test was", "required tests were")} not done."
       FiguresNotComparable(n) =>
         "\{count(n, "measurement", "measurements")} could not be compared with the last release."
+      StillOpen => "The test has not ended yet."
       AnotherBuild =>
         "When the test ended, the app on the device was not the one that was tested."
       BuildUnread =>
@@ -183,7 +186,7 @@ let english : Words = {
   decision: (verdict, kind, version) => {
     match (verdict, kind) {
       (Ready, _) =>
-        "Release \{version} or not. Nothing found in this test speaks against it."
+        "Release \{version} or not. This test found nothing serious against it; what it did find is below."
       (NotReady, Full) =>
         "Hold \{version} back until the problems are solved and tested again, which is the advice here, or release it knowing that people will meet them."
       (NotReady, Quick) =>
@@ -226,6 +229,9 @@ let english : Words = {
       NotMeasured => "It was not measured."
     }
   },
+  beside: names => {
+    "While this was measured, something else was using a device or its network: \{names}."
+  },
   before: "Last release",
   not_worse: "Not worse",
   first: "Nothing to compare with yet",
@@ -251,7 +257,7 @@ let chinese : Words = {
       (Ready, _) => "可以发布"
       (NotReady, _) => "还不能发布"
       (CannotSay, Full) => "还不能下结论"
-      (CannotSay, Quick) => "目前没有发现问题"
+      (CannotSay, Quick) => "目前没有发现严重问题"
     }
   },
   kind: kind => {
@@ -269,6 +275,7 @@ let chinese : Words = {
       CasesUntested(n) => "有 \{n} 项必须做的测试还没有做。"
       FiguresNotComparable(n) =>
         "有 \{n} 项测量结果无法和上一版比较。"
+      StillOpen => "测试还没有结束。"
       AnotherBuild =>
         "测试结束时，设备上的应用已经不是被测试的那一个。"
       BuildUnread =>
@@ -281,7 +288,7 @@ let chinese : Words = {
   decision: (verdict, kind, version) => {
     match (verdict, kind) {
       (Ready, _) =>
-        "是否发布 \{version}。这次测试没有发现不该发布的理由。"
+        "是否发布 \{version}。这次测试没有发现严重问题；发现的其他情况见下文。"
       (NotReady, Full) =>
         "建议先不发布 \{version}，等问题解决并重新测试；也可以照常发布，但用户会遇到这些问题。"
       (NotReady, Quick) =>
@@ -325,6 +332,9 @@ let chinese : Words = {
         "测量时，设备上的应用不是被测试的那一个。"
       NotMeasured => "这一项没有测量。"
     }
+  },
+  beside: names => {
+    "测量时，还有其他程序在使用设备或网络：\{names}。"
   },
   before: "上一版",
   not_worse: "没有变差",

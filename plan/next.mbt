@@ -61,7 +61,7 @@ pub(all) struct Next {
 pub fn Now::next(self : Now, binary : String) -> Next {
   let halfway = self.ways.filter(it => !it.kept)
   let aside = self.ways.filter(it => it.kept)
-  let untried = self.needs.filter(it => !it.tried)
+  let untried = self.needs.filter(it => !it.recorded)
   let unrecorded = self.needs.filter(it => {
     it.outcome is Failed && it.finding is None
   })
@@ -113,11 +113,16 @@ pub fn Now::next(self : Now, binary : String) -> Next {
       )
     }
     End => {
+      let untested = if self.untested() is Some(named) {
+        " Untested is not passed, and keeps the verdict from `ready`: \{named}. Try each that can be tried now, and record it again."
+      } else {
+        ""
+      }
       let what = match self.kind {
         Full =>
-          "Every required case was tried. End the run, which writes its verdict into the project."
+          "Every required case is recorded: \{self.counted()}.\{untested} Then end the run, which writes its verdict into the project."
         Quick =>
-          "Try whatever else this version changed, recording each case with `\{binary} result`. Then end the run."
+          "Recorded so far: \{self.counted()}.\{untested} Try whatever else this version changed, recording each case with `\{binary} result`. Then end the run."
       }
       answer(what, "run end", None)
     }
@@ -143,13 +148,13 @@ pub fn Now::next(self : Now, binary : String) -> Next {
       }
     Rest if self.unsolved > 0 =>
       {
-        what: "Nothing is left to test. Findings not solved: \{self.unsolved}. Hand each to whoever changes the app, `\{binary} finding list` names them; once a version holds a fix, say so with `\{binary} finding waiting`, and start a run of it.",
+        what: "\{self.over()} Findings not solved: \{self.unsolved}. Hand each to whoever changes the app, `\{binary} finding list` names them; once a version holds a fix, say so with `\{binary} finding waiting`, and start a run of it.",
         command: None,
         read: topic(Fixing),
       }
     Rest =>
       {
-        what: "Nothing is left to do. A new run is started by a person's word, or by an agent told to release.",
+        what: "\{self.over()} A new run is started by a person's word, or by an agent told to release.",
         command: None,
         read: page("run"),
       }
@@ -169,6 +174,53 @@ pub fn Now::next(self : Now, binary : String) -> Next {
     ", each as soon as its case is over, the app under test only once the run has ended"
   }
   { ..next, what: "\{next.what} Still to put back\{when}: \{named}.", }
+}
+
+///|
+/// The required cases by their outcome, such as `2 passed, 3 untested`.
+fn Now::counted(self : Now) -> String {
+  if self.needs.is_empty() {
+    return "none"
+  }
+  @run.Outcome::all()
+  .filter_map(outcome => {
+    let count = self.needs.filter(it => it.outcome == outcome).length()
+    if count > 0 {
+      Some("\{count} \{@help.Table::code(outcome)}")
+    } else {
+      None
+    }
+  })
+  .join(", ")
+}
+
+///|
+/// The required cases that are untested, by id, an area without a case by
+/// its name; `None` when there is none.
+fn Now::untested(self : Now) -> String? {
+  let named = self.needs
+    .filter(it => it.outcome is Untested)
+    .map(it => {
+      match it.case_id {
+        Some(id) => "`\{id}`"
+        None => "the area `\{@help.Table::code(it.area)}`, which has no case"
+      }
+    })
+  if named.is_empty() {
+    None
+  } else {
+    Some(named.join(", "))
+  }
+}
+
+///|
+/// What is said of a run that has ended, with its page written.
+fn Now::over(self : Now) -> String {
+  match self.untested() {
+    Some(named) =>
+      "The run is over, and this stayed untested: \{named}. Only another run can test it."
+    None => "Nothing is left to do in the last run."
+  }
 }
 
 ///|

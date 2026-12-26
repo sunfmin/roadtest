@@ -11,6 +11,7 @@ import {
   "roadtest/device",
   "roadtest/finding",
   "roadtest/flow",
+  "roadtest/guide",
   "roadtest/help",
   "roadtest/journal",
   "roadtest/measure",

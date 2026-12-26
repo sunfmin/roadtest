@@ -21,6 +21,34 @@ pub fn observer_limit(
 }
 
 ///|
+/// Much CPU for a process that only watches, in percent of one core.
+pub const OBSERVER_CPU : Int32 = 10
+
+///|
+/// Whether an observer can have changed how fast the app starts and what it
+/// uses, and not its line alone: one that `records` the screen, moves at
+/// least `limit`, or itself takes much CPU. A rate that could not be read is
+/// not known to be small.
+pub fn observes_all(
+  records~ : Bool,
+  kib_s~ : Int32?,
+  limit~ : Int32,
+  cpu_percent~ : Int32,
+) -> Bool where {
+  proof_ensure: result => {
+    match kib_s {
+      Some(n) => result == (records || n >= limit || cpu_percent >= 10)
+      None => result
+    }
+  },
+} {
+  match kib_s {
+    Some(n) => records || n >= limit || cpu_percent >= OBSERVER_CPU
+    None => true
+  }
+}
+
+///|
 /// Counts are cumulative and can be far larger than a single reading.
 /// Only their increases are summed, and checked before scaling.
 fn traffic_rate(

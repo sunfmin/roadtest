@@ -44,3 +44,17 @@ test "an absent, reset, reused or unbounded byte counter is unknown" {
   assert_false(lost)
   assert_eq(rates[0].kib_s, 2)
 }
+
+///|
+test "launch, CPU and memory are observed only by one that moves much, records the screen or takes much CPU" {
+  let all = (records, kib_s, cpu_percent) => {
+    @measure.observes_all(records~, kib_s~, limit=100, cpu_percent~)
+  }
+  assert_false(all(false, Some(0), 0))
+  assert_false(all(false, Some(99), 9))
+  assert_true(all(false, Some(100), 0))
+  assert_true(all(false, Some(0), 10))
+  assert_true(all(true, Some(0), 0))
+  // What could not be read is not known to be quiet.
+  assert_true(all(false, None, 0))
+}

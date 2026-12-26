@@ -33,7 +33,7 @@ pub impl @help.Table for Verdict with fn help(self) {
     NotReady =>
       "A case failed, a grave finding is not closed, or a figure is worse beyond its margin or under its floor."
     CannotSay =>
-      "Nothing of that, but a required case is untested, a figure could not be compared, or the device held another build at the end or could not be read; a quick run says no more than this."
+      "Nothing of that, but a required case is untested, a figure could not be compared, the run has not ended, or the device held another build at the end or could not be read; a quick run says no more than this."
   }
 }
 
@@ -72,7 +72,7 @@ pub(all) struct Problem {
 
 ///|
 /// The verdict of a run: `cases` the outcome of each required case, one
-/// nobody tried being `untested`; `problems` every finding of the project;
+/// with nothing recorded being `untested`; `problems` every finding of the project;
 /// `figures` each figure judged; `at_end` what the device held at the end. `ready` needs all of it to be good, in a
 /// full run.
 pub fn judge(
@@ -148,6 +148,7 @@ fn of_end(
 } {
   match at_end {
     Tested => Ready
+    StillOpen => CannotSay
     Another => CannotSay
     Unknown => CannotSay
   }

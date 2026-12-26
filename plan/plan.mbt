@@ -25,9 +25,9 @@ pub(all) struct Need {
   outcome : @run.Outcome
   why : String?
   finding : Int32?
-  /// Whether anything was recorded: one recorded `untested`, with its
-  /// reason, was tried.
-  tried : Bool
+  /// Whether anything was recorded that counts for the run, `untested` with
+  /// its reason too: it says nothing of whether the case was tried.
+  recorded : Bool
 }
 
 ///|
@@ -67,7 +67,7 @@ pub fn plan(
       outcome: found.map_or(Untested, it => it.outcome),
       why: found.bind(it => it.why),
       finding: found.bind(it => it.finding),
-      tried: found is Some(_),
+      recorded: found is Some(_),
     }
   }
   let no_case = (area : @project.Area) => {
@@ -78,7 +78,7 @@ pub fn plan(
     outcome: Untested,
     why: Some("The project has no case for it."),
     finding: None,
-    tried: false,
+    recorded: false,
   }
   let needs = []
   match kind {

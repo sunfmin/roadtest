@@ -233,11 +233,16 @@ async fn Host::find(
 }
 
 ///|
-/// The verdict of the run open or last.
+/// The verdict of the last run, or the one the open run would end with now.
 async fn Host::verdict(self : Host) -> String {
-  match self.done(Run(Show(id=None))) {
-    { "run": { "verdict": String(verdict), .. }, .. } => verdict
-    json => json.stringify()
+  match self.ask(Run(End(dry_run=true))) {
+    { "would": { "run": { "verdict": String(verdict), .. }, .. }, .. } =>
+      verdict
+    _ =>
+      match self.done(Run(Show(id=None))) {
+        { "run": { "verdict": String(verdict), .. }, .. } => verdict
+        json => json.stringify()
+      }
   }
 }
 
@@ -506,11 +511,14 @@ async test "only the verdict and the figures of a release are written into the p
 
 ///|
 /// What `measure take` leaves: the time to start, three times, in ms.
-fn started(median : Int32, line~ : Int32 = 5000) -> Json {
+fn started(
+  median : Int32,
+  line~ : Int32 = 5000,
+  observed~ : Bool = false,
+) -> Json {
   let figures = @measure.Figures::{
     conditions: {
       devices: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-      observed: false,
       line: @measure.bare_line(
         kind="wired",
         p50_us=line,
@@ -525,6 +533,7 @@ fn started(median : Int32, line~ : Int32 = 5000) -> Json {
         unit: "ms",
         better: Lower,
         repeats: @measure.repeats([median - 10, median, median + 10]).unwrap(),
+        observed,
       },
     ],
   }
@@ -575,7 +584,9 @@ async test "the evidence of the oldest runs is removed as new ones come, never t
     assert_true(@fs.exists(old))
     host.start("1.5")
     let dry = host.done(Run(End(dry_run=true)))
-    assert_true(dry is { "evidence_removed": Number(1, ..), .. })
+    assert_true(
+      dry is { "would": { "evidence_removed": Number(1, ..), .. }, .. },
+    )
     assert_true(@fs.exists(old))
     host.done(Run(End(dry_run=false))) |> ignore
     assert_false(@fs.exists(old))
@@ -598,7 +609,9 @@ async test "one run is open at a time, and every write of it with --dry-run writ
         ),
       )
     }
-    assert_true(host.done(start(true)) is { "changed": True, .. })
+    assert_true(
+      host.done(start(true)) is { "would": { "changed": True, .. }, .. },
+    )
     assert_eq(host.refused(Run(Show(id=None))), "not_there")
     host.done(start(false)) |> ignore
     assert_eq(host.refused(start(false)), "run_open")
@@ -622,7 +635,9 @@ async test "one run is open at a time, and every write of it with --dry-run writ
           Run(End(dry_run=true)),
           Report(language=None, project=None, dry_run=true),
         ] : Array[@core.Request]) {
-      assert_true(host.done(request) is { "changed": True, .. })
+      assert_true(
+        host.done(request) is { "would": { "changed": True, .. }, .. },
+      )
     }
     assert_eq(host.done(Db(Export)), before)
     assert_false(@fs.exists("\{host.project}/roadtest/releases"))
@@ -661,6 +676,7 @@ async test "the report stays on the host: one page beside the store, in the lang
       )
     }
     assert_eq(host.refused(report("fr")), "usage")
+    host.done(Run(End(dry_run=false))) |> ignore
     guard host.done(report("zh-Hans")) is { "report": String(path), .. } else {
       fail("no path")
     }
@@ -710,13 +726,10 @@ async test "a figure the project names is shown in the report's language, else b
       unit: "frames/s",
       better: Higher,
       repeats: @measure.repeats([40, 41, 42]).unwrap(),
+      observed: false,
     }
     let figures = @measure.Figures::{
-      conditions: {
-        devices: "0123456789abcdef0123456789abcdef",
-        line: Local,
-        observed: false,
-      },
+      conditions: { devices: "0123456789abcdef0123456789abcdef", line: Local, },
       values: [value("frames"), value("far.frames"), value("drops")],
     }
     host.measured(figures.release())

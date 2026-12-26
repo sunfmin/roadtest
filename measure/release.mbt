@@ -39,6 +39,12 @@ fn keys(devices : String) -> Bool {
 }
 
 ///|
+/// Whether an observer can have changed any of them.
+pub fn Figures::observed(self : Figures) -> Bool {
+  self.values.iter().any(f => f.observed)
+}
+
+///|
 /// The margin is not stored. Both releases use the same rule at
 /// comparison time, derived only from the count and spread.
 pub fn Figures::release(self : Figures) -> Json {
@@ -51,12 +57,13 @@ pub fn Figures::release(self : Figures) -> Json {
       "count": Json(f.repeats.count),
       "median": Json(f.repeats.median),
       "spread": Json(f.repeats.spread),
+      "observed": Json(f.observed),
     }
   }
   {
     "devices": Json(self.conditions.devices),
     "line": Json(self.conditions.line),
-    "observed": Json(self.conditions.observed),
+    "observed": Json(self.observed()),
     "values": Json(values),
   }
 }
@@ -69,6 +76,17 @@ fn unsigned(fields : Map[String, Json], key : String) -> Int32? {
     Some(n)
   } else {
     None
+  }
+}
+
+///|
+/// The mark at `key`, `other` when it is left out, none when it is no mark.
+fn flag(fields : Map[String, Json], key : String, other : Bool) -> Bool? {
+  match fields.get(key) {
+    None => Some(other)
+    Some(True) => Some(true)
+    Some(False) => Some(false)
+    Some(_) => None
   }
 }
 
@@ -100,11 +118,8 @@ pub fn Figures::read(json : Json) -> Figures? {
     record.get("values") is Some(Object(fields)) else {
     return None
   }
-  let observed = match record.get("observed") {
-    Some(True) => true
-    None | Some(False) => false
-    _ => return None
-  }
+  // A release that does not say it of each figure says it of all of them.
+  guard flag(record, "observed", false) is Some(all) else { return None }
   let values : Array[Figure] = []
   for name, value in fields {
     guard value is Object(f) &&
@@ -117,7 +132,8 @@ pub fn Figures::read(json : Json) -> Figures? {
       count <= 20 &&
       unsigned(f, "median") is Some(median) &&
       unsigned(f, "spread") is Some(spread) &&
-      (count > 1 || spread == 0) else {
+      (count > 1 || spread == 0) &&
+      flag(f, "observed", all) is Some(observed) else {
       return None
     }
     let better = match direction {
@@ -125,14 +141,20 @@ pub fn Figures::read(json : Json) -> Figures? {
       "higher" => Higher
       _ => return None
     }
-    values.push({ name, unit, better, repeats: { count, median, spread, }, })
+    values.push({
+      name,
+      unit,
+      better,
+      repeats: { count, median, spread, },
+      observed,
+    })
   }
   let line = line_read(line)
   if line is Local && devices.length() != 32 {
     return None
   }
   Some({
-    conditions: { devices, line, observed, },
+    conditions: { devices, line, },
     values: FixedArray::from_array(values),
   })
 }

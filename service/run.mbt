@@ -48,13 +48,13 @@ fn on_its_device(run : RunRow, finding : FindingRow) -> Bool {
 }
 
 ///|
-/// What the run's device held as it ended. While it is open nothing is known
-/// against it yet; one that ended without being read is `Unknown`.
+/// What the run's device held as it ended; one that ended without being read
+/// is `Unknown`.
 fn RunRow::at_end(self : RunRow) -> @run.AtEnd {
   match (self.end_build, self.ended_at) {
     (Some(seen), _) => seen.at_end(version=self.version, build=self.build)
     (None, Some(_)) => Unknown
-    (None, None) => Tested
+    (None, None) => StillOpen
   }
 }
 
@@ -78,14 +78,14 @@ async fn World::standing(self : World, run : RunRow) -> Standing {
       .filter(it => can_retest(run, it))
       .map(it => it.record.case_id),
   ).map(need => {
-    // Tried on another build it is untested, and still to be tried. One
+    // Tried on another build it is untested, as if not recorded. One
     // recorded `untested` keeps its own reason.
     if need.outcome is Untested {
       return need
     }
     match results.iter().find_first(it => need.case_id == Some(it.case_id)) {
       Some(row) if run.uncounted(row.build) is Some(why) =>
-        { ..need, outcome: Untested, why: Some(why), tried: false, }
+        { ..need, outcome: Untested, why: Some(why), recorded: false, }
       _ => need
     }
   })
@@ -548,9 +548,17 @@ async fn answer_result(
     )
     (before, row, run)
   })
+  let next = if outcome is Failed && finding is None {
+    Some(
+      "A failed case leaves a finding. When it is the app and not the script (`\{@guide.Guide::Doubt.command(@core.binary)}`), record it with `\{@core.binary} finding add`, then name it on the case: `\{@core.binary} result \{case} --outcome failed --finding <ID>`.",
+    )
+  } else {
+    None
+  }
   let written : Json = {
     "result": ToJson::to_json(row),
     "uncounted": @help.nullable(run.uncounted(build)),
+    "next": @help.nullable(next),
   }
   Written(
     written=written.stringify(),

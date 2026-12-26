@@ -64,7 +64,8 @@ async test "the service name selected for a cut round trips through JSON" {
       ),
     )
     let answer = bench.did([..disturb_on_bench("network-off"), "--dry-run"])
-    guard answer is { "disturbance": { "read": String(read), .. }, .. } else {
+    guard answer
+      is { "would": { "disturbance": { "read": String(read), .. }, .. }, .. } else {
       fail("no reading")
     }
     assert_true(read.has_prefix(name))

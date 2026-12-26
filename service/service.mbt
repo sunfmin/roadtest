@@ -18,8 +18,24 @@ pub async fn handle(request : @core.Request, db~ : String) -> @core.Answer {
 
 ///|
 /// As [handle], in the environment `env`: its `HOME` is where the app of
-/// this Mac is looked for.
+/// this Mac is looked for. This is the one place that says of a dry run that
+/// nothing was written, whatever the command.
 async fn handle_in(
+  env : Map[String, String],
+  request : @core.Request,
+  db~ : String,
+) -> @core.Answer {
+  match (ToJson::to_json(request), answer_in(env, request, db~)) {
+    (_, Refused(..) as refused) => refused
+    ({ "dry_run": True, .. }, answer) =>
+      DryRun(would=ToJson::to_json(answer).stringify())
+    (_, answer) => answer
+  }
+}
+
+///|
+/// What `request` is answered, a dry run as the write would be.
+async fn answer_in(
   env : Map[String, String],
   request : @core.Request,
   db~ : String,

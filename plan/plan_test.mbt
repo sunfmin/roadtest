@@ -114,10 +114,10 @@ test "next answers open undos first, then retests, then the cases not tried, the
     outcome: Untested,
     why: None,
     finding: None,
-    tried: false,
+    recorded: false,
   }
-  let failed = { ..need, outcome: Failed, tried: true, }
-  let passed = { ..need, outcome: Passed, tried: true, }
+  let failed = { ..need, outcome: Failed, recorded: true, }
+  let passed = { ..need, outcome: Passed, recorded: true, }
   let all : @plan.Now = {
     kind: Full,
     needs: [need],
@@ -198,7 +198,7 @@ test "a case sends to the topic of its area, and one with a flow says how to rec
           outcome: Untested,
           why: None,
           finding: None,
-          tried: false,
+          recorded: false,
         },
       ],
       ways: [],
