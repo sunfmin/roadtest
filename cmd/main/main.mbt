@@ -64,6 +64,15 @@ impl @help.Command for Command with fn help(self) {
         group=by_the_agent,
         text=(
           #|Says what this machine lacks to run `roadtest`, which tests that leaves out, and the fix.
+          #|Run it first on a new host, and when a test could not be done. It opens the store, migrating it, and changes nothing else: it asks for no permission and runs no password command.
+          #|
+          #|It looks for Cua Driver with its two permissions, which flows and pictures need; `macpermit`; a registered device; each device over SSH; a password command where a disturbance would need one; an undo an ended command left halfway; and faults in the project's `roadtest/app.json`.
+          #|
+          #|A test it leaves out is recorded `untested` with that as its reason, never skipped in silence.
+          #|
+          #|## Answers
+          #|
+          #|`{"findings": [{"finding": "…", "leaves_out": "…", "fix": "…"}]}`, empty when nothing is missing. A permission is a person's to grant: ask for all of them at once, each with what it is for, as the fix says.
         ),
         args=[project_arg()],
       )
@@ -73,6 +82,27 @@ impl @help.Command for Command with fn help(self) {
         group=by_the_agent,
         text=(
           #|Registers the real devices tests may touch, each with the tier its person gave it.
+          #|A device that is not registered is never touched. Register one only by its person's word, tier included: ask what may be done to it, and give exactly that. A refusal for the tier is no reason to register the device again with another.
+          #|
+          #|The registrations are in this host's store, never in a repository. A project's files say "the device" and "the far side", and a run says which these are.
+          #|
+          #|## Reaches
+          #|
+          #|- `local`: this Mac itself; no `--address`.
+          #|- `ssh`: another Mac. `ssh` is run with no prompt, so its key and its host key must be accepted already: `ssh -o BatchMode=yes <address> true` ends well by hand first.
+          #|- `usb`: an iPhone, by its identifier. What an iPhone cannot do yet is refused `not_on_iphone`.
+          #|
+          #|## A password
+          #|
+          #|`--password-command` is a command of this machine that prints the device's password, such as `security find-generic-password -w -s <item>`. It is run only when a test must type the password, and what it prints goes through a pipe to the one program that needs it: it is in no argument, no store, no answer and no log. A command that holds the password itself, by `echo`, is refused.
+          #|
+          #|## Answers
+          #|
+          #|- `add` and `remove`: `{"device": {"name", "platform", "tier", "reach", "address", "password_command"}, "changed": true, "undo": ["roadtest device remove spare"]}`. Added again as it is, `"changed": false` and no `undo`. With `--dry-run`, the same and nothing written.
+          #|- `list`: `{"devices": […], "cursor": "…"}`, by name.
+          #|- `check`: `{"name": "spare", "answers": true, "system": "macOS 27.3", "why": null}`; one that is away has `"answers": false` and says `why`, which is no error.
+          #|
+          #|`add` is refused `device_exists` for a name registered otherwise; `remove` is refused `undo_open` while the device is not as it was.
         ),
         args=[
           @help.Arg::positional("verb", help="What to do.", values=[
@@ -138,6 +168,62 @@ impl @help.Command for Command with fn help(self) {
         group=by_the_agent,
         text=(
           #|Reads what the app's repository says to test, `roadtest/app.json`, and names every fault in it.
+          #|Run it after each change to that file. It reads the file and changes nothing.
+          #|
+          #|The file is committed, so it holds no device's name, user or address: a case says `device` or `far`, and a run says which these are. A key it does not know is refused.
+          #|
+          #|## roadtest/app.json
+          #|
+          #|```json
+          #|{
+          #|  "kind": "{const:app_kind}",
+          #|  "version": {const:app_version},
+          #|  "name": "Example",
+          #|  "platform": "mac",
+          #|  "bundle_id": "com.example.app",
+          #|  "installed": "/Applications/Example.app",
+          #|  "data": ["~/Library/Application Support/Example"],
+          #|  "defaults": ["com.example.app"],
+          #|  "status": ["/Applications/Example.app/Contents/MacOS/example", "status", "--json"],
+          #|  "far_side": true,
+          #|  "users_have": ["1.4.2"],
+          #|  "cases": [
+          #|    {
+          #|      "id": "first-open",
+          #|      "area": "first_use",
+          #|      "on": "both",
+          #|      "situation": "no data on either side, the app just installed",
+          #|      "expected": "the far side lists this device within 10 s"
+          #|    },
+          #|    {"id": "printing", "area": "main", "does_not_apply": "the app prints nothing"}
+          #|  ],
+          #|  "figures": [
+          #|    {"name": "frames", "path": "stream.frames", "unit": "frames/s", "better": "higher", "on": "far", "per_second": true}
+          #|  ],
+          #|  "floors": [{"figure": "frames", "at_least": 30}]
+          #|}
+          #|```
+          #|
+          #|- `kind`, `version`, `name`, `platform` (`mac` or `iphone`) and `bundle_id` are needed; so is `installed` on a Mac: `/Applications/<name>.app`, or under `~/Applications/`.
+          #|- `data`: the directories the app's data is in, each its own alone and under `~/`: `state aside` moves them away whole, so one that others share is refused. `defaults`: its defaults domains.
+          #|- `status`: the program that answers the app's status, and its arguments. Left out, the app is judged by its windows alone, and the run says so.
+          #|- `far_side`: `true` for an app that works between two devices; `false` when left out.
+          #|- `users_have`: the versions users have, which it is upgraded from.
+          #|- `cases`: each with an `id` of letters, digits, `-`, `_` and `.`, its `area`, where it is played (`on`, `device` when left out), its `situation` and what is `expected`. One that does not apply says why in `does_not_apply`, and that is in the report.
+          #|- `figures`: numbers to measure from the status, beside `launch`, `cpu` and `memory`: a `name`, its `path` in the status's JSON (names or indexes joined by dots), its `unit`, whether `lower` or `higher` is `better`, where it is read (`on`), and `per_second` for a counter, whose increase a second is the figure.
+          #|- `floors`: limits on figures, whatever the last release did: `at_least`, `at_most` or both, whole numbers.
+          #|
+          #|The areas:
+          #|
+          #|{table:area}
+          #|
+          #|Where a case is played:
+          #|
+          #|{table:side}
+          #|
+          #|## Answers
+          #|
+          #|`{"project": "<its directory>", "app": {…}}`, the file as read. It is refused `no_project` where there is no such file, and `bad_project` with one fault for each thing wrong.
         ),
         args=[
           @help.Arg::positional("verb", help="What to do.", values=[
@@ -271,6 +357,18 @@ impl @help.Command for Command with fn help(self) {
         group=by_the_agent,
         text=(
           #|Lists the open undos, or puts back what commands changed on devices, last first.
+          #|Every change to a device writes its way back to the store before it is made, with what the device was before. The undo stays open until the device was read again and found as it was.
+          #|
+          #|Run `undo all` when a command is refused `undo_open`, when a test died halfway, and before a run ends. It does the last change first. One that cannot be done stays open and says why, and the others go on. It is safe to run again: a device already as it was is left alone, and a kept copy is deleted only once the original is back and verified. An undo whose command is still at work is left to that command.
+          #|
+          #|An open undo is one of:
+          #|
+          #|{table:undo}
+          #|
+          #|## Answers
+          #|
+          #|- `list`: `{"undos": [{"id": "3", "device": "spare", "what": "the app's data is aside", "state": "kept", "problem": null, "at": "…"}], "cursor": "…"}`, the next to be done first.
+          #|- `all`: `{"done": […], "left": […]}`. Read `left`: what is there is still not as it was, `problem` saying why the last try failed. That exits 0 too.
         ),
         args=[
           @help.Arg::positional("verb", help="What to do.", values=[
@@ -315,6 +413,33 @@ impl @help.Command for Command with fn help(self) {
         group=by_the_agent,
         text=(
           #|Checks, plays or records a flow: a file of steps, each checked by its result.
+          #|A flow is `roadtest/flows/<name>.flow` of the project. `check` reads the files and plays nothing. `play` plays one on the open run's device, reading `far` checks on its far side. `record` plays the steps it is given on stdin, and adds those that passed to the end of the flow's file.
+          #|
+          #|## The file
+          #|
+          #|```text
+          #|{const:flow_example}
+          #|```
+          #|
+          #|One act a line, and under it one or more lines `then CHECK`: an act with none is refused before anything is played. A `#` begins a comment. A word with a space goes in double quotes, with `\"`, `\\` and `\n` inside. `NAME` is a control's identifier or, when none has it, its label.
+          #|
+          #|- Acts: `press NAME`, `pick NAME CHOICE` (of a list), `set NAME VALUE` (a field or slider, whatever it held), `type NAME TEXT` (added where the cursor is), `type-secret NAME` (the device's password, from its `--password-command`, into a password field only), `key cmd+shift+s` with `in NAME` when it is for one control, and `wait-until CHECK`, which only waits.
+          #|- Checks: `value NAME VALUE` (a switch is `on` or `off`), `see TEXT`, `gone TEXT`, `usable NAME`, `unusable NAME`, `status FIELD VALUE` (a field of the app's status, as `link.state` or `links.0.state`). `far` before one reads it on the far side.
+          #|- `see` wants one whole text, since "Not connected" holds "connected"; `…` at its start or end lets the rest be anything. `gone` wants the text in no text at all, not even as a part.
+          #|- `within 800ms`, `10s` or `2m` at the end of a line is its limit, {const:flow_usual} ms when not given: for an act, until its control is there and usable; for a check, from the moment the act was sent.
+          #|
+          #|## The answer
+          #|
+          #|`outcome` is `passed`, `failed` or `untested`, and `steps` has each step with its outcome and its time in ms. The first that does not pass ends the flow; those after it are `not_played`. A step that passed with a `note` wanted what was so already.
+          #|
+          #|A failed step says `likelier` first, `script` or `app`, and `because`; then `failure` and what was `seen`:
+          #|
+          #|- `not_found`, `found_twice`, `disabled`, `covered` (a dialog nobody answered lies over it), `not_secure` (a secret for a field that shows it) and `refused` (by the driver): the act was not sent.
+          #|- `not_so`: it was sent, and what must then be true was not in its time. `no_status`: the project's status command failed. `not_running`: the app is not.
+          #|
+          #|`evidence` has what was taken at once of each device (`roadtest evidence --help`).
+          #|
+          #|Steps are played with the app where it is, behind the person's windows. One that the driver can only send in front takes the front of a `free` device; on an `own` one it waits until keyboard and mouse have been idle, and is `untested` when that takes too long.
         ),
         args=[
           @help.Arg::positional("verb", help="What to do.", values=[
@@ -339,6 +464,11 @@ impl @help.Command for Command with fn help(self) {
         group=by_the_agent,
         text=(
           #|Takes a quick series of pictures, and the app's status, from every device of a case.
+          #|`flow play` does it itself at a failure; use this for what you saw by hand, at the moment you saw it. A finding needs the paths it answers.
+          #|
+          #|For each device it answers `pictures`, their paths on this host, and `texts`, every text the windows showed, and `status`, or `no_status` with the reason. `without` says why pictures are missing: none is taken while a window has a password field.
+          #|
+          #|Pictures show a real Mac. They stay in the data directory beside the store: copy none into a repository.
         ),
         args=[
           @help.Arg::positional("verb", help="What to do.", values=[
@@ -361,7 +491,11 @@ impl @help.Command for Command with fn help(self) {
         "measure",
         group=by_the_agent,
         text=(
-          #|Measures the app beside its bare line, and compares its figures with another version's.
+          #|Measures the app on the open run's devices. A repeat takes CPU from the change in CPU time of every process, and resident memory at the end. Launch is the time to the first window, measured only when the app was closed on a free Mac. An app already running stays running.
+          #|
+          #|The built-in figures are `launch` (ms), `cpu` (%) and `memory` (KiB). The far side's start with `far.`. A project's `figures` in `roadtest/app.json` may also name numbers in its status, for example `[{"name":"rate","path":"links.0.frames","unit":"frames/s","better":"higher","per_second":true}]`. Names and indexes from zero are joined by dots. Use `lower` or `higher`, and `on` of `device` (the default), `far` or `both`. Leave out `per_second` for a reading as it stands. Floors give a `figure` and its `at_most` or `at_least` in the same whole units.
+          #|
+          #|Compares the medians with the last release in `roadtest/releases/`. Each version needs at least three repeats. The margin is the greater of their spreads from least to greatest. A floor holds even without a margin. The devices must be the same. The bare line, taken in the same minute, must be of the same kind, with ping p50, p95 and SSH speed each within a fifth of the smaller reading. Otherwise the answer is `not_comparable` with the reason.
         ),
         args=[
           @help.Arg::positional("verb", help="What to do.", values=[
@@ -370,15 +504,15 @@ impl @help.Command for Command with fn help(self) {
           ]),
           @help.Arg::option(
             "seconds",
-            help="How long each repeat measures.",
+            help="Seconds per repeat, at least 1. Allow at most 45 seconds across all repeats.",
             value_name="N",
-            default="20",
+            default="6",
             field=Whole,
             verbs=["take"],
           ),
           @help.Arg::option(
             "repeat",
-            help="How many times, which the margin comes from.",
+            help="How many repeats, from 1 to 20. Fewer than 3 give no margin.",
             value_name="N",
             default="5",
             field=Whole,
@@ -386,8 +520,9 @@ impl @help.Command for Command with fn help(self) {
           ),
           @help.Arg::option(
             "against",
-            help="The version to compare with.",
+            help="The release to compare with, or `last` for the latest earlier release.",
             value_name="VERSION",
+            default="last",
             field=Text,
             verbs=["compare"],
           ),
@@ -565,7 +700,15 @@ fn manual() -> @help.Help[Command] {
       Db,
       Help,
     ],
-  ).table("refusal", @core.Refusal::all())
+  )
+  .table("refusal", @core.Refusal::all())
+  .table("area", @project.Area::all())
+  .table("side", @project.Side::all())
+  .table("undo", [@journal.State::Halfway, Kept])
+  .constant("app_kind", @project.kind)
+  .constant("app_version", @project.VERSION)
+  .constant("flow_example", @flow.example)
+  .constant("flow_usual", @flow.usual)
 }
 
 ///|

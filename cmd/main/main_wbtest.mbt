@@ -1,5 +1,3 @@
-// tide-cli skeleton 54, 025c88743c7e404e: tide-cli upgrade rewrites this file while the hash matches the rest of it; delete this line to keep your edits.
-
 ///|
 /// The binary built for native: the path of its executable.
 async fn binary() -> String {
@@ -58,7 +56,13 @@ async test "doctor answers its findings, exit 0" {
   // The store's directory is made.
   let (code, out, err) = run(["doctor", "--db", "\{root}/data/roadtest.db"])
   assert_eq((code, err), (0, ""))
-  assert_eq(@json.parse(out), { "findings": [] })
+  let answer : @core.Answer = @json.from_json(@json.parse(out))
+  guard answer is Doctor(findings~) else { fail(out) }
+  // What this host lacks differs; a new store has no device on any.
+  assert_true(
+    findings.iter().any(lack => lack.finding == "no device is registered"),
+    msg=out,
+  )
 }
 
 ///|

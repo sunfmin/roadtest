@@ -16,7 +16,9 @@ test "a request is its command under `command`" {
 
 ///|
 test "an answer is its fields alone, and reads back" {
-  let found = @core.Answer::Doctor(findings=[{ finding: "f", leaves_out: "o", fix: "x", }])
+  let found = @core.Answer::Doctor(findings=[
+    { finding: "f", leaves_out: "o", fix: "x", },
+  ])
   assert_eq(
     ToJson::to_json(found).stringify(),
     "{\"findings\":[{\"finding\":\"f\",\"leaves_out\":\"o\",\"fix\":\"x\"}]}",

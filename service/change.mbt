@@ -94,7 +94,7 @@ priv struct Change {
   /// What is changed, as a person reads it: "the app's data is aside".
   what : String
   /// Reads what is changed: the same answer before and after says it is as
-  /// it was.
+  /// it was. It exits 0 whatever it finds.
   read : Array[String]
   /// Puts it back.
   back : Array[String]

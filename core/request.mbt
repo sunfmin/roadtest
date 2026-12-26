@@ -287,9 +287,9 @@ pub impl @json.FromJson for Request with fn from_json(json, path) {
     ("evidence", Some("take")) =>
       Evidence(Take, device=fields.need("device"), far=fields.optional("far"), count=fields.or("count", 5), project=fields.optional("project"))
     ("measure", Some("take")) =>
-      Measure(Take(seconds=fields.or("seconds", 20), repeat=fields.or("repeat", 5)), project=fields.optional("project"))
+      Measure(Take(seconds=fields.or("seconds", 6), repeat=fields.or("repeat", 5)), project=fields.optional("project"))
     ("measure", Some("compare")) =>
-      Measure(Compare(against=fields.need("against")), project=fields.optional("project"))
+      Measure(Compare(against=fields.or("against", "last")), project=fields.optional("project"))
     ("finding", Some("add")) => Finding(Add(from=fields.or("from", "-")))
     ("finding", Some("list")) => Finding(List)
     ("finding", Some("show")) => Finding(Show(id=fields.need("id")))

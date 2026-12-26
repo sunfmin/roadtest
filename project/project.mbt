@@ -127,13 +127,24 @@ pub struct Case {
 }
 
 ///|
+/// `text`, or none when it is empty.
+fn said(text : String) -> String? {
+  if text == "" {
+    None
+  } else {
+    Some(text)
+  }
+}
+
+///|
 pub impl ToJson for Case with fn to_json(self) {
   {
     "id": ToJson::to_json(self.id),
     "area": ToJson::to_json(self.area),
     "on": ToJson::to_json(self.on),
-    "situation": ToJson::to_json(self.situation),
-    "expected": ToJson::to_json(self.expected),
+    // One that does not apply may say neither.
+    "situation": @help.nullable(said(self.situation)),
+    "expected": @help.nullable(said(self.expected)),
     "does_not_apply": @help.nullable(self.does_not_apply),
   }
 }

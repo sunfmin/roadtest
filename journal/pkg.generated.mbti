@@ -1,0 +1,52 @@
+// Generated file, DON'T EDIT IT
+package "roadtest/journal"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "roadtest/help",
+}
+
+// Values
+pub fn order(Array[Undo]) -> Array[Undo]
+
+pub fn refusal(Array[Undo], device~ : String, binary~ : String, at_work~ : (Undo) -> Bool) -> (String, String)?
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum State {
+  Halfway
+  Kept
+  Closed
+}
+pub fn State::all() -> Array[Self]
+pub fn State::blocks(Self) -> Bool
+pub fn State::changed(Self, left~ : Bool) -> Self
+pub fn State::read_again(Self, as_it_was~ : Bool) -> Self
+pub impl @json.FromJson for State
+pub impl @json.ToJson for State
+pub impl @help.Table for State
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Undo {
+  id : Int64
+  device : String
+  what : String
+  state : State
+  before : String
+  read : FixedArray[String]
+  back : FixedArray[String]
+  clean : FixedArray[String]
+  password : Bool
+  owner : String
+  problem : String
+  at : String
+}
+pub impl @json.FromJson for Undo
+pub impl @json.ToJson for Undo
+
+// Type aliases
+
+// Traits

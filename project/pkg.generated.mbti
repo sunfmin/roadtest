@@ -27,6 +27,7 @@ pub struct App {
   data : Array[String]
   defaults : Array[String]
   status : Array[String]
+  figures : Array[StatusFigure]
   far_side : Bool
   users_have : Array[String]
   cases : Array[Case]
@@ -65,8 +66,8 @@ pub impl @json.ToJson for Case
 #derive(Eq, @debug.Debug)
 pub struct Floor {
   figure : String
-  at_least : Double?
-  at_most : Double?
+  at_least : Int32?
+  at_most : Int32?
 }
 pub impl @json.ToJson for Floor
 
@@ -79,6 +80,17 @@ pub(all) enum Side {
 pub fn Side::all() -> Array[Self]
 pub impl @json.ToJson for Side
 pub impl @help.Table for Side
+
+#derive(Eq, @debug.Debug)
+pub struct StatusFigure {
+  name : String
+  path : String
+  unit : String
+  better : String
+  on : Side
+  per_second : Bool
+}
+pub impl @json.ToJson for StatusFigure
 
 // Type aliases
 

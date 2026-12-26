@@ -1,0 +1,127 @@
+///|
+/// A whole file, `more` added to its fields or in place of them.
+fn file(more : Map[String, Json]) -> String {
+  let fields : Map[String, Json] = {
+    "kind": "roadtest.app",
+    "version": 1,
+    "name": "Example",
+    "platform": "mac",
+    "bundle_id": "com.example.app",
+    "installed": "/Applications/Example.app",
+    "data": ["~/Library/Application Support/Example"],
+    "defaults": ["com.example.app"],
+    "status": ["example", "status", "--json"],
+    "far_side": true,
+    "users_have": ["1.0"],
+    "cases": [
+      {
+        "id": "first-open",
+        "area": "first_use",
+        "on": "both",
+        "situation": "no data",
+        "expected": "the welcome window",
+      },
+      { "id": "phone", "area": "main", "does_not_apply": "it has none" },
+    ],
+    "floors": [{ "figure": "launch_ms", "at_most": 1500 }],
+  }
+  for key, value in more {
+    fields[key] = value
+  }
+  Json::object(fields).stringify()
+}
+
+///|
+/// The faults of the file with `more`.
+fn faults(more : Map[String, Json]) -> Array[String] {
+  match @project.App::read(file(more)) {
+    Ok(_) => []
+    Err(faults) => faults
+  }
+}
+
+///|
+test "a whole file is read, and written as it was" {
+  guard @project.App::read(file({})) is Ok(app) else { fail(faults({}).join("; ")) }
+  assert_eq(app.cases.length(), 2)
+  assert_eq(app.cases[1].does_not_apply, Some("it has none"))
+  let written = ToJson::to_json(app).stringify()
+  guard @project.App::read(written) is Ok(again) else { fail(written) }
+  assert_eq(again, app)
+}
+
+///|
+test "the project's files hold no device's name, user or address: a key that would name one is refused" {
+  for key in ["device", "far", "address", "user", "password_command"] {
+    let found = faults(Map([(key, Json::string("somebody@somewhere"))]))
+    assert_eq(found.length(), 1)
+    assert_true(found[0].contains("there is no `\{key}`"), msg=found[0])
+  }
+  let found = faults({
+    "cases": [
+      {
+        "id": "a",
+        "area": "main",
+        "on": "a-mac",
+        "situation": "s",
+        "expected": "e",
+      },
+    ],
+  })
+  assert_eq(found, [
+    "roadtest/app.json: `cases` 1: `on` is one of `device`, `far`, `both`, not `a-mac`",
+  ])
+}
+
+///|
+test "every fault is named at once" {
+  let found = faults({
+    "platform": "watch",
+    "bundle_id": "x y",
+    "far_side": "yes",
+    "cases": [{ "id": "a", "area": "main" }],
+    "floors": [{ "figure": "f" }],
+  })
+  // The case lacks its situation and what should be seen.
+  assert_eq(found.length(), 6)
+}
+
+///|
+test "data that others share, or that is not under the home, is refused: a test moves it away whole" {
+  for
+    at in [
+      "~", "~/", "/", "/Library/Application Support/Example", "~/Library", "~/Library/Application Support",
+      "~/library/Caches", "~/Library/Application Support/", "~/Documents", "~/.config",
+      "~/.ssh", "~/Library/Application Support/../..", "~/a//b", "Example",
+    ] {
+    assert_eq(faults({ "data": [Json::string(at)] }).length(), 1, msg=at)
+  }
+  for at in ["~/.example", "~/Library/Containers/com.example.app"] {
+    assert_eq(faults({ "data": [Json::string(at)] }), [], msg=at)
+  }
+}
+
+///|
+test "defaults of the system and an app outside Applications are refused" {
+  for domain in ["NSGlobalDomain", "com.apple.finder", "-g"] {
+    assert_eq(faults({ "defaults": [Json::string(domain)] }).length(), 1)
+  }
+  for
+    at in ["/tmp/Example.app", "/Applications/../x.app", "/Applications/.app/"] {
+    assert_eq(faults({ "installed": Json::string(at) }).length(), 1, msg=at)
+  }
+}
+
+///|
+test "a file of another version, or that is not JSON, says so alone" {
+  assert_eq(faults({ "version": 2, "new": 1 }), [
+    "`roadtest/app.json` is of version 2, and this `roadtest` reads 1",
+  ])
+  assert_true(@project.App::read("{") is Err([_]))
+}
+
+///|
+test "an app on one device has five areas to cover, one between two all seven" {
+  assert_eq(@project.Area::required(far_side=false).length(), 5)
+  assert_eq(@project.Area::required(far_side=true).length(), 7)
+}

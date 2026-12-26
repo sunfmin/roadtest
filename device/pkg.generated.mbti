@@ -8,10 +8,22 @@ import {
 }
 
 // Values
+pub fn quoted(String) -> String
 
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Act {
+  Read
+  Connect
+  Install
+  Play
+  RemoveApp
+  MoveData
+  Disturb(Condition)
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) enum Condition {
   NetworkOff
@@ -25,6 +37,28 @@ pub fn Condition::all() -> Array[Self]
 pub impl @json.FromJson for Condition
 pub impl @json.ToJson for Condition
 pub impl @help.Table for Condition
+
+#derive(Eq, @debug.Debug)
+pub struct Device {
+  name : String
+  platform : Platform
+  tier : Tier
+  reach : Reach
+  address : String?
+  password_command : String?
+}
+pub fn Device::add_command(Self, String) -> String
+pub fn Device::new(name~ : String, platform~ : Platform, tier~ : Tier, reach~ : Reach, address~ : String?, password_command~ : String?) -> Result[Self, Array[(String, String)]]
+pub fn Device::refusal(Self, Act) -> (String, String)?
+pub impl @json.FromJson for Device
+pub impl @json.ToJson for Device
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Permit {
+  Now
+  WhenIdle
+  Never
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Platform {
@@ -54,6 +88,7 @@ pub(all) enum Tier {
   Own
 }
 pub fn Tier::all() -> Array[Self]
+pub fn Tier::permits(Self, Act) -> Permit
 pub impl @json.FromJson for Tier
 pub impl @json.ToJson for Tier
 pub impl @help.Table for Tier

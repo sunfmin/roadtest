@@ -1,5 +1,3 @@
-// tide-cli skeleton 54, f3ab626d6cfd440c: tide-cli upgrade rewrites this file while the hash matches the rest of it; delete this line to keep your edits.
-
 ///|
 /// What the real binary answers `args` alone, no `--json` added: its exit
 /// code, stdout and stderr. Its own, not `run`'s, so it compiles beside a
@@ -17,9 +15,17 @@ async fn in_words(args : Array[String]) -> (Int32, String, String) {
 }
 
 ///|
-async test "doctor answers in words, its findings none" {
+async test "an empty list is answered in words" {
   with_store(db => {
-    assert_eq(in_words(["doctor", "--db", db]), (0, "nothing to fix\n", ""))
+    for
+      args, words in {
+        "device list": "no device is registered\n",
+        "undo list": "no undo is open\n",
+        "undo all": "nothing to put back\n",
+      } {
+      let args = args.split(" ").map(word => word.to_owned()).collect()
+      assert_eq(in_words([..args, "--db", db]), (0, words, ""))
+    }
   })
 }
 

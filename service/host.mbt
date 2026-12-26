@@ -115,6 +115,15 @@ async fn piped(
   stdin : Bytes,
   env : Map[String, String],
 ) -> Ran {
+  // A name is looked for on the `PATH` given, not on this process's.
+  let program = if argv[0].contains("/") {
+    argv[0]
+  } else {
+    match found(argv[0], env) {
+      Some(path) => path
+      None => return { code: 127, out: "", err: "", }
+    }
+  }
   let (input, feed) = @process.write_to_process()
   let mut ran = { code: 127, out: "", err: "", }
   @async.with_task_group(group => {
@@ -126,7 +135,7 @@ async fn piped(
       }
     })
     let done = @process.run(
-      argv[0],
+      program,
       argv[1:],
       stdin=Shared(input),
       stdout=Collect,
@@ -211,10 +220,17 @@ async fn World::password(self : World, device : @device.Device) -> Secret {
 ///|
 /// Whether a program `name` is on this process's `PATH`.
 async fn World::has(self : World, name : String) -> Bool {
-  for dir in self.env.get("PATH").unwrap_or("").split(":") {
-    if dir != "" && (@fs.can_execute("\{dir}/\{name}") catch { _ => false }) {
-      return true
+  found(name, self.env) is Some(_)
+}
+
+///|
+/// Where `name` is on the `PATH` of `env`.
+async fn found(name : String, env : Map[String, String]) -> String? {
+  for dir in env.get("PATH").unwrap_or("").split(":") {
+    let path = "\{dir}/\{name}"
+    if dir != "" && (@fs.can_execute(path) catch { _ => false }) {
+      return Some(path)
     }
   }
-  false
+  None
 }

@@ -46,6 +46,12 @@ pub(all) enum Refusal {
   NoProject
   /// The file that describes the app has faults.
   BadProject
+  /// The command needs an open run, and there is none.
+  NoRun
+  /// The project has no flow of that name, or the name is none.
+  NoFlow
+  /// A flow has faults, and nothing of it was played.
+  BadFlow
 }
 
 ///|
@@ -67,6 +73,9 @@ pub fn Refusal::all() -> Array[Refusal] {
     NoPassword,
     NoProject,
     BadProject,
+    NoRun,
+    NoFlow,
+    BadFlow,
   ]
 }
 
@@ -88,6 +97,9 @@ pub impl @help.Table for Refusal with fn code(self) {
     NoPassword => "no_password"
     NoProject => "no_project"
     BadProject => "bad_project"
+    NoRun => "no_run"
+    NoFlow => "no_flow"
+    BadFlow => "bad_flow"
   }
 }
 
@@ -120,6 +132,11 @@ pub impl @help.Table for Refusal with fn help(self) {
     NoProject => "There is no `roadtest/app.json` where the project should be."
     BadProject =>
       "The project's `roadtest/app.json` is not as `project --help` says; each fault is named."
+    NoRun => "The command works on the open run's devices, and no run is open."
+    NoFlow =>
+      "The project has no `roadtest/flows/<name>.flow`, or the name is not of letters, digits, `-` and `_`."
+    BadFlow =>
+      "A flow has faults, each named with its line: nothing of it was played."
   }
 }
 
@@ -167,6 +184,12 @@ pub(all) enum Answer {
   )
   /// `project check`: where the project is, and its app, JSON as text.
   Project(dir~ : String, app~ : String)
+  /// `flow check`: each flow with its number of steps, JSON as text.
+  FlowsChecked(flows~ : String)
+  /// `flow play` and `record`: what became of each step, JSON as text.
+  FlowPlayed(played~ : String)
+  /// `evidence take`: what was taken of each device, JSON as text.
+  EvidenceTaken(evidence~ : String)
   /// `undo list`: the open undos, the next to be done first.
   Undos(undos~ : FixedArray[@journal.Undo], cursor~ : String)
   /// `undo all`: the undos it did, and those still open.
@@ -220,6 +243,9 @@ pub fn Refusal::exit_code(
     NoPassword => ExitCode::new(14)
     NoProject => ExitCode::new(15)
     BadProject => ExitCode::new(16)
+    NoRun => ExitCode::new(17)
+    NoFlow => ExitCode::new(18)
+    BadFlow => ExitCode::new(19)
   }
 }
 

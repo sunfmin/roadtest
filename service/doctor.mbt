@@ -37,7 +37,7 @@ async fn answer_doctor(world : World, project~ : String?) -> @core.Answer {
       })
     }
   }
-  world.project(project) |> ignore catch {
+  (world.project(project) |> ignore) catch {
     // A directory that is no project is nothing wrong until one is named.
     Refuse(Refused(faults~, ..)) if project is Some(_) ||
       faults.iter().any(fault => fault.code is BadProject) =>

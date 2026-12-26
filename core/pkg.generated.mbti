@@ -6,6 +6,7 @@ import {
   "moonbitlang/core/json",
   "roadtest/device",
   "roadtest/help",
+  "roadtest/journal",
   "roadtest/run",
 }
 
@@ -21,13 +22,23 @@ pub fn[T : @json.FromJson] optional_from(@json.Json?, @json.DecodeContext) -> T?
 // Types and methods
 #derive(Eq, @debug.Debug)
 pub(all) enum Answer {
-  Doctor(findings~ : FixedArray[Finding])
+  Doctor(findings~ : FixedArray[Lack])
   Changes(changes~ : FixedArray[String], cursor~ : String)
   Exported(store~ : String)
   Refused(error~ : String, faults~ : FixedArray[Fault])
+  DeviceSet(device~ : @device.Device, changed~ : Bool, undo~ : FixedArray[String])
+  Devices(devices~ : FixedArray[@device.Device], cursor~ : String)
+  DeviceChecked(name~ : String, answers~ : Bool, system~ : String?, why~ : String?)
+  Project(dir~ : String, app~ : String)
+  FlowsChecked(flows~ : String)
+  FlowPlayed(played~ : String)
+  EvidenceTaken(evidence~ : String)
+  Undos(undos~ : FixedArray[@journal.Undo], cursor~ : String)
+  Undone(done~ : FixedArray[@journal.Undo], left~ : FixedArray[@journal.Undo])
 }
 pub fn Answer::exit_code(Self) -> ExitCode
 pub fn Answer::refuse(Refusal, String, String) -> Self
+pub fn Answer::refuse_all(Array[Fault]) -> Self
 pub fn Answer::usage(String, command? : String) -> Self
 pub fn Answer::words(Self) -> String
 pub impl @json.FromJson for Answer
@@ -75,14 +86,6 @@ pub impl @json.FromJson for Fault
 pub impl @json.ToJson for Fault
 
 #derive(Eq, @debug.Debug)
-pub(all) struct Finding {
-  finding : String
-  fix : String
-}
-pub impl @json.FromJson for Finding
-pub impl @json.ToJson for Finding
-
-#derive(Eq, @debug.Debug)
 pub(all) enum FindingVerb {
   Add(from~ : String)
   List
@@ -98,6 +101,15 @@ pub(all) enum FlowVerb {
   Play
   Record
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Lack {
+  finding : String
+  leaves_out : String
+  fix : String
+}
+pub impl @json.FromJson for Lack
+pub impl @json.ToJson for Lack
 
 #derive(Eq, @debug.Debug)
 pub(all) enum MeasureVerb {
@@ -118,6 +130,18 @@ pub(all) enum Refusal {
   CursorExpired
   NotBuilt
   Failed
+  UnknownDevice
+  DeviceExists
+  TierForbids
+  UndoOpen
+  Unreachable
+  NotOnIphone
+  NoPassword
+  NoProject
+  BadProject
+  NoRun
+  NoFlow
+  BadFlow
 }
 pub fn Refusal::all() -> Array[Self]
 pub fn Refusal::exit_code(Self) -> ExitCode
