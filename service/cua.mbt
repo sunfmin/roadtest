@@ -27,9 +27,9 @@ fn World::cua(self : World, device : @device.Device) -> Cua {
 
 ///|
 /// A call the driver did not carry out: its own code, what it said, and
-/// whether it says the app must be in front for it.
+/// whether it says the app must be in front for it. `said` is its message.
 priv suberror NotSent {
-  NotSent(code~ : String, why~ : String, front~ : Bool)
+  NotSent(code~ : String, why~ : String, front~ : Bool, said~ : String)
 }
 
 ///|
@@ -75,6 +75,7 @@ async fn Cua::call(
       code="driver_failed",
       why="`cua-driver call \{tool}` exited \{ran.code} and answered no JSON",
       front=false,
+      said="",
     )
   }
   let refused = answer.get("status") is Some(String("refused")) ||
@@ -95,6 +96,11 @@ async fn Cua::call(
     why="the driver refused `\{tool}`: \{code}",
     front=answer.get("escalation") is Some(Object(escalation)) &&
       escalation.get("recommended") is Some(String("foreground")),
+    said=if inner.get("message") is Some(String(message)) {
+      message
+    } else {
+      ""
+    },
   )
 }
 
@@ -182,6 +188,81 @@ fn delivered(
 }
 
 ///|
+/// Brings a window of the app to the front, where it stays.
+async fn Cua::to_front(self : Cua, pid : Int32, window : Int32) -> Unit {
+  self.call("bring_to_front", { "pid": Json(pid), "window_id": Json(window) })
+  |> ignore
+}
+
+///|
+/// Chooses an item of the app's menus in the menu bar, by the titles down to
+/// it, the app staying behind. Answers why it did not, when it did not: the
+/// driver has one code for all of it, and tells them apart in words only.
+async fn Cua::menu(
+  self : Cua,
+  pid : Int32,
+  window : Int32,
+  path : FixedArray[String],
+) -> (@flow.Failure, String)? {
+  let args = {
+    "pid": Json(pid),
+    "window_id": Json(window),
+    "path": Json(path.iter().map(title => Json(title)).collect()),
+  }
+  (self.call("invoke_menu", args) |> ignore) catch {
+    NotSent(
+      code="menu_path_unavailable"
+      | "background_unavailable",
+      said~,
+      why~,
+      ..
+    ) => {
+      let failure : @flow.Failure = if said.contains(" is disabled") {
+        Disabled
+      } else if said.contains(" is ambiguous") {
+        FoundTwice
+      } else if said.contains(" was not found ") {
+        NotFound
+      } else {
+        Refused
+      }
+      return Some((failure, if said == "" { why } else { said }))
+    }
+    error => raise error
+  }
+  None
+}
+
+///|
+/// Presses the app's status item, or an item of its open menu that has a menu
+/// of its own. The driver sends to neither from behind.
+///
+/// Opening a menu blocks the app, so the driver's press runs out of time and
+/// it answers a failure though the menu is open: read what is open instead.
+/// Answers whether the driver says it was sent.
+async fn Cua::open(self : Cua, pid : Int32, entry : @flow.Entry) -> Bool {
+  let args = { "element_token": Json(entry.token) }
+  (self.call("click", delivered(args, Front, pid, entry.window)) |> ignore) catch {
+    NotSent(code="driver_failed", ..) => return false
+    error => raise error
+  }
+  true
+}
+
+///|
+/// Chooses an item of an open menu.
+async fn Cua::choose(self : Cua, pid : Int32, entry : @flow.Entry) -> Unit {
+  let args = { "element_token": Json(entry.token), "action": "pick" }
+  self.call("click", delivered(args, Front, pid, entry.window)) |> ignore
+}
+
+///|
+/// Closes whatever menu the app has open.
+async fn Cua::close_menu(self : Cua, pid : Int32, window : Int32) -> Unit {
+  self.key(pid, window, None, [], "escape", Behind)
+}
+
+///|
 /// Presses a control. In front, the driver gives the screen back after.
 async fn Cua::press(
   self : Cua,
@@ -204,11 +285,7 @@ async fn Cua::set(
   delivery : Delivery,
 ) -> Unit {
   if delivery is Front {
-    self.call("bring_to_front", {
-      "pid": Json(pid),
-      "window_id": Json(control.window),
-    })
-    |> ignore
+    self.to_front(pid, control.window)
   }
   self.call("set_value", {
     "element_token": Json(control.token),
@@ -293,6 +370,7 @@ async fn Cua::picture(self : Cua, pid : Int32, window : Int32) -> Bytes {
       code="no_picture",
       why="the driver answered no picture of the window",
       front=false,
+      said="",
     )
   }
   @base64.decode(text)

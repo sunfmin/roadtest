@@ -240,6 +240,7 @@ test "a field of the status is read by its path, a list's by its index" {
     so: false,
     seen: "the status has no `links.1.state`",
     there: false,
+    greyed: false,
   })
 }
 
@@ -301,5 +302,86 @@ test "a text that never comes is not blamed on the flow alone" {
     @flow.Screen::read([window([])]),
     Unread("none"),
   )
-  assert_eq(seen, { so: false, seen: "no text is \"Up\"", there: true, })
+  assert_eq(seen, {
+    so: false,
+    seen: "no text is \"Up\"",
+    there: true,
+    greyed: false,
+  })
+}
+
+///|
+/// A status item with its menu open, as the driver writes it beside a window:
+/// the icon hangs from nothing, and the menu lies between it and its items.
+fn with_status_item(id : Int32) -> @flow.Reading {
+  guard element(10, "AXMenuBarItem", "Sm", subrole="AXMenuExtra")
+    is Object(icon) else {
+    abort("no object")
+  }
+  icon["description"] = "Sample status"
+  window(
+    [
+      element(1, "AXButton", "Pause", parent=0),
+      Json(icon),
+      element(11, "AXMenu", "", parent=10),
+      element(12, "AXMenuItem", "Pause", parent=11),
+      element(13, "AXMenuItem", "Later", parent=11, enabled=false),
+      element(14, "AXMenuItem", "Twin", parent=11),
+      element(15, "AXMenuItem", "Twin", parent=11),
+      element(16, "AXMenuItem", "More", parent=11),
+      element(17, "AXMenu", "", parent=16),
+      element(18, "AXMenuItem", "Deep…", parent=17),
+    ],
+    id~,
+  )
+}
+
+///|
+test "a status item's menu is no part of a window, and each of its items is found by its title" {
+  // Two windows: the driver lists the icon with each.
+  let screen = @flow.Screen::read([with_status_item(7), with_status_item(8)])
+  assert_false(so(screen, See("Later")))
+  guard screen.status_item() is Entry(icon) else { fail("no icon") }
+  assert_eq((icon.index, icon.window), (10, 7))
+  let item = (parent, name) => {
+    match screen.item(parent, name) {
+      Entry(entry) => entry.token
+      NoEntry(failure, _) => failure.code()
+    }
+  }
+  assert_eq(item(icon, "Pause"), "s0000002a:12")
+  assert_eq(item(icon, "Later"), "disabled")
+  assert_eq(item(icon, "Twin"), "found_twice")
+  assert_eq(item(icon, "Deep…"), "not_found")
+  guard screen.item(icon, "More") is Entry(more) else { fail("no More") }
+  assert_true(screen.is_open(more))
+  assert_eq(item(more, "Deep..."), "s0000002a:18")
+}
+
+///|
+test "a status item the driver cannot read is out of its reach, and not missing" {
+  guard @flow.Screen::read([]).status_item() is NoEntry(OutOfReach, _) else {
+    fail("not out of reach")
+  }
+  guard @flow.Screen::read([window([])]).status_item() is NoEntry(NotFound, _) else {
+    fail("not missing")
+  }
+}
+
+///|
+test "what rests on a disabled control says so, since the app may only be behind" {
+  let screen = @flow.Screen::read([
+    window([
+      element(1, "AXButton", "Grey", parent=0, enabled=false),
+      element(2, "AXButton", "Go", parent=0),
+    ]),
+  ])
+  let greyed = (check : @flow.Check) => {
+    check.judge(screen, Unread("none")).greyed
+  }
+  assert_true(greyed(Unusable("Grey")))
+  assert_true(greyed(Usable("Grey")))
+  assert_false(greyed(Unusable("Go")))
+  assert_false(greyed(Usable("Go")))
+  assert_false(greyed(Usable("Nowhere")))
 }

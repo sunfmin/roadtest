@@ -20,6 +20,9 @@ pub(all) enum Failure {
   NotRunning
   /// The app's status could not be read.
   NoStatus
+  /// The driver has no way to it as the app is now. That says nothing of the
+  /// app, and is never a pass.
+  OutOfReach
 }
 
 ///|
@@ -35,6 +38,7 @@ pub fn Failure::code(self : Failure) -> String {
     NotSo => "not_so"
     NotRunning => "not_running"
     NoStatus => "no_status"
+    OutOfReach => "out_of_reach"
   }
 }
 
@@ -201,6 +205,74 @@ pub fn Screen::find(self : Screen, name : String, need : Need) -> Found {
 }
 
 ///|
+/// One entry of the menu bar's right side, or why it is none, in words.
+#derive(Eq, Debug)
+pub(all) enum FoundEntry {
+  Entry(Entry)
+  NoEntry(Failure, String)
+}
+
+///|
+/// The app's status item. One that is not among what the driver reads is out
+/// of its reach: an app that shows no window cannot be read at all.
+pub fn Screen::status_item(self : Screen) -> FoundEntry {
+  let icons = self.entries.iter().filter(entry => entry.under is None).collect()
+  match icons {
+    [icon] => Entry(icon)
+    [] =>
+      if self.windows.length() == 0 {
+        NoEntry(
+          OutOfReach,
+          "the app shows no window, and the driver reads a status item only beside one",
+        )
+      } else {
+        NoEntry(NotFound, "the app has no status item")
+      }
+    _ => NoEntry(FoundTwice, "the app has \{icons.length()} status items")
+  }
+}
+
+///|
+/// Whether the menu of `parent` is open.
+pub fn Screen::is_open(self : Screen, parent : Entry) -> Bool {
+  self.entries.iter().any(entry => entry.under == Some(parent.index))
+}
+
+///|
+/// A title as it is compared: three dots are the one sign menus use.
+fn title(text : String) -> String {
+  text.trim().to_owned().replace_all(old="...", new="…")
+}
+
+///|
+/// The item `name` of the open menu of `parent`.
+pub fn Screen::item(self : Screen, parent : Entry, name : String) -> FoundEntry {
+  let items = self.entries
+    .iter()
+    .filter(entry => entry.under == Some(parent.index))
+    .collect()
+  let found = items.filter(entry => {
+    entry.names.iter().any(other => title(other) == title(name))
+  })
+  match found {
+    [item] =>
+      if item.enabled {
+        Entry(item)
+      } else {
+        NoEntry(Disabled, "the menu item \"\{name}\" is disabled")
+      }
+    [] => {
+      let there = items
+        .filter_map(item => item.names.get(0))
+        .map(name => "\"\{name}\"")
+        .join(", ")
+      NoEntry(NotFound, "no menu item \"\{name}\"; there are \{there}")
+    }
+    _ => NoEntry(FoundTwice, "\{found.length()} menu items are \"\{name}\"")
+  }
+}
+
+///|
 /// What was read of one check: whether it is so, what was there instead, and
 /// whether the thing it asks about was there at all.
 #derive(Eq, Debug)
@@ -208,6 +280,9 @@ pub(all) struct Seen {
   so : Bool
   seen : String
   there : Bool
+  /// It rests on a control being disabled, which it may be only because the
+  /// app is behind another.
+  greyed : Bool
 }
 
 ///|
@@ -292,6 +367,7 @@ pub fn Check::judge(self : Check, screen : Screen, status : Status) -> Seen {
               so: false,
               seen: "\"\{name}\" hides its value, which is not read",
               there: true,
+              greyed: false,
             }
           } else {
             let value = control.value.unwrap_or("")
@@ -299,15 +375,22 @@ pub fn Check::judge(self : Check, screen : Screen, status : Status) -> Seen {
               so: same(control, value, wanted),
               seen: "\"\{name}\" is \"\{value}\"",
               there: true,
+              greyed: false,
             }
           }
-        NotOne(_, why) => { so: false, seen: why, there: false, }
+        NotOne(_, why) => { so: false, seen: why, there: false, greyed: false, }
       }
     See(wanted) => {
       // Whether it is there is the question itself, so it is never lacking.
       let texts = screen.texts()
       match texts.search_by(text => fits(text, wanted)) {
-        Some(i) => { so: true, seen: "\"\{texts[i]}\" is shown", there: true, }
+        Some(i) =>
+          {
+            so: true,
+            seen: "\"\{texts[i]}\" is shown",
+            there: true,
+            greyed: false,
+          }
         None => {
           let core = wanted.trim(chars="…").to_lower()
           let like = texts.filter(text => text.to_lower().contains(core))
@@ -316,9 +399,15 @@ pub fn Check::judge(self : Check, screen : Screen, status : Status) -> Seen {
               so: false,
               seen: "no text is \"\{wanted}\"; there is \"\{like[0]}\"",
               there: true,
+              greyed: false,
             }
           } else {
-            { so: false, seen: "no text is \"\{wanted}\"", there: true, }
+            {
+              so: false,
+              seen: "no text is \"\{wanted}\"",
+              there: true,
+              greyed: false,
+            }
           }
         }
       }
@@ -327,42 +416,79 @@ pub fn Check::judge(self : Check, screen : Screen, status : Status) -> Seen {
       let texts = screen.texts()
       match texts.search_by(shown => shown.contains(text)) {
         Some(i) =>
-          { so: false, seen: "\"\{texts[i]}\" is still shown", there: true, }
+          {
+            so: false,
+            seen: "\"\{texts[i]}\" is still shown",
+            there: true,
+            greyed: false,
+          }
         None =>
           if screen.whole {
-            { so: true, seen: "\"\{text}\" is not shown", there: true, }
+            {
+              so: true,
+              seen: "\"\{text}\" is not shown",
+              there: true,
+              greyed: false,
+            }
           } else {
             {
               so: false,
               seen: "the windows were read only in part, so nothing is known to be gone",
               there: false,
+              greyed: false,
             }
           }
       }
     }
     Usable(name) =>
       match screen.find(name, ToUse) {
-        One(_) => { so: true, seen: "\"\{name}\" can be used", there: true, }
+        One(_) =>
+          {
+            so: true,
+            seen: "\"\{name}\" can be used",
+            there: true,
+            greyed: false,
+          }
         NotOne(why, seen) =>
-          { so: false, seen, there: why is (Disabled | Covered), }
+          {
+            so: false,
+            seen,
+            there: why is (Disabled | Covered),
+            greyed: why is Disabled,
+          }
       }
     Unusable(name) =>
       match screen.locate(name, ToUse) {
         One(control) =>
           if control.enabled {
-            { so: false, seen: "\"\{name}\" is not disabled", there: true, }
+            {
+              so: false,
+              seen: "\"\{name}\" is not disabled",
+              there: true,
+              greyed: false,
+            }
           } else {
-            { so: true, seen: "\"\{name}\" is disabled", there: true, }
+            {
+              so: true,
+              seen: "\"\{name}\" is disabled",
+              there: true,
+              greyed: true,
+            }
           }
-        NotOne(_, seen) => { so: false, seen, there: false, }
+        NotOne(_, seen) => { so: false, seen, there: false, greyed: false, }
       }
     Status(path, wanted) =>
       match status {
-        Unread(why) => { so: false, seen: why, there: false, }
+        Unread(why) => { so: false, seen: why, there: false, greyed: false, }
         Read(json) =>
           match at(parsed(json), path) {
             None =>
-              { so: false, seen: "the status has no `\{path}`", there: false, }
+              {
+                so: false,
+                seen: "the status has no `\{path}`",
+                there: false,
+                greyed: false,
+              }
             Some(value) => {
               let value = match value {
                 String(text) => text
@@ -372,6 +498,7 @@ pub fn Check::judge(self : Check, screen : Screen, status : Status) -> Seen {
                 so: value == wanted,
                 seen: "`\{path}` is `\{value}`",
                 there: true,
+                greyed: false,
               }
             }
           }
@@ -434,6 +561,11 @@ pub fn Known::cause(self : Known) -> (Cause, String) {
         Script,
         "the flow answers no dialog here: if none should have come, the app is at fault",
       )
+    OutOfReach =>
+      (
+        Script,
+        "the driver has no way to it as the app is now, which says nothing of the app",
+      )
     NotSecure => (Script, "the name is not a password field's")
     Refused => (Script, "the driver sent nothing to the app")
     Disabled =>
@@ -445,7 +577,7 @@ pub fn Known::cause(self : Known) -> (Cause, String) {
       } else {
         (
           App,
-          "every step before it passed by its result, and the control is still disabled",
+          "every step before it passed by its result, and it is still disabled with the app in front",
         )
       }
     NotSo =>

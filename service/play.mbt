@@ -23,6 +23,11 @@ let patience : Int32 = 120000
 let every : Int32 = 150
 
 ///|
+/// How long an app brought to the front gets to enable what it disables
+/// behind.
+let settle : Int32 = 500
+
+///|
 /// What became of one step.
 priv enum Came {
   Passed
@@ -75,7 +80,7 @@ async fn Side::pid(self : Side) -> Int32 {
 /// Waits until this side's front may be taken: at once on a `free` device; on
 /// an `own` one once its person has left it alone.
 async fn Side::may_front(self : Side) -> Unit {
-  match self.device.tier.permits(Play) {
+  match self.device.tier.permits(Play, agreed=false) {
     Now => ()
     Never =>
       raise Stop(Untested("a `connect` device is only read, never pressed"))
@@ -93,6 +98,124 @@ async fn Side::may_front(self : Side) -> Unit {
       }
     }
   }
+}
+
+///|
+/// Brings the app to the front, once this side's front may be taken, and lets
+/// it settle there: some controls are disabled only while it is behind.
+async fn Side::to_front(self : Side) -> Unit {
+  self.may_front()
+  let pid = self.pid()
+  let windows = self.cua.windows(pid)
+  guard windows.get(0) is Some((window, _)) else {
+    raise Stop(
+      Failed(NotFound, "the app shows no window to bring to the front"),
+    )
+  }
+  self.cua.to_front(pid, window)
+  @async.sleep(settle)
+}
+
+///|
+/// Presses the app's status item or, by `titles`, an item of its menu.
+///
+/// The driver reaches it in front only, and what it answers says little: the
+/// menu it opened is read. The icon is pressed once, since one with no menu
+/// acts by the press.
+async fn Side::status_item(
+  self : Side,
+  titles : FixedArray[String],
+  limit : @flow.Limit,
+) -> Unit {
+  // Looks until `pick` finds its entry, or the limit is up.
+  let look : async ((@flow.Screen) -> @flow.FoundEntry) -> @flow.Entry = pick => {
+    let start = @async.now()
+    for ;; {
+      match pick(self.cua.screen(self.pid())) {
+        Entry(entry) => return entry
+        NoEntry(failure, why) => {
+          let pause = limit.pause(since(start), every)
+          if pause == 0 {
+            raise Stop(Failed(failure, why))
+          }
+          @async.sleep(pause)
+        }
+      }
+    }
+  }
+  look(screen => screen.status_item()) |> ignore
+  self.may_front()
+  // The wait may have been long: what was read before it is old.
+  let icon = look(screen => screen.status_item())
+  let pid = self.pid()
+  let sent = self.cua.open(pid, icon)
+  // An open menu holds the app and the person's screen: never left behind.
+  let close : async () -> Bool = () => {
+    let screen = self.cua.screen(pid)
+    if screen.status_item() is Entry(icon) && screen.is_open(icon) {
+      self.cua.close_menu(pid, icon.window)
+      true
+    } else {
+      false
+    }
+  }
+  if titles.length() == 0 {
+    if !close() && !sent {
+      raise Stop(Failed(Refused, "the driver could not press the status item"))
+    }
+    return
+  }
+  try {
+    for depth in 0..<titles.length() {
+      // Each reading retires the tokens of the last, so the way down is
+      // walked again on each.
+      let item = look(screen => {
+        let mut at = screen.status_item()
+        for title in titles[:depth + 1] {
+          match at {
+            Entry(parent) =>
+              at = if screen.is_open(parent) {
+                screen.item(parent, title)
+              } else {
+                NoEntry(NotFound, "no menu is open to look for \"\{title}\" in")
+              }
+            NoEntry(_, _) => break
+          }
+        }
+        at
+      })
+      if depth + 1 == titles.length() {
+        self.cua.choose(pid, item)
+      } else {
+        self.cua.open(pid, item) |> ignore
+      }
+    }
+  } catch {
+    Stop(_) | NotSent(..) as error => {
+      (close() |> ignore) catch {
+        Stop(_) | NotSent(..) => ()
+        error => raise error
+      }
+      raise error
+    }
+    error => raise error
+  }
+  // The driver also says "sent" of a choice the menu did not take. Whether it
+  // did is for the step's result to say; the menu is closed in any case.
+  // It gets a while to go by itself: the key that closes it would also close
+  // a dialog the item opened.
+  for _ in 0..<4 {
+    @async.sleep(settle / 2)
+    let screen = self.cua.screen(pid) catch {
+      // The item may have ended the app.
+      NotSent(..) => return
+      error => raise error
+    }
+    guard screen.status_item() is Entry(icon) && screen.is_open(icon) else {
+      return
+    }
+  }
+  close() |> ignore
 }
 
 ///|
@@ -150,7 +273,7 @@ fn wanted(act : @flow.Act) -> (String, @flow.Need)? {
     Set(name, _) => Some((name, ToSet))
     Type(name, _) | TypeSecret(name) | Key(_, _, Some(name)) =>
       Some((name, ToType))
-    Key(_, _, None) | Wait => None
+    Key(_, _, None) | Menu(_) | StatusItem(_) | Wait => None
   }
 }
 
@@ -162,15 +285,35 @@ async fn Side::act(self : Side, step : @flow.Step) -> Unit {
   if step.act is Wait {
     return
   }
+  if step.act is StatusItem(titles) {
+    self.status_item(titles, step.limit)
+    return
+  }
   let start = @async.now()
+  let mut fronted = false
   let mut delivery = Behind
   let mut busy = false
   for ;; {
     let pid = self.pid()
     let screen = self.cua.screen(pid)
-    let found = match wanted(step.act) {
-      None => Ok(None)
-      Some((name, need)) =>
+    let found = match (step.act, wanted(step.act)) {
+      (Menu(path), _) =>
+        match screen.windows.get(0) {
+          None =>
+            Err(
+              (
+                @flow.Failure::OutOfReach,
+                "the app shows no window, and the driver reaches a menu only by one",
+              ),
+            )
+          Some(window) =>
+            match self.cua.menu(pid, window, path) {
+              None => return
+              Some(failure) => Err(failure)
+            }
+        }
+      (_, None) => Ok(None)
+      (_, Some((name, need))) =>
         match screen.find(name, need) {
           One(control) => Ok(Some(control))
           NotOne(failure, why) => Err((failure, why))
@@ -200,6 +343,13 @@ async fn Side::act(self : Side, step : @flow.Step) -> Unit {
     }
     let pause = step.limit.pause(since(start), every)
     if pause == 0 {
+      // Disabled perhaps only because the app is behind: the driver does not
+      // tell the two apart, the front does.
+      if failure is Disabled && !fronted {
+        self.to_front()
+        fronted = true
+        continue
+      }
       raise Stop(
         if busy && failure is Refused {
           Untested("the keyboard and mouse were in use the whole time")
@@ -282,12 +432,21 @@ async fn play_step(
     for expect in step.expects {
       line = expect.line
       let side = read_on(expect, here, far)
+      let mut fronted = false
       for ;; {
         let seen = side.judge(expect.check)
-        if seen.so {
+        // What rests on a disabled control is not known until the app is in
+        // front: it may be disabled only because it is behind.
+        let doubted = seen.greyed && !fronted
+        if seen.so && !doubted {
           break
         }
         let pause = expect.limit.pause(since(sent), every)
+        if doubted && (seen.so || pause == 0) {
+          side.to_front()
+          fronted = true
+          continue
+        }
         if pause == 0 {
           there = seen.there
           pending = Some(expect)

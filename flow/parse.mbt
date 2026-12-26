@@ -220,9 +220,26 @@ fn expect(line : Int32, text : String, all : Array[Word]) -> Expect raise Bad {
 }
 
 ///|
+/// The titles down to an item, none empty and no more than the driver takes.
+fn titles(
+  verb : String,
+  rest : ArrayView[Word],
+) -> FixedArray[String] raise Bad {
+  guard rest.length() <= 16 else {
+    raise Bad("`\{verb}` takes 16 titles at most")
+  }
+  for word in rest {
+    guard word.text.trim() != "" else {
+      raise Bad("`\{verb}`: a title is empty")
+    }
+  }
+  FixedArray::from_array(rest.to_owned().map(word => word.text))
+}
+
+///|
 /// What a line does, from its verb and the words after it.
 fn act(verb : Word, rest : ArrayView[Word]) -> Act raise Bad {
-  let named = "press, pick, set, type, type-secret, key or wait-until"
+  let named = "press, pick, set, type, type-secret, key, menu, status-item or wait-until"
   match verb.text {
     _ if verb.quoted => raise Bad("a line starts with \{named}, or `then`")
     "press" => Press(takes("press", rest, ["a control"])[0])
@@ -251,6 +268,13 @@ fn act(verb : Word, rest : ArrayView[Word]) -> Act raise Bad {
         let (held, key) = chord(rest[0].text)
         Key(held, key, None)
       }
+    "menu" => {
+      guard rest.length() >= 2 else {
+        raise Bad("`menu` takes a menu's title and then its item's")
+      }
+      Menu(titles("menu", rest))
+    }
+    "status-item" => StatusItem(titles("status-item", rest))
     other => raise Bad("`\{other}` is no act: \{named}")
   }
 }

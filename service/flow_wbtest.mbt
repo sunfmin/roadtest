@@ -52,7 +52,7 @@ async test "a flow with an act and no expected result is refused before it is pl
     let mac = a_mac(root, "a", store)
     let dir = a_project(root, mac, "press connect\npush x\nthen see y\n")
     let refused : Json = {
-      "error": "connect:1: `press connect` names nothing that must then be true: add a line `then …`; connect:2: `push` is no act: press, pick, set, type, type-secret, key or wait-until",
+      "error": "connect:1: `press connect` names nothing that must then be true: add a line `then …`; connect:2: `push` is no act: press, pick, set, type, type-secret, key, menu, status-item or wait-until",
     }
     for verb in [@core.FlowVerb::Play, Check] {
       guard answered(() => {

@@ -31,6 +31,8 @@ pub(all) enum Act {
   Type(String, String)
   TypeSecret(String)
   Key(String, String, String?)
+  Menu(FixedArray[String])
+  StatusItem(FixedArray[String])
   Wait
 }
 
@@ -67,6 +69,16 @@ pub(all) struct Control {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct Entry {
+  token : String
+  window : Int32
+  index : Int32
+  under : Int32?
+  names : FixedArray[String]
+  enabled : Bool
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Expect {
   line : Int32
   text : String
@@ -86,6 +98,7 @@ pub(all) enum Failure {
   NotSo
   NotRunning
   NoStatus
+  OutOfReach
 }
 pub fn Failure::code(Self) -> String
 
@@ -99,6 +112,12 @@ pub(all) struct Fault {
 pub(all) enum Found {
   One(Control)
   NotOne(Failure, String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FoundEntry {
+  Entry(Entry)
+  NoEntry(Failure, String)
 }
 
 #derive(Eq, @debug.Debug)
@@ -145,13 +164,17 @@ pub(all) struct Reading {
 pub(all) struct Screen {
   controls : FixedArray[Control]
   windows : FixedArray[Int32]
+  entries : FixedArray[Entry]
   dialog : String?
   whole : Bool
 }
 pub fn Screen::differs(Self, Self) -> Bool
 pub fn Screen::find(Self, String, Need) -> Found
+pub fn Screen::is_open(Self, Entry) -> Bool
+pub fn Screen::item(Self, Entry, String) -> FoundEntry
 pub fn Screen::may_be_pictured(Self) -> Bool
 pub fn Screen::read(Array[Reading]) -> Self
+pub fn Screen::status_item(Self) -> FoundEntry
 pub fn Screen::texts(Self) -> Array[String]
 
 #derive(Eq, @debug.Debug)
@@ -159,6 +182,7 @@ pub(all) struct Seen {
   so : Bool
   seen : String
   there : Bool
+  greyed : Bool
 }
 
 pub(all) enum Status {

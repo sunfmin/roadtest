@@ -73,6 +73,12 @@ pub(all) enum Act {
   /// `key CHORD`: its modifiers joined by `+`, then the key; the control it
   /// goes to, or the window.
   Key(String, String, String?)
+  /// `menu TITLE TITLE…`: an item of the app's menus in the menu bar, by the
+  /// titles down to it.
+  Menu(FixedArray[String])
+  /// `status-item TITLE…`: the app's icon at the right of the menu bar, or
+  /// an item of its menu, by the titles down to it.
+  StatusItem(FixedArray[String])
   /// `wait-until CHECK`: does nothing, and waits.
   Wait
 }

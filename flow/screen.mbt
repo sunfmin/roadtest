@@ -23,6 +23,19 @@ pub(all) struct Control {
 }
 
 ///|
+/// The app's icon at the right of the menu bar, or an item of its open menu.
+#derive(Eq, Debug)
+pub(all) struct Entry {
+  token : String
+  window : Int32
+  /// Its place in the reading, and that of the entry its menu hangs from.
+  index : Int32
+  under : Int32?
+  names : FixedArray[String]
+  enabled : Bool
+}
+
+///|
 /// What the app shows: the controls and texts of all its windows, its menu
 /// bar left out, since that names every menu whatever the windows show.
 #derive(Eq, Debug)
@@ -30,6 +43,9 @@ pub(all) struct Screen {
   controls : FixedArray[Control]
   /// The windows it was read from.
   windows : FixedArray[Int32]
+  /// The app's status items and what is open of their menus. They are no
+  /// controls of a window: the driver sends to them another way.
+  entries : FixedArray[Entry]
   /// The dialog that waits for an answer, when there is one.
   dialog : String?
   /// Every window was read to its end: only then is a thing not there gone.
@@ -84,6 +100,18 @@ fn objects(
 }
 
 ///|
+/// Every name an element goes by, each once.
+fn names_of(element : Map[String, Json]) -> FixedArray[String] {
+  let names : Array[String] = []
+  for key in ["label", "title", "description"] {
+    if text(element, key) is Some(name) && !names.contains(name) {
+      names.push(name)
+    }
+  }
+  FixedArray::from_array(names)
+}
+
+///|
 /// What the app shows, from the driver's reading of each of its windows.
 ///
 /// The driver lists a sheet twice, inside its window and as a window of its
@@ -93,6 +121,7 @@ fn objects(
 pub fn Screen::read(readings : Array[Reading]) -> Screen {
   let controls : Array[Control] = []
   let windows : Array[Int32] = []
+  let entries : Array[Entry] = []
   let mut dialog : String? = None
   let mut complete = true
   let modal = readings.search_by(reading => reading.modal)
@@ -157,6 +186,8 @@ pub fn Screen::read(readings : Array[Reading]) -> Screen {
     if sheets.last() is Some((_, _, name)) {
       dialog = Some(name)
     }
+    // Every window's reading has them again: one is enough.
+    let first = entries.length() == 0
     let mine = modal is Some(m) && m == i
     let add = (element : Map[String, Json], acts : Bool) => {
       let role = text(element, "role").unwrap_or("")
@@ -167,6 +198,34 @@ pub fn Screen::read(readings : Array[Reading]) -> Screen {
           by_index.get(index) is Some(parent) &&
           text(parent, "role") is Some("AXMenuBar")
         }) {
+        return
+      }
+      let extra = path
+        .iter()
+        .any(index => {
+          by_index.get(index) is Some(parent) &&
+          text(parent, "subrole") is Some("AXMenuExtra")
+        })
+      if extra {
+        if first &&
+          role is ("AXMenuBarItem" | "AXMenuItem") &&
+          whole(element, "element_index") is Some(index) {
+          entries.push({
+            token: text(element, "element_token").unwrap_or(""),
+            window: reading.window,
+            index,
+            // Past the menu between them.
+            under: path
+            .iter()
+            .find_first(above => {
+              above != index &&
+              by_index.get(above) is Some(parent) &&
+              text(parent, "role") is Some("AXMenuBarItem" | "AXMenuItem")
+            }),
+            names: names_of(element),
+            enabled: !(element.get("enabled") is Some(False)),
+          })
+        }
         return
       }
       let mut under = if mine { None } else { modal_name }
@@ -180,12 +239,6 @@ pub fn Screen::read(readings : Array[Reading]) -> Screen {
           under = Some(name)
         }
       }
-      let names : Array[String] = []
-      for key in ["label", "title", "description"] {
-        if text(element, key) is Some(name) && !names.contains(name) {
-          names.push(name)
-        }
-      }
       let secure = role == "AXSecureTextField" ||
         text(element, "subrole") is Some("AXSecureTextField")
       controls.push({
@@ -197,7 +250,7 @@ pub fn Screen::read(readings : Array[Reading]) -> Screen {
         window: reading.window,
         role,
         id: text(element, "automation_id").unwrap_or(""),
-        names: FixedArray::from_array(names),
+        names: names_of(element),
         value: if secure {
           None
         } else {
@@ -234,6 +287,7 @@ pub fn Screen::read(readings : Array[Reading]) -> Screen {
   {
     controls: FixedArray::from_array(controls),
     windows: FixedArray::from_array(windows),
+    entries: FixedArray::from_array(entries),
     dialog,
     whole: complete,
   }

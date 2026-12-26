@@ -76,7 +76,7 @@ test "every fault of a flow is named at once, each with its line" {
       ),
     ),
     [
-      "1: `then` comes after an act, and there is none yet", "2: `push` is no act: press, pick, set, type, type-secret, key or wait-until",
+      "1: `then` comes after an act, and there is none yet", "2: `push` is no act: press, pick, set, type, type-secret, key, menu, status-item or wait-until",
       "4: a quote is opened and never closed", "5: `11m` is out of bounds: a limit is 1ms to 10m",
       "6: `see`: any text fits `…`", "7: `press` takes a control; quote what holds a space",
       "8: `a..b` is no field: names joined by dots, as in `link.state`", "9: `cmd` is there twice",
@@ -116,4 +116,17 @@ test "a pause never passes the limit and is none when the time is up" {
 ///|
 test "the manual's example is a flow" {
   assert_eq(steps(@flow.example).length(), 4)
+}
+
+///|
+test "a menu's item and a status item's are named by the titles down to them" {
+  let read = steps(
+    "menu Tools More Deep…\nthen see x\nstatus-item\nthen see x\nstatus-item \"Pause now\" within 1s\nthen see x\n",
+  )
+  assert_eq(read[0].act, Menu(["Tools", "More", "Deep…"]))
+  assert_eq(read[1].act, StatusItem([]))
+  assert_eq(read[2].act, StatusItem(["Pause now"]))
+  assert_eq(faults("menu Tools\nthen see x\nstatus-item \"\"\nthen see x\n"), [
+    "1: `menu` takes a menu's title and then its item's", "3: `status-item`: a title is empty",
+  ])
 }

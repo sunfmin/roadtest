@@ -5,7 +5,12 @@
 // state.json:
 //   apps      [{bundle_id, pid, running}]
 //   windows   [{window_id, window_title, layer, is_on_screen, elements, observations}],
-//             elements as the driver writes them, without their tokens
+//             elements as the driver writes them, without their tokens.
+//             One with `front_only` is enabled only while the app is in
+//             front; one with `menu` has those items hanging from it, listed
+//             only while it is open
+//   menus     [{path, enabled, front_only}]: the items of the menu bar
+//   front     whether the app is in front, as `bring_to_front` leaves it
 //   rules     [{tool, on, times, answer, exit, reads, patch}]: what the call of
 //             `tool` on the control `on` (its automation_id, "" for none)
 //             does: its answer and exit code when not the usual ones, and
@@ -21,6 +26,15 @@
 //   - it exits 0 for an unknown window's own refusal in some tools, 1 in
 //     others: a refusal is read from the answer
 //   - an ended session's name is refused from then on
+//   - a disabled control is refused with "recommended": "foreground" while the
+//     app is behind, whatever disabled it
+//   - a menu path that is missing, there twice or disabled has one code for
+//     all of it; only the message tells which
+//   - a status item is refused from behind as "outside the target window"; in
+//     front its menu opens, and the call fails all the same with a line that
+//     is no JSON
+//   - a choice in an open menu is "sent" whether or not the menu took it; a
+//     rule with `stuck` leaves it open
 //   - a picture is under `screenshot_png_b64` whatever its format
 
 ///|
@@ -100,6 +114,139 @@ fn change(state : Map[String, Json], patch : Array[Json]) -> Unit {
       }
     }
   }
+}
+
+///|
+/// Whether an element can be used now.
+fn enabled(state : Map[String, Json], element : Map[String, Json]) -> Bool {
+  if element.get("front_only") is Some(True) {
+    state.get("front") is Some(True)
+  } else {
+    !(element.get("enabled") is Some(False))
+  }
+}
+
+///|
+/// Opens the menu of `parent` in every window that lists it: the menu, and
+/// its items under that.
+fn open_menu(state : Map[String, Json], parent : Map[String, Json]) -> Unit {
+  let from = number(parent.get("element_index"))
+  for window in list(state.get("windows")) {
+    let window = object(Some(window))
+    let elements = list(window.get("elements"))
+    let menu = from * 10
+    elements.push({
+      "element_index": Json(menu),
+      "parent_index": Json(from),
+      "role": "AXMenu",
+      "enabled": true,
+      "opened": true,
+    })
+    for i, item in list(parent.get("menu")) {
+      let item = object(Some(item)).copy()
+      item["element_index"] = Json(menu + i + 1)
+      item["parent_index"] = Json(menu)
+      item["role"] = "AXMenuItem"
+      item["opened"] = true
+      elements.push(Json(item))
+    }
+    window["elements"] = Json(elements)
+  }
+}
+
+///|
+/// Closes every open menu.
+fn close_menus(state : Map[String, Json]) -> Unit {
+  for window in list(state.get("windows")) {
+    let window = object(Some(window))
+    window["elements"] = Json(
+      list(window.get("elements")).filter(json => {
+        !(object(Some(json)).get("opened") is Some(True))
+      }),
+    )
+  }
+}
+
+///|
+/// The refusal of a menu path, in the driver's words.
+fn no_path(code : String, message : String) -> (Json, Int32) {
+  (
+    {
+      "refusal": {
+        "code": Json(code),
+        "message": Json("invoke_menu: \{message}"),
+      },
+      "status": "refused",
+    },
+    1,
+  )
+}
+
+///|
+/// Why the item at `path` of the menu bar cannot be chosen, `None` when it
+/// can.
+fn menu_refusal(
+  state : Map[String, Json],
+  path : Array[Json],
+) -> (Json, Int32)? {
+  let same = (json : Json) => {
+    Json(text(Some(json)).replace_all(old="...", new="…"))
+  }
+  let items = list(state.get("menus")).map(json => object(Some(json)))
+  let wanted = path.map(same)
+  for depth in 0..<path.length() {
+    let above = wanted[:depth].to_owned()
+    let here = items.filter(item => {
+      let own = list(item.get("path"))
+      own.length() > depth && own[:depth].to_owned() == above
+    })
+    let found = here.filter(item => {
+      list(item.get("path"))[depth] == wanted[depth]
+    })
+    if found.length() == 0 {
+      let place = if depth == 0 {
+        "in the menu bar"
+      } else {
+        "under \"\{text(Some(path[depth - 1]))}\""
+      }
+      let there : Array[String] = []
+      for item in here {
+        let name = "\"\{text(Some(list(item.get("path"))[depth]))}\""
+        if !there.contains(name) {
+          there.push(name)
+        }
+      }
+      return Some(
+        no_path(
+          "menu_path_unavailable",
+          "path segment \{depth} \"\{text(Some(path[depth]))}\" was not found \{place}. Items there: \{there.join(", ")}",
+        ),
+      )
+    }
+    if depth + 1 == path.length() {
+      if found.length() > 1 {
+        return Some(
+          no_path("menu_path_unavailable", "path segment \{depth} is ambiguous"),
+        )
+      }
+      if !enabled(state, found[0]) {
+        return Some(
+          if state.get("front") is Some(True) {
+            no_path(
+              "menu_path_unavailable",
+              "path segment \{depth} is disabled. No menu window this call opened is still on screen.",
+            )
+          } else {
+            no_path(
+              "background_unavailable",
+              "path segment \{depth} is disabled while the app is in the background. invoke_menu does not activate a background app.",
+            )
+          },
+        )
+      }
+    }
+  }
+  None
 }
 
 ///|
@@ -250,6 +397,10 @@ fn answer(
       element["element_token"] = Json(
         "\{taken}:\{number(element.get("element_index"))}",
       )
+      element["enabled"] = Json(enabled(state, element))
+      for own in ["front_only", "menu", "opened"] {
+        element.remove(own)
+      }
       Json(element)
     })
     let read : Json = {
@@ -282,13 +433,71 @@ fn answer(
   if token != "" && control is None {
     return (stale, 1)
   }
+  let front = args.get("delivery_mode") is Some(String("foreground"))
+  let path = list(args.get("path"))
   let on = match control {
     Some(control) => text(control.get("automation_id"))
-    None => ""
+    None => path.last().map_or("", title => text(Some(title)))
+  }
+  if tool == "invoke_menu" && menu_refusal(state, path) is Some(refusal) {
+    return refusal
+  }
+  if tool == "bring_to_front" {
+    state["front"] = true
+  }
+  if tool == "press_key" && text(args.get("key")) == "escape" {
+    close_menus(state)
+  }
+  if tool == "click" && control is Some(control) {
+    let role = text(control.get("role"))
+    let icon = text(control.get("subrole")) == "AXMenuExtra"
+    if (icon || role == "AXMenuItem") && !front {
+      let reason = "the addressed element could not be proven to belong to window 7"
+      return (
+        {
+          "code": "element_outside_target_window",
+          "effect": "refused",
+          "escalation": {
+            "reason": Json(reason),
+            "recommended": "get_window_state",
+          },
+          "reason": Json(reason),
+        },
+        1,
+      )
+    }
+    if !enabled(state, control) {
+      let refusal : Map[String, Json] = {
+        "action": "press",
+        "code": "element_disabled",
+        "effect": "refused",
+      }
+      if !front && !(state.get("front") is Some(True)) {
+        refusal["escalation"] = {
+          "reason": "the app is in the background, which disables some controls",
+          "recommended": "foreground",
+        }
+      }
+      return (Json(refusal), 1)
+    }
+    if control.get("menu") is Some(_) {
+      open_menu(state, control)
+      if icon {
+        return (
+          "AX action failed: AXUIElementPerformAction(AXPress) returned -25204",
+          1,
+        )
+      }
+    }
   }
   let rule = object(rule(state, tool, on).map(rule => Json(rule)))
   if rule.get("answer") is Some(answer) {
     return (answer, number(rule.get("exit")))
+  }
+  if tool == "click" &&
+    args.get("action") is Some(String("pick")) &&
+    !(rule.get("stuck") is Some(True)) {
+    close_menus(state)
   }
   let patch = list(rule.get("patch"))
   let reads = number(rule.get("reads"))
@@ -299,7 +508,6 @@ fn answer(
     pending.push({ "reads": Json(reads), "patch": Json(patch) })
     state["pending"] = Json(pending)
   }
-  let front = args.get("delivery_mode") is Some(String("foreground"))
   (
     {
       "delivery": {
@@ -360,12 +568,16 @@ async fn main {
     append=true,
     create_mode=OpenOrCreate,
   )
-  @fs.write_text(
-    "\{dir}/state.json",
-    Json(state).stringify(),
-    create_mode=CreateOrTruncate,
-  )
-  @stdio.stdout.write(@utf8.encode(json.stringify(indent=2) + "\n"))
+  // Two devices of a test may share it: neither reads it half written.
+  // `list_apps` changes nothing, and has no session to name a file by.
+  if args[2] != "list_apps" {
+    let session = text(object(Some(given)).get("session"))
+    let next = "\{dir}/state-\{session}.json"
+    @fs.write_text(next, Json(state).stringify(), create_mode=CreateOrTruncate)
+    @fs.rename(next, "\{dir}/state.json", replace=true)
+  }
+  let out = if json is String(line) { line } else { json.stringify(indent=2) }
+  @stdio.stdout.write(@utf8.encode(out + "\n"))
   if code != 0 {
     @env.exit(code)
   }

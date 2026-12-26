@@ -536,3 +536,235 @@ async test "a password is typed only into a field that hides it" {
     assert_eq(bench.count("type_text"), 0)
   })
 }
+
+///|
+/// The sample app's menu bar, as `menus` of the stand-in's state.
+let menus : Json = [
+  { "path": ["Tools", "Mark"] },
+  { "path": ["Tools", "More", "Deep…"] },
+  { "path": ["Tools", "Greyed"], "enabled": false },
+  { "path": ["Tools", "In front"], "front_only": true },
+  { "path": ["Tools", "Twin"] },
+  { "path": ["Tools", "Twin"] },
+]
+
+///|
+/// Adds `fields` to what the stand-in knows.
+async fn Bench::knows(self : Bench, fields : Map[String, Json]) -> Unit {
+  let path = "\{self.dir}/state.json"
+  guard @json.parse(@fs.read_text(path)) is Object(state) else {
+    fail("no state")
+  }
+  for key, value in fields {
+    state[key] = value
+  }
+  @fs.write_text(path, Json(state).stringify(), create_mode=CreateOrTruncate)
+}
+
+///|
+/// A control the app has enabled only while it is in front.
+fn front_only(index : Int32, id : String) -> Json {
+  guard control(index, "AXButton", id) is Object(button) else {
+    abort("no object")
+  }
+  button["front_only"] = true
+  Json(button)
+}
+
+///|
+/// The app's status item, its menu closed.
+let status_item : Json = {
+  "element_index": 9,
+  "role": "AXMenuBarItem",
+  "subrole": "AXMenuExtra",
+  "label": "Sm",
+  "description": "Sample status",
+  "enabled": true,
+  "actions": ["AXPress"],
+  "menu": [
+    { "label": "Pause", "automation_id": "pause", "enabled": true },
+    { "label": "Later", "enabled": false },
+    {
+      "label": "More",
+      "enabled": true,
+      "menu": [{ "label": "Inner", "automation_id": "inner", "enabled": true }],
+    },
+  ],
+}
+
+///|
+async test "an item of the app's menus is chosen by its path, the app staying behind" {
+  on_benches((root, store) => {
+    let bench = a_mac(root, "a", store, rules=[
+      { "tool": "invoke_menu", "on": "Mark", "patch": [{ "show": "Marked" }] },
+      { "tool": "invoke_menu", "on": "Deep...", "patch": [{ "show": "Deep" }] },
+    ])
+    bench.knows({ "menus": menus })
+    let flow = steps_of(
+      "menu Tools Mark\n  then see Marked\nmenu Tools More Deep...\n  then see Deep\n",
+    )
+    assert_eq(came(play(flow, bench.side(tier=Own), None, nothing)), [
+      "passed", "passed",
+    ])
+    assert_eq(bench.count("invoke_menu"), 2)
+    assert_eq(bench.count("bring_to_front"), 0)
+  })
+}
+
+///|
+async test "a menu item not found, found twice and disabled are told apart, though the driver has one code" {
+  on_benches((root, store) => {
+    let bench = a_mac(root, "a", store)
+    bench.knows({ "menus": menus })
+    let one : async (String) -> String = name => {
+      let text = "menu Tools \{name} within 200ms\n  then see x\n"
+      came(play(steps_of(text), bench.side(), None, nothing))[0]
+    }
+    assert_eq(one("Nope"), "not_found")
+    assert_eq(one("Twin"), "found_twice")
+    assert_eq(one("Greyed"), "disabled")
+  })
+}
+
+///|
+async test "a control or menu item disabled only because the app is behind is used in front, and only a truly disabled one fails" {
+  on_benches((root, store) => {
+    let bench = a_mac(
+      root,
+      "a",
+      store,
+      windows=[
+        sample(more=[
+          front_only(3, "shy"),
+          control(4, "AXButton", "dead", enabled=false),
+        ]),
+      ],
+      rules=[
+        { "tool": "click", "on": "shy", "patch": [{ "show": "Up" }] },
+        { "tool": "invoke_menu", "on": "In front", "patch": [{ "show": "Up" }] },
+      ],
+    )
+    bench.knows({ "menus": menus })
+    let one : async (String) -> String = act => {
+      bench.knows({ "front": false })
+      let text = "\{act} within 200ms\n  then see Up\n"
+      came(play(steps_of(text), bench.side(), None, nothing))[0]
+    }
+    assert_eq(one("press shy"), "passed")
+    assert_eq(bench.count("bring_to_front"), 1)
+    assert_eq(one("menu Tools \"In front\""), "passed")
+    assert_eq(bench.count("bring_to_front"), 2)
+    assert_eq(one("press dead"), "disabled")
+    assert_eq(bench.count("bring_to_front"), 3)
+  })
+}
+
+///|
+async test "a check that rests on a disabled control is read in front before it is believed" {
+  on_benches((root, store) => {
+    let bench = a_mac(root, "a", store, windows=[
+      sample(more=[
+        front_only(3, "shy"),
+        control(4, "AXButton", "dead", enabled=false),
+      ]),
+    ])
+    let one : async (String) -> String = check => {
+      bench.knows({ "front": false })
+      let text = "wait-until \{check} within 200ms\n"
+      came(play(steps_of(text), bench.side(), None, nothing))[0]
+    }
+    assert_eq(one("usable shy"), "passed")
+    assert_eq(one("unusable shy"), "not_so")
+    assert_eq(one("unusable dead"), "passed")
+    assert_eq(one("usable dead"), "not_so")
+    // What the app shows as enabled needs no front.
+    let fronts = bench.count("bring_to_front")
+    assert_eq(one("usable connect"), "passed")
+    assert_eq(bench.count("bring_to_front"), fronts)
+  })
+}
+
+///|
+async test "an own device in use is not fronted for a disabled control nor for a status item: the step is untested" {
+  on_benches((root, store) => {
+    let bench = a_mac(root, "a", store, windows=[
+      sample(more=[front_only(3, "shy"), status_item]),
+    ])
+    @fs.write_text("\{bench.dir}/idle", "1000000")
+    for act in ["press shy", "status-item Pause"] {
+      let text = "\{act} within 200ms\n  then see x\n"
+      assert_eq(
+        came(play(steps_of(text), bench.side(tier=Own), None, nothing)),
+        ["untested"],
+      )
+    }
+    assert_eq(bench.count("bring_to_front"), 0)
+    assert_eq(bench.count("click"), 0)
+  })
+}
+
+///|
+async test "an item of the status item's menu is chosen though the driver calls the opening a failure" {
+  on_benches((root, store) => {
+    let bench = a_mac(root, "a", store, windows=[sample(more=[status_item])], rules=[
+      { "tool": "click", "on": "pause", "patch": [{ "show": "Paused" }] },
+      { "tool": "click", "on": "inner", "patch": [{ "show": "Inside" }] },
+    ])
+    let flow = steps_of(
+      "status-item Pause\n  then see Paused\nstatus-item More Inner\n  then see Inside\n",
+    )
+    assert_eq(came(play(flow, bench.side(), None, nothing)), [
+      "passed", "passed",
+    ])
+    // The icon twice, Pause, More and Inner: nothing is pressed again.
+    assert_eq(bench.count("click"), 5)
+    assert_eq(bench.count("press_key"), 0)
+  })
+}
+
+///|
+async test "a status item's menu is never left open, and a choice it did not take never passes" {
+  on_benches((root, store) => {
+    let bench = a_mac(root, "a", store, windows=[sample(more=[status_item])], rules=[
+      { "tool": "click", "on": "pause", "stuck": true },
+    ])
+    let open : async () -> Bool = () => {
+      let screen = bench.side().cua.screen(501)
+      guard screen.status_item() is Entry(icon) else { fail("no icon") }
+      screen.is_open(icon)
+    }
+    let one : async (String) -> String = titles => {
+      let text = "status-item \{titles} within 200ms\n  then see Paused within 200ms\n"
+      came(play(steps_of(text), bench.side(), None, nothing))[0]
+    }
+    assert_eq(one("Pause"), "not_so")
+    assert_false(open())
+    assert_eq(one("Later"), "disabled")
+    assert_false(open())
+    assert_eq(one("Nope"), "not_found")
+    assert_false(open())
+    assert_eq(one("More Nope"), "not_found")
+    assert_false(open())
+    assert_eq(bench.count("press_key"), 4)
+  })
+}
+
+///|
+async test "what the driver cannot reach fails by a name of its own, never as a pass" {
+  on_benches((root, store) => {
+    // The commonest menu bar app: an icon, and no window.
+    let bench = a_mac(root, "a", store, windows=[])
+    bench.knows({ "menus": menus })
+    let one : async (String) -> Played = act => {
+      let text = "\{act} within 200ms\n  then gone x\n"
+      play(steps_of(text), bench.side(), None, nothing)[0]
+    }
+    for act in ["status-item Pause", "status-item", "menu Tools Mark"] {
+      let played = one(act)
+      assert_eq(came([played]), ["out_of_reach"])
+      guard played.cause is Some((Script, _)) else { fail("the app is blamed") }
+    }
+    assert_eq(bench.count("click"), 0)
+    assert_eq(bench.count("invoke_menu"), 0)
+  })
+}
