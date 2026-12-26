@@ -10,7 +10,11 @@ fn figure(
 }
 
 ///|
-let here : @measure.Conditions = { devices: "one", line: Local, }
+let here : @measure.Conditions = {
+  devices: "one",
+  line: Local,
+  observed: false,
+}
 
 ///|
 test "a project's floor holds whatever the margin" {
@@ -57,6 +61,7 @@ fn conditions(
 ) -> @measure.Conditions {
   {
     devices,
+    observed: false,
     line: @measure.bare_line(
       kind~,
       p50_us=50,
@@ -92,7 +97,11 @@ test "a figure is compared only with one of the same devices, the same kind of l
 test "otherwise the comparison answers not_comparable, which is neither better nor worse" {
   let a = figure([0, 0, 0])
   let b = figure([2147483647, 2147483647, 2147483647])
-  let unknown : @measure.Conditions = { devices: "", line: Missing, }
+  let unknown : @measure.Conditions = {
+    devices: "",
+    line: Missing,
+    observed: false,
+  }
   for pair in [(a, b), (b, a)] {
     let c = @measure.compare(pair.0, Some(pair.1), now=unknown, before=unknown)
     assert_eq(c.change.code(), "not_comparable")
@@ -109,6 +118,29 @@ test "otherwise the comparison answers not_comparable, which is neither better n
     assert_eq(c.change, NotComparable)
     assert_false(c.reason.is_empty())
   }
+}
+
+///|
+test "figures taken beside an observer in either version are never better, same or worse" {
+  let seen = { ..here, observed: true, }
+  for pair in [(here, seen), (seen, here), (seen, seen)] {
+    for previous in [1, 10, 100] {
+      let c = @measure.compare(
+        figure([10, 10, 10]),
+        Some(figure([previous, previous, previous])),
+        now=pair.0,
+        before=pair.1,
+        floor={ at_most: Some(9), at_least: None, },
+      )
+      assert_eq(c.change, NotComparable)
+      assert_true(c.reason.contains("observer"))
+      assert_true(c.under_floor)
+    }
+  }
+  let short = @measure.compare(figure([2]), None, now=seen, before=seen)
+  assert_true(
+    short.reason.contains("observer") && short.reason.contains("too few"),
+  )
 }
 
 ///|

@@ -29,7 +29,7 @@ async fn Measuring::ask(
   match refused {
     Some(code) => {
       assert_true(ran.exit_code != 0)
-      assert_eq(code_of(json), code)
+      assert_eq(code_of(json), code, msg=json.stringify())
     }
     None => assert_eq(ran.exit_code, 0, msg=json.stringify())
   }
@@ -75,6 +75,7 @@ let readings_script : String =
   #|set -eu
   #|cd "$HOME"
   #|case "${0##*/}" in
+  #|  plutil) test "$2" = CFBundleIdentifier; read -r id <"$6"; echo "$id" ;;
   #|  pgrep) test -f running || exit 1; printf '9999991\n9999992\n' ;;
   #|  ps) test "$5" = pid=,time=,rss=,comm=
   #|      read -r i <tick || test -n "$i"; echo $((i+1)) > tick
@@ -90,6 +91,7 @@ let readings_script : String =
   #|      esac ;;
   #|  fixture-status) read -r i <count || test -n "$i"; echo $((i+1)) > count
   #|      read -r base <base || test -n "$base"
+  #|      if test -f replaced; then echo invalid.other >Applications/Fixture.app/Contents/Info.plist; fi
   #|      frames=$((100*i)); if test -f no-counter; then frames=null; fi
   #|      echo "{\"links\":[{\"frames\":$frames,\"lag\":$((base+i/2))}],\"other\":\"private-status\"}" ;;
   #|  route) test "$4" = 203.0.113.9; echo 'interface: en7' ;;
@@ -118,7 +120,7 @@ async fn measuring(
     for
       name in [
         "pgrep", "ps", "open", "kill", "cua-driver", "fixture-status", "route", "networksetup",
-        "ping",
+        "ping", "plutil",
       ] {
       let file = "\{root}/bin/\{name}"
       @fs.write_text(file, readings_script + "\n", permission=0o755)
@@ -126,7 +128,9 @@ async fn measuring(
     }
     for home in ["near", "far"] {
       let dir = "\{root}/\{home}"
-      @fs.mkdir("\{dir}/Applications/Fixture.app", recursive=true)
+      let contents = "\{dir}/Applications/Fixture.app/Contents"
+      @fs.mkdir(contents, recursive=true)
+      @fs.write_text("\{contents}/Info.plist", "invalid.fixture\n")
       @fs.write_text("\{dir}/tick", "0")
       @fs.write_text("\{dir}/count", "0")
       @fs.write_text("\{dir}/base", if home == "near" { "5" } else { "11" })
@@ -153,6 +157,7 @@ async fn measuring(
       root,
       env: {
         "PATH": "\{root}/bin:/usr/bin:/bin",
+        "TMPDIR": root,
         "HOME": "\{root}/near",
         "ROADTEST_SSH": "\{root}/ssh.json",
         "SSH_CONNECTION": "203.0.113.8 1010 203.0.113.9 22",
@@ -604,5 +609,27 @@ async test "measure needs the open run and refuses an unbounded take before read
     }
     assert_eq(@fs.read_text("\{m.root}/near/tick"), "0")
     assert_eq(@fs.read_text("\{m.root}/near/count"), "0")
+  })
+}
+
+///|
+async test "measure opens only the installed app and never closes a replacement at the same path" {
+  measuring(running=false, async fn(m) {
+    m.start("1.0")
+    let home = "\{m.root}/near"
+    let file = "\{home}/Applications/Fixture.app/Contents/Info.plist"
+    let take = ["measure", "take", "--seconds", "1", "--repeat", "1"]
+    @fs.write_text(file, "invalid.other\n", create_mode=CreateOrTruncate)
+    let refused = m.ask(take, refused="failed")
+    assert_true(refused.stringify().contains("not the project's app"))
+    assert_false(@fs.exists("\{home}/changes"))
+    @fs.write_text(file, "invalid.fixture\n", create_mode=CreateOrTruncate)
+    @fs.write_text("\{home}/replaced", "")
+    let left = m.ask(take, refused="undo_open")
+    assert_true(left.stringify().contains("not the project's app"))
+    assert_eq(@fs.read_text("\{home}/changes"), "open\n")
+    @fs.write_text(file, "invalid.fixture\n", create_mode=CreateOrTruncate)
+    m.ask(["undo", "all", "--device", "private-one"]) |> ignore
+    assert_eq(@fs.read_text("\{home}/changes"), "open\nclose\n")
   })
 }

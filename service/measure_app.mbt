@@ -3,10 +3,8 @@
 /// in ps: an argument is not the executable, and a pid can be reused.
 /// Both the read for an undo and its way back use this same check.
 let app_processes : String =
-  #|use strict;
   #|use Cwd 'realpath';
-  #|my ($app, $verb) = @ARGV;
-  #|$app =~ s{^~/}{$ENV{HOME}/};
+  #|my $app = $verb eq 'take' || $verb eq 'read' ? directory(at($args[0])) : installed(@args);
   #|my $bundle = realpath($app);
   #|die "the installed app was not found\n" unless defined $bundle && -d $bundle && $bundle =~ /\.app$/;
   #|my $prefix = "$bundle/Contents/";
@@ -21,7 +19,7 @@ let app_processes : String =
   #|  @rows
   #|}
   #|my @rows = processes();
-  #|if ($verb eq 'take') { print "$bundle\n", @rows }
+  #|if ($verb eq 'take' || $verb eq 'check') { print "$bundle\n", @rows }
   #|elsif ($verb eq 'read') { print @rows ? "open\n" : "closed\n" }
   #|elsif ($verb eq 'open') {
   #|  die "the app has already opened\n" if @rows;
@@ -38,8 +36,15 @@ let app_processes : String =
   #|}
 
 ///|
-fn app_reading(at : String, verb : String) -> Array[String] {
-  ["/usr/bin/perl", "-e", app_processes, "--", at, verb]
+fn Sampler::reading(self : Sampler, verb : String) -> Array[String] {
+  [
+    "/usr/bin/perl",
+    "-e",
+    hand_start + "\n" + app_processes,
+    "--",
+    verb,
+    ..self.which,
+  ]
 }
 
 ///|
@@ -47,7 +52,7 @@ priv struct Sampler {
   world : World
   device : @device.Device
   app : @project.App
-  at : String
+  which : Array[String]
   far : Bool
   status : Array[@project.StatusFigure]
   series : Map[String, Series]
@@ -67,7 +72,7 @@ fn sampler(
   world : World,
   device : @device.Device,
   app : @project.App,
-  at : String,
+  which : Array[String],
   far~ : Bool,
 ) -> Sampler {
   let status = app.figures.filter(f => {
@@ -81,7 +86,7 @@ fn sampler(
     world,
     device,
     app,
-    at,
+    which,
     far,
     status,
     series: Map([]),
@@ -130,10 +135,13 @@ fn Sampler::record(
 ///|
 /// An empty second line means the app was closed. A failed reading
 /// cannot be taken as permission to open it.
-async fn Sampler::snapshot(self : Sampler) -> (String, String) {
+async fn Sampler::snapshot(
+  self : Sampler,
+  check~ : Bool = false,
+) -> (String, String) {
   let ran = self.world.must(
     self.device,
-    app_reading(self.at, "take"),
+    self.reading(if check { "check" } else { "take" }),
     what="reading the app's processes",
     limit=3,
   )
@@ -316,7 +324,7 @@ async fn Sampler::measure(
   ms : Int32,
   repeat : Int32,
 ) -> Unit {
-  let (_, rows) = self.snapshot()
+  let (_, rows) = self.snapshot(check=true)
   let launch = rows == ""
   if launch && self.device.tier.permits(Disturb(Kill), agreed=false) is Never {
     self.miss(
@@ -338,8 +346,8 @@ async fn Sampler::measure(
     if launch {
       let change : Change = {
         what: "the app was closed, and is open for measurement",
-        read: app_reading(self.at, "read"),
-        back: app_reading(self.at, "close"),
+        read: self.reading("read"),
+        back: self.reading("close"),
         clean: [],
         password: false,
         left: false,
@@ -348,7 +356,7 @@ async fn Sampler::measure(
         let opened = @async.now()
         self.world.must(
           self.device,
-          app_reading(self.at, "open"),
+          self.reading("open"),
           what="opening the app in the background",
           limit=4,
         )

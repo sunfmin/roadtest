@@ -3,13 +3,14 @@ test "the figures of a release are kept in the project, small and without device
   let devices = "00000000000000000000000000000001"
   let f = figure([1, 5, 4])
   let known : @measure.Figures = {
-    conditions: { devices, line: Local, },
+    conditions: { devices, line: Local, observed: false, },
     values: [f],
   }
   let json = known.release()
   assert_eq(json, {
     "devices": Json(devices),
     "line": { "kind": "local" },
+    "observed": false,
     "values": {
       "latency": {
         "unit": "ms",
@@ -23,7 +24,7 @@ test "the figures of a release are kept in the project, small and without device
   assert_eq(@measure.Figures::read(json), Some(known))
   let named = {
     ..known,
-    conditions: { devices: "private-name", line: Local, },
+    conditions: { devices: "private-name", line: Local, observed: false, },
   }
   assert_false(named.release().stringify().contains("private-name"))
   assert_eq(@measure.Figures::read(named.release()), None)

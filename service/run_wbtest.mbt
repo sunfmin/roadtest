@@ -485,6 +485,7 @@ fn started(median : Int32, line~ : Int32 = 5000) -> Json {
   let figures = @measure.Figures::{
     conditions: {
       devices: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      observed: false,
       line: @measure.bare_line(
         kind="wired",
         p50_us=line,
@@ -692,7 +693,11 @@ async test "a figure the project names is shown in the report's language, else b
       repeats: @measure.repeats([40, 41, 42]).unwrap(),
     }
     let figures = @measure.Figures::{
-      conditions: { devices: "0123456789abcdef0123456789abcdef", line: Local, },
+      conditions: {
+        devices: "0123456789abcdef0123456789abcdef",
+        line: Local,
+        observed: false,
+      },
       values: [value("frames"), value("far.frames"), value("drops")],
     }
     host.write(tx => {

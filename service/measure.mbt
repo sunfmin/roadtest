@@ -101,7 +101,9 @@ async fn World::compare_figures(
       "before": @help.nullable(old.map(f => f.repeats.median)),
       "margin": @help.nullable(c.margin),
       "comparison": Json(c.change.code()),
-      "reason": if last is None && value.repeats.margin() is Some(_) {
+      "reason": if last is None &&
+        !now.observed &&
+        value.repeats.margin() is Some(_) {
         "there is no earlier release with figures"
       } else {
         Json(c.reason)
@@ -145,6 +147,10 @@ async fn World::compare_figures(
     "against": @help.nullable(last.map(it => it.0)),
     "line": Json(now.line),
     "previous_line": @help.nullable(last.map(it => it.1.conditions.line)),
+    "observed": Json(now.observed),
+    "previous_observed": @help.nullable(
+      last.map(it => it.1.conditions.observed),
+    ),
     "comparisons": Json(comparisons),
   }
   Compared(compared=answer.stringify())
@@ -185,11 +191,11 @@ async fn World::measure_app(
   ms : Int32,
   repeat : Int32,
 ) -> @core.Answer {
-  let at = installed_at(app)
+  let which = target(app)
   let device = self.device(run.device, Read)
-  let sides = [sampler(self, device, app, at, far=false)]
+  let sides = [sampler(self, device, app, which, far=false)]
   if run.far is Some(name) {
-    sides.push(sampler(self, self.device(name, Read), app, at, far=true))
+    sides.push(sampler(self, self.device(name, Read), app, which, far=true))
   }
   for side in sides {
     if side.device.platform is IPhone {
@@ -262,7 +268,7 @@ async fn World::measure_app(
     windows.append(side.windows)
   }
   let figures = @measure.Figures::{
-    conditions: { devices, line, },
+    conditions: { devices, line, observed: false, },
     values: FixedArray::from_array(values),
   }
   guard figures.release() is Object(record) &&

@@ -21,6 +21,7 @@ pub(all) struct Figure {
 pub(all) struct Conditions {
   devices : String
   line : BareLine
+  observed : Bool
 }
 
 ///|
@@ -141,6 +142,23 @@ pub fn compare(
   let under_floor = floor is Some(floor) && current.under_floor(floor)
   fn cannot(reason : String) -> Comparison {
     { change: NotComparable, reason, margin: None, under_floor, }
+  }
+  if now.observed || before.observed {
+    let when = if now.observed && before.observed && last is Some(_) {
+      "in both runs"
+    } else if now.observed {
+      "in this run"
+    } else {
+      "in the last release"
+    }
+    let few = if current.repeats.margin() is None {
+      ". There were " + current.repeats.margin_reason() + " in this run"
+    } else if last is Some(old) && old.repeats.margin() is None {
+      ". There were " + old.repeats.margin_reason() + " in the last release"
+    } else {
+      ""
+    }
+    return cannot("the figures were taken beside an observer " + when + few)
   }
   guard current.repeats.margin() is Some(m) else {
     return cannot(current.repeats.margin_reason() + " in this run")

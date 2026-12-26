@@ -95,6 +95,8 @@ pub(all) enum Why {
   OtherDevices
   /// The network was not the same.
   OtherLine
+  /// An observer could have changed the figures of either run.
+  Observed
   /// It was not measured.
   NotMeasured
 }

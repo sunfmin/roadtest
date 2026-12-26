@@ -89,14 +89,21 @@ fn beside(
     match compared.change {
       Better | Same => Held
       Worse => Worse
-      NotComparable => if last is None { Held } else { NotComparable }
+      NotComparable =>
+        if last is None && !now.observed {
+          Held
+        } else {
+          NotComparable
+        }
     }
   }
   let few = (it : @measure.Figure) => it.repeats.margin() is None
   let why : @report.Why? = match compared.margin {
     Some(margin) => Some(Moves((margin, value.unit)))
     None =>
-      if last is None {
+      if now.observed || before.observed {
+        Some(Observed)
+      } else if last is None {
         None
       } else if old is None {
         Some(NotBefore)

@@ -217,6 +217,7 @@ let english : Words = {
       NotBefore => "The last release did not measure it."
       OtherDevices => "The last release was measured on other devices."
       OtherLine => "The network was not the same as for the last release."
+      Observed => "An observer may have affected the measurements."
       NotMeasured => "It was not measured."
     }
   },
@@ -309,6 +310,7 @@ let chinese : Words = {
       NotBefore => "上一版没有测量这一项。"
       OtherDevices => "上一版是在别的设备上测量的。"
       OtherLine => "网络情况和上一版测量时不同。"
+      Observed => "测量时有其他程序在旁观看或占用网络，结果可能受到了影响。"
       NotMeasured => "这一项没有测量。"
     }
   },

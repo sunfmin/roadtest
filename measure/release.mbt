@@ -56,6 +56,7 @@ pub fn Figures::release(self : Figures) -> Json {
   {
     "devices": Json(self.conditions.devices),
     "line": Json(self.conditions.line),
+    "observed": Json(self.conditions.observed),
     "values": Json(values),
   }
 }
@@ -99,6 +100,11 @@ pub fn Figures::read(json : Json) -> Figures? {
     record.get("values") is Some(Object(fields)) else {
     return None
   }
+  let observed = match record.get("observed") {
+    Some(True) => true
+    None | Some(False) => false
+    _ => return None
+  }
   let values : Array[Figure] = []
   for name, value in fields {
     guard value is Object(f) &&
@@ -126,7 +132,7 @@ pub fn Figures::read(json : Json) -> Figures? {
     return None
   }
   Some({
-    conditions: { devices, line, },
+    conditions: { devices, line, observed, },
     values: FixedArray::from_array(values),
   })
 }
