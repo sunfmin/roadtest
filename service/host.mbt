@@ -17,11 +17,12 @@ priv struct Secret(Bytes)
 /// Runs its arguments but the first as a program, in a process group of its
 /// own, and ends all of it once as many seconds as the first says are over:
 /// here and on a Mac over SSH alike, where the end of `ssh` would leave the
-/// program running. Exits 124 for a time that is up, 127 for a program that
-/// is not there; 255 is `ssh`'s own, so a program's becomes 254.
+/// program running. Exits 124 for a time that is up, 125 if the timer
+/// cannot be set up, 127 for a missing program. A program's 255 becomes
+/// 254 since `ssh` uses 255 for its own failures.
 let limited : String =
-  #|my $limit = shift; my $pid = fork;
-  #|if (!$pid) { setpgrp; exec { $ARGV[0] } @ARGV; exit 127 }
+  #|my $limit = shift; my $pid = fork; defined $pid or exit 125;
+  #|if (!$pid) { setpgrp() or exit 125; exec { $ARGV[0] } @ARGV; exit 127 }
   #|$SIG{ALRM} = sub { kill KILL => -$pid; exit 124 };
   #|for my $s (qw(INT TERM HUP)) { $SIG{$s} = sub { kill KILL => -$pid; exit 143 } }
   #|alarm $limit; waitpid $pid, 0;
