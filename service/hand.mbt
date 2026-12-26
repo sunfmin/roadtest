@@ -203,6 +203,12 @@ let hand_actions : String =
   #|# A defaults domain as its plist, '' for one that holds nothing.
   #|sub domain { my $out = defaults('export', $_[0], '-'); $out =~ m{<dict/>\s*</plist>} ? '' : $out }
   #|sub digest { length($_[0]) ? Digest::SHA::sha256_hex($_[0]) : '' }
+  #|sub home_key {
+  #|  my @s = stat $home or die "cannot identify the home directory\n";
+  #|  substr(digest(join "\0", $home, $s[1], $<), 0, 16)
+  #|}
+  #|my $change = qr/roadtest-\d+-[0-9a-f]{32}-([0-9a-f]{16})(?:-quit)?/;
+  #|my $earlier = qr/roadtest-\d+(?:-[0-9a-f]{32})?/;
   #|sub movable {
   #|  my $at = at(shift);
   #|  $at =~ m{^\Q$home\E/Library/Containers/[^/]+(?:/Data)?$}i and die "macOS manages `$at`; name the app's own directories under Data instead\n";
@@ -236,7 +242,7 @@ let hand_actions : String =
   #|sub changes_in {
   #|  my $dir = directory(shift); return () unless there($dir);
   #|  opendir(my $d, $dir) or die "$dir: $!\n";
-  #|  local $! = 0; my @ids = grep { /^roadtest-\d+(?:-[0-9a-f]{32})?\z/ } readdir $d;
+  #|  local $! = 0; my @ids = grep { /^(?:$change|$earlier)\z/ } readdir $d;
   #|  !$! or die "$dir: $!\n";
   #|  closedir $d or die "$dir: $!\n"; @ids
   #|}
@@ -525,6 +531,7 @@ let hand_actions : String =
   #|  permits => sub { my $app = installed(splice @_, 0, 3); my %h = holds($app); join '', map { "$_ " . ($h{$_} // 'absent') . "\n" } @_ },
   #|);
   #|my %asks = (
+  #|  'home-key' => \&home_key,
   #|  look => sub { look(target(@_)) }, build => \&build, unpack => \&unpacked,
   #|  pack => sub { must('ditto', '-c', '-k', '--sequesterRsrc', '--keepParent', @_); 1 },
   #|  walks => sub { my $dir = directory("$root/new-user/$_[0]"); [ map { as_text($_) } sort grep { !-l && -d } glob(quotemeta($dir) . '/*') ] },
@@ -601,7 +608,11 @@ let hand_actions : String =
   #|  defined $home && $home =~ m{^/.+} && -d $home && Cwd::realpath($home) ne '/' or die "no home directory\n";
   #|  if ($verb =~ s/^secret://) { $secret = <STDIN> // ''; chomp $secret }
   #|  if (my $ask = $asks{$verb}) { print $json->encode($ask->(@args)); return 1 }
-  #|  $id = shift @args; ($kept, $mark, $ended) = map { "$root/$_/$id" } qw(kept aside ended);
+  #|  $id = shift @args;
+  #|  if ($id =~ /^$change\z/) {
+  #|    $1 eq home_key() or die "this change belongs to another home\n";
+  #|  } elsif ($verb ne 'data-state' || $id !~ /^(?:state|$earlier)\z/) { die "unknown change name\n" }
+  #|  ($kept, $mark, $ended) = map { "$root/$_/$id" } qw(kept aside ended);
   #|  # One at a time on a device: a command cut off may have left one still at work.
   #|  my $quiet = $reads{$verb} || $verb eq 'slept' || $verb eq 'net-said';
   #|  directory($root);
@@ -674,6 +685,15 @@ fn World::new_id(self : World) -> String raise {
 }
 
 ///|
+/// Even if the device name stays the same, the store can have been
+/// moved to another home. Check the original one on every call.
+async fn World::change_id(self : World, device : @device.Device) -> String {
+  let home = self.asked(device, "home-key", [], what="identifying the home")
+  guard home is String(home) else { fail("cannot identify the home") }
+  "\{self.new_id()}-\{home}"
+}
+
+///|
 /// A change made and put back by verbs of [hand], each given the change's
 /// `id` and then its own.
 fn by_hand_change(
@@ -718,7 +738,7 @@ async fn World::close_app(
   move : String,
   agreed~ : Bool,
 ) -> Unit {
-  let id = self.new_id()
+  let id = "\{move}-quit"
   let which = target(app)
   let paths = if act is MoveData { app.data } else { [] }
   let running = self.by_hand(

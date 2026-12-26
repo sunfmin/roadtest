@@ -92,3 +92,39 @@ async test "clean only expires empty completion markers made by roadtest" {
     assert_false(@fs.exists("\{bench.root}/\{ended}/roadtest-456"))
   })
 }
+
+///|
+async test "an unlocked screen in a replacement home cannot close a lock undo" {
+  with_bench(async fn(bench) {
+    bench.did(disturb_on_bench("lock")) |> ignore
+    bench.sh("mv home saved; mkdir home") |> ignore
+    bench.env["ROADTEST_MAC"] = "\{bench.root}/second.json"
+    @fs.write_text("\{bench.root}/second.json", a_mac, create_mode=CreateNew)
+    bench.still_owed()
+    assert_false(@fs.exists("\{bench.root}/\{held_at}"))
+    assert_eq(@fs.read_text("\{bench.root}/second.json"), a_mac)
+    assert_true(bench.mac() is { "locked": Number(1, ..), .. })
+    bench.sh("rmdir home && mv saved home") |> ignore
+    bench.env["ROADTEST_MAC"] = "\{bench.root}/mac.json"
+    assert_eq(bench.undo(), 0)
+    assert_true(bench.mac() is { "locked": Number(0, ..), .. })
+  })
+}
+
+///|
+async test "an input undo never switches the keyboard in another home" {
+  with_bench(async fn(bench) {
+    bench.did(disturb_on_bench("input-method")) |> ignore
+    bench.sh("mkdir empty; cp mac.json second.json") |> ignore
+    let other = "\{bench.root}/second.json"
+    let before = @fs.read_text(other)
+    bench.env["HOME"] = "\{bench.root}/empty"
+    bench.env["ROADTEST_MAC"] = other
+    bench.still_owed()
+    assert_eq(@fs.read_text(other), before)
+    bench.env["HOME"] = "\{bench.root}/home"
+    bench.env["ROADTEST_MAC"] = "\{bench.root}/mac.json"
+    assert_eq(bench.undo(), 0)
+    assert_true(bench.mac() is { "input": String("com.example.abc"), .. })
+  })
+}

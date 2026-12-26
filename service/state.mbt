@@ -30,7 +30,7 @@ async fn answer_state(
         world.aside_undo(device, app),
       )
       if !there && !dry_run {
-        let id = world.new_id()
+        let id = world.change_id(device)
         world.close_app(device, MoveData, app, id, agreed~)
         errdefer @async.protect_from_cancel(() => world.reopen(device, id))
         let plan = data_plan(device, app)

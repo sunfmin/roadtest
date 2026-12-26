@@ -26,7 +26,7 @@ async fn answer_disturb(
     world,
     device,
     condition,
-    id: world.new_id(),
+    id: world.change_id(device),
     which: target(app),
     seconds: condition.time(seconds),
     agreed,

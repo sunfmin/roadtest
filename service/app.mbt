@@ -36,7 +36,7 @@ async fn answer_app(
           irreversible=None,
         )
       }
-      let id = world.new_id()
+      let id = world.change_id(device)
       world.close_app(device, RemoveApp, app, id, agreed~)
       errdefer @async.protect_from_cancel(() => world.reopen(device, id))
       let plan = to_move(device, app, paths=[at])
@@ -292,7 +292,7 @@ async fn World::install(
       limit=undo_limit,
     )
     |> ignore
-    let id = self.new_id()
+    let id = self.change_id(device)
     self.close_app(device, Install, app, id, agreed=false)
     errdefer @async.protect_from_cancel(() => self.reopen(device, id))
     let plan = to_move(device, app, paths=[at], replacement=found.sum)
