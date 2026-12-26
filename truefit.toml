@@ -396,6 +396,18 @@ source = "docs/adr/0009-evidence-stays-on-the-host.md:7"
 check = ["test the report is written in the person's language"]
 
 [[promise]]
+name = "report-says-what-is-tested"
+says = "A case is headed by what it tests, and what was not measured is told with its cause."
+source = "docs/adr/0009-evidence-stays-on-the-host.md:7"
+check = ["test the report heads a case by what it tests, with its notes, what was expected and a small picture of one that passed", "test a figure that was not measured is told in the report with its cause, and is no reason against the release"]
+
+[[promise]]
+name = "report-kind-of-device"
+says = "The page says what kind of device it was, and never a device's name."
+source = "docs/adr/0009-evidence-stays-on-the-host.md:7"
+check = ["test the report says what kind of device it was, its macOS and the build of the app", "test the report heads a case by what it tests, with its notes, what was expected and a small picture of one that passed"]
+
+[[promise]]
 name = "report-path"
 says = "The tool writes the page and answers its path."
 source = "docs/adr/0009-evidence-stays-on-the-host.md:9"

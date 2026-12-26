@@ -61,6 +61,37 @@ async fn World::both_seen(
 }
 
 ///|
+/// The kind of a Mac as its maker calls it, such as `MacBook Air (13-inch,
+/// M4, 2025)`, and its version of macOS, a line each: never its own name.
+/// One too old to say it in full is asked for its short name.
+let system_script : String =
+  #|kind=$(/usr/sbin/ioreg -rd1 -k product-name | sed -n 's/.*"product-name" = <"\([^"]*\)">.*/\1/p' | head -n 1)
+  #|test -n "$kind" || kind=$(/usr/sbin/system_profiler -detailLevel mini SPHardwareDataType | sed -n 's/^ *Model Name: //p')
+  #|echo "$kind"; /usr/bin/sw_vers -productVersion
+
+///|
+/// What kind of device `name` is, `{"kind", "macos"}`; null for one that
+/// does not say.
+async fn World::system(self : World, name : String) -> Json {
+  let device = self.device(name, Read)
+  guard device.platform is Mac else { return Json::null() }
+  let said = self.must(
+    device,
+    ["/bin/sh", "-c", system_script],
+    what="reading what kind of Mac it is",
+    limit=20,
+  ) catch {
+    error if @async.is_being_cancelled() => raise error
+    _ => return Json::null()
+  }
+  match said.trim().split("\n").to_array() {
+    [kind, macos] if kind != "" =>
+      { "kind": Json(kind.to_owned()), "macos": Json(macos.to_owned()) }
+    _ => Json::null()
+  }
+}
+
+///|
 /// The build a package or a device holds, as [World::look] read it.
 fn Look::seen(self : Look) -> @run.Seen {
   if !self.installed {

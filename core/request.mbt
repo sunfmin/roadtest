@@ -16,7 +16,7 @@ pub(all) enum Request {
   /// `next`, as `--help` says.
   Next(project~ : String?)
   /// `result`, as `--help` says.
-  Result(case~ : String, outcome~ : @run.Outcome, why~ : String?, finding~ : Int32?, dry_run~ : Bool)
+  Result(case~ : String, outcome~ : @run.Outcome, why~ : String?, finding~ : Int32?, evidence~ : Int32?, dry_run~ : Bool)
   /// `app`, as `--help` says.
   App(AppVerb, device~ : String, project~ : String?)
   /// `state`, as `--help` says.
@@ -192,8 +192,8 @@ pub impl ToJson for Request with fn to_json(self) {
       @help.tagged("run", [("dry_run", ToJson::to_json(dry_run))], verb="end")
     Next(project~) =>
       @help.tagged("next", [("project", @help.nullable(project))])
-    Result(case~, outcome~, why~, finding~, dry_run~) =>
-      @help.tagged("result", [("case", ToJson::to_json(case)), ("outcome", ToJson::to_json(outcome)), ("why", @help.nullable(why)), ("finding", @help.nullable(finding)), ("dry_run", ToJson::to_json(dry_run))])
+    Result(case~, outcome~, why~, finding~, evidence~, dry_run~) =>
+      @help.tagged("result", [("case", ToJson::to_json(case)), ("outcome", ToJson::to_json(outcome)), ("why", @help.nullable(why)), ("finding", @help.nullable(finding)), ("evidence", @help.nullable(evidence)), ("dry_run", ToJson::to_json(dry_run))])
     App(Install(path~, dry_run~), device~, project~) =>
       @help.tagged("app", [("path", ToJson::to_json(path)), ("device", ToJson::to_json(device)), ("project", @help.nullable(project)), ("dry_run", ToJson::to_json(dry_run))], verb="install")
     App(Remove(agreed~, dry_run~), device~, project~) =>
@@ -266,7 +266,7 @@ pub impl @json.FromJson for Request with fn from_json(json, path) {
     ("run", Some("end")) => Run(End(dry_run=fields.or("dry_run", false)))
     ("next", None) => Next(project=fields.optional("project"))
     ("result", None) =>
-      Result(case=fields.need("case"), outcome=fields.need("outcome"), why=fields.optional("why"), finding=fields.optional("finding"), dry_run=fields.or("dry_run", false))
+      Result(case=fields.need("case"), outcome=fields.need("outcome"), why=fields.optional("why"), finding=fields.optional("finding"), evidence=fields.optional("evidence"), dry_run=fields.or("dry_run", false))
     ("app", Some("install")) =>
       App(Install(path=fields.need("path"), dry_run=fields.or("dry_run", false)), device=fields.need("device"), project=fields.optional("project"))
     ("app", Some("remove")) =>

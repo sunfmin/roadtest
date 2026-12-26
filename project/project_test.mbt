@@ -76,6 +76,33 @@ test "the project's files hold no device's name, user or address: a key that wou
 }
 
 ///|
+test "a case says in each language what it tests, and one without a title is read all the same" {
+  let titled = (title : Json) => {
+    let cases : Json = [
+      {
+        "id": "first-open",
+        "title": title,
+        "area": "first_use",
+        "situation": "no data",
+        "expected": "the welcome window",
+      },
+    ]
+    file({ "cases": cases })
+  }
+  let title : Json = { "en": "The first start", "zh-Hans": "第一次打开" }
+  guard @project.App::read(titled(title)) is Ok(app) else { fail("refused") }
+  assert_eq(app.cases[0].title.get("zh-Hans"), Some("第一次打开"))
+  guard @project.App::read(titled(Json::null())) is Ok(app) else {
+    fail("refused without a title")
+  }
+  assert_true(app.cases[0].title.is_empty())
+  for bad in [Json("The first start"), { "en": "" }, { "e n": "x" }] {
+    guard @project.App::read(titled(bad)) is Err(faults) else { fail("taken") }
+    assert_true(faults[0].contains("case `first-open`: `title`"), msg=faults[0])
+  }
+}
+
+///|
 test "every fault is named at once" {
   let found = faults({
     "platform": "watch",

@@ -51,8 +51,16 @@ async fn answer_in(
       Doctor(project~) => answer_doctor(world, project~)
       Run(verb) => answer_run(world, verb)
       Next(project~) => answer_next(world, project~)
-      Result(case~, outcome~, why~, finding~, dry_run~) =>
-        answer_result(world, case~, outcome~, why~, finding~, dry_run~)
+      Result(case~, outcome~, why~, finding~, evidence~, dry_run~) =>
+        answer_result(
+          world,
+          case~,
+          outcome~,
+          why~,
+          finding~,
+          evidence~,
+          dry_run~,
+        )
       App(verb, device~, project~) =>
         answer_app(world, verb, device~, project~, asks~)
       State(verb, device~, project~) =>

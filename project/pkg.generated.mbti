@@ -58,6 +58,7 @@ pub impl @help.Table for Area
 #derive(Eq, @debug.Debug)
 pub struct Case {
   id : String
+  title : Map[String, String]
   area : Area
   on : Side
   situation : String

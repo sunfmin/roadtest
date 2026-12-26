@@ -17,6 +17,7 @@ let style : String =
   #|.what,.why{color:var(--soft);font-size:14px}.what{margin:0}
   #|article{background:var(--sheet);border:1px solid var(--line);border-radius:14px;padding:16px;margin:0 0 14px}
   #|img{display:block;max-width:100%;max-height:420px;height:auto;margin:0 0 12px;border:1px solid var(--line);border-radius:8px}
+  #|img.small{max-height:160px}
   #|dl{margin:0 0 10px}dt{font-weight:600}dd{margin:0 0 10px}
   #|article dt{font-size:14px;color:var(--soft)}
   #|.tag{display:inline-block;background:var(--unsure-bg);color:var(--unsure);border-radius:6px;padding:2px 8px;font-size:14px}

@@ -3,6 +3,8 @@ package "roadtest/report"
 
 import {
   "moonbitlang/core/debug",
+  "roadtest/measure",
+  "roadtest/project",
   "roadtest/run",
 }
 
@@ -14,9 +16,11 @@ import {
 #derive(@debug.Debug)
 pub(all) struct Case {
   title : String
+  situation : String
   expected : String
   outcome : @run.Outcome
   why : String?
+  picture : Picture?
 }
 
 #derive(@debug.Debug)
@@ -25,6 +29,9 @@ pub(all) struct Figure {
   title : String?
   now : (Int32, String)?
   before : (Int32, String)?
+  at_least : (Int32, String)?
+  at_most : (Int32, String)?
+  observed : Bool
   judged : @run.Judged
   why : Why?
 }
@@ -34,16 +41,22 @@ pub(all) enum Language {
   English
   Chinese
 }
+pub fn Language::area(Self, @project.Area) -> String
 pub fn Language::from_tag(String) -> Self?
+pub fn Language::no_case(Self) -> String
 pub fn Language::no_status(Self) -> String
 pub fn Language::pick(Self, Map[String, String]) -> String?
 pub fn Language::tag(Self) -> String
+pub fn Language::uncounted(Self) -> String
 
 #derive(@debug.Debug)
 pub(all) struct Page {
   language : Language
   app : String
   version : String
+  build : String?
+  device : System?
+  far : System?
   kind : @run.Kind
   day : String
   verdict : @run.Verdict
@@ -86,6 +99,12 @@ pub(all) enum Stage {
   Solved
 }
 
+#derive(@debug.Debug)
+pub(all) struct System {
+  kind : String
+  macos : String
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) enum Why {
   Moves((Int32, String))
@@ -95,7 +114,7 @@ pub(all) enum Why {
   OtherLine
   Observed
   OtherBuild
-  NotMeasured
+  NotMeasured(@measure.Lost?)
 }
 
 // Type aliases

@@ -51,6 +51,24 @@ pub fn Language::no_status(self : Language) -> String {
 }
 
 ///|
+/// What an area tests, the title of one that has no case.
+pub fn Language::area(self : Language, area : @project.Area) -> String {
+  (words(self).area)(area)
+}
+
+///|
+/// Why an area without a case is untested.
+pub fn Language::no_case(self : Language) -> String {
+  words(self).no_case
+}
+
+///|
+/// Why a case that was tried on another build is untested.
+pub fn Language::uncounted(self : Language) -> String {
+  words(self).uncounted
+}
+
+///|
 /// The page's own words in one language.
 priv struct Words {
   verdict : (@run.Verdict, @run.Kind) -> String
@@ -89,6 +107,23 @@ priv struct Words {
   excused : String
   limits : String
   no_status : String
+  /// A kind of device and its macOS, both escaped.
+  system : (String, String) -> String
+  no_system : String
+  other_device : String
+  not_measured : String
+  /// The limits, escaped, at least and at most; empty when there is none.
+  limit : (String?, String?) -> String
+  /// Whether what was watching changed the measurements, after `beside`.
+  changed_none : String
+  changed_some : String
+  changed_all : String
+  why_untested : String
+  noted : String
+  situation : String
+  area : (@project.Area) -> String
+  no_case : String
+  uncounted : String
 }
 
 ///|
@@ -226,11 +261,23 @@ let english : Words = {
       OtherLine => "The network was not the same as for the last release."
       Observed => "An observer may have affected the measurements."
       OtherBuild => "It was measured on another build of the app."
-      NotMeasured => "It was not measured."
+      NotMeasured(lost) =>
+        match lost {
+          Some(NoReopening) =>
+            "On this device the app may not be closed and opened for a test, which this takes."
+          Some(Running) =>
+            "The app was already open, and this is measured from closed."
+          Some(Closed) =>
+            "The app was closed, and may not be opened for a test on this device."
+          Some(NoWindow) => "The app showed no window within five seconds."
+          Some(NoTime) => "The time ran out before its turn."
+          Some(Unread) => "It could not be read."
+          None => ""
+        }
     }
   },
   beside: names => {
-    "While this was measured, something else was using a device or its network: \{names}."
+    "While this was measured, something else was using a device or its network: \{names}. "
   },
   before: "Last release",
   not_worse: "Not worse",
@@ -248,6 +295,39 @@ let english : Words = {
   excused: "Does not apply to this app",
   limits: "What this test could not see",
   no_status: "The app cannot be asked how it is, so it was judged only by what its windows show.",
+  system: (kind, macos) => "\{kind}, macOS \{macos}",
+  no_system: "The kind of device was not recorded",
+  other_device: "Other device: ",
+  not_measured: "Not measured",
+  limit: (least, most) => {
+    match (least, most) {
+      (Some(least), Some(most)) =>
+        "Must be at least \{least} and at most \{most}."
+      (Some(least), None) => "Must be at least \{least}."
+      (None, Some(most)) => "Must be at most \{most}."
+      (None, None) => ""
+    }
+  },
+  changed_none: "It was too quiet to change any of these measurements.",
+  changed_some: "It may have changed some of these measurements, which are marked.",
+  changed_all: "It may have changed all of these measurements.",
+  why_untested: "Why it was not tested",
+  noted: "What was seen",
+  situation: "Where it started from",
+  area: area => {
+    match area {
+      FirstUse => "A new user's first use"
+      Upgrade => "An upgrade from the version people have"
+      Main => "The main functions"
+      Trouble =>
+        "The network lost, the app killed, the device asleep, or a permission missing"
+      Figures => "Speed and memory beside the last release"
+      MixedVersions => "Different versions on the two devices"
+      FarWithoutApp => "The other device without the app"
+    }
+  },
+  no_case: "Nobody has written a test for this yet.",
+  uncounted: "It was tried, but on another build of the app than the one tested here, or on one that could not be read, so it does not count.",
 }
 
 ///|
@@ -330,7 +410,19 @@ let chinese : Words = {
         "测量时有其他程序在旁观看或占用网络，结果可能受到了影响。"
       OtherBuild =>
         "测量时，设备上的应用不是被测试的那一个。"
-      NotMeasured => "这一项没有测量。"
+      NotMeasured(lost) =>
+        match lost {
+          Some(NoReopening) =>
+            "这台设备不允许关闭再打开应用，而这一项必须这样测量。"
+          Some(Running) =>
+            "应用已经打开，而这一项要从关闭状态开始测量。"
+          Some(Closed) =>
+            "应用没有打开，而这台设备不允许为测试打开它。"
+          Some(NoWindow) => "五秒内没有出现窗口。"
+          Some(NoTime) => "时间不够，没有轮到这一项。"
+          Some(Unread) => "读不到这一项的数值。"
+          None => ""
+        }
     }
   },
   beside: names => {
@@ -352,4 +444,36 @@ let chinese : Words = {
   excused: "不适用于这个应用",
   limits: "这次测试看不到的地方",
   no_status: "这个应用不能直接查询状态，只能根据窗口显示的内容判断。",
+  system: (kind, macos) => "\{kind}，macOS \{macos}",
+  no_system: "没有记录是哪种设备",
+  other_device: "另一台设备：",
+  not_measured: "没有测量",
+  limit: (least, most) => {
+    match (least, most) {
+      (Some(least), Some(most)) =>
+        "要求：不低于 \{least}，不超过 \{most}。"
+      (Some(least), None) => "要求：不低于 \{least}。"
+      (None, Some(most)) => "要求：不超过 \{most}。"
+      (None, None) => ""
+    }
+  },
+  changed_none: "它们的活动很少，没有影响这些测量结果。",
+  changed_some: "它们可能影响了其中一部分测量结果，已在上面标出。",
+  changed_all: "它们可能影响了所有测量结果。",
+  why_untested: "为什么没有测试",
+  noted: "看到的情况",
+  situation: "测试前的状态",
+  area: area => {
+    match area {
+      FirstUse => "新用户第一次使用"
+      Upgrade => "从用户现有的版本升级"
+      Main => "主要功能"
+      Trouble => "断网、应用被强行结束、设备睡眠或缺少权限"
+      Figures => "速度和内存，与上一版相比"
+      MixedVersions => "两台设备上的版本不同"
+      FarWithoutApp => "另一台设备上没有这个应用"
+    }
+  },
+  no_case: "还没有人为这一项写测试。",
+  uncounted: "测试过，但当时设备上的应用不是这次要测的那一个，或者无法确认，所以不算数。",
 }

@@ -2,6 +2,7 @@
 // pure. Whose turn it is, `run` decides and proves; this package reads the
 // project too, whose JSON reader `moon prove` cannot read.
 import {
+  "roadtest/device",
   "roadtest/guide",
   "roadtest/help",
   "roadtest/project",

@@ -8,6 +8,12 @@ pub(all) struct Page {
   app : String
   /// The version tested.
   version : String
+  /// Its build number.
+  build : String?
+  /// What kind of device it was tested on, and its far side; none where that
+  /// was not recorded. Never a device's own name.
+  device : System?
+  far : System?
   kind : @run.Kind
   /// The day of the run, such as `2026-03-09`.
   day : String
@@ -28,6 +34,15 @@ pub(all) struct Page {
   /// What else limits what the run could see, such as an app that cannot be
   /// asked for its status.
   limits : Array[String]
+}
+
+///|
+/// A kind of device and its macOS, which name nobody's.
+#derive(Debug)
+pub(all) struct System {
+  /// Such as `MacBook Air (13-inch, M4, 2025)`.
+  kind : String
+  macos : String
 }
 
 ///|
@@ -79,6 +94,11 @@ pub(all) struct Figure {
   /// None when it was not measured.
   now : (Int32, String)?
   before : (Int32, String)?
+  /// The limits the project sets it, in the unit of `now`.
+  at_least : (Int32, String)?
+  at_most : (Int32, String)?
+  /// Whether something that was watching could have changed it.
+  observed : Bool
   judged : @run.Judged
   why : Why?
 }
@@ -101,20 +121,25 @@ pub(all) enum Why {
   Observed
   /// It was measured on another build than the run's.
   OtherBuild
-  /// It was not measured.
-  NotMeasured
+  /// It was not measured, and why, where that was kept.
+  NotMeasured(@measure.Lost?)
 }
 
 ///|
 /// A case and what became of it.
 #derive(Debug)
 pub(all) struct Case {
+  /// What it tests.
   title : String
-  /// What should be seen; empty for an area without a case.
+  /// How things stand before; empty for an area without a case, as is
+  /// `expected`.
+  situation : String
+  /// What should be seen.
   expected : String
   outcome : @run.Outcome
   /// Why it is untested, or what was seen.
   why : String?
+  picture : Picture?
 }
 
 ///|
@@ -126,6 +151,10 @@ pub fn Page::html(self : Page) -> String {
   let out = StringBuilder()
   let t = words(self.language)
   let name = "\{escape(self.app)} \{escape(self.version)}"
+  let built = match self.build {
+    Some(build) => "\{name} (\{escape(build)})"
+    None => name
+  }
   let tone = match self.verdict {
     Ready => "good"
     NotReady => "bad"
@@ -146,7 +175,8 @@ pub fn Page::html(self : Page) -> String {
       $|<body>
       $|<main>
       $|<header class="\{tone}">
-      $|<p class="what">\{name} · \{(t.kind)(self.kind)} · \{escape(self.day)}</p>
+      $|<p class="what">\{built} · \{(t.kind)(self.kind)} · \{escape(self.day)}</p>
+      $|<p class="what">\{self.tested_on(t)}</p>
       $|<h1>\{(t.verdict)(self.verdict, self.kind)}</h1>
       $|
     ),
@@ -177,11 +207,25 @@ pub fn Page::html(self : Page) -> String {
   }
   let untested = self.cases.filter(it => it.outcome is Untested)
   if !untested.is_empty() {
-    section(out, t.untested, () => write_cases(out, untested, t.no_reason))
+    section(out, t.untested, () => write_cases(out, untested, t))
   }
   self.write_rest(out, t, unsolved.filter(it => !it.grave))
   out.write_string("</main>\n</body>\n</html>\n")
   out.to_string()
+}
+
+///|
+/// The devices, by their kind, as HTML.
+fn Page::tested_on(self : Page, t : Words) -> String {
+  let one = (system : System) => {
+    (t.system)(escape(system.kind), escape(system.macos))
+  }
+  match (self.device, self.far) {
+    (None, _) => t.no_system
+    (Some(device), None) => one(device)
+    (Some(device), Some(far)) =>
+      "\{one(device)}<br>\{t.other_device}\{one(far)}"
+  }
 }
 
 ///|
@@ -197,9 +241,7 @@ fn Page::write_rest(
   let passed = self.cases.filter(it => it.outcome is Passed)
   let solved = self.problems.filter(it => it.stage is Solved)
   out.write_string("<section class=\"rest\">\n<h2>\{t.rest}</h2>\n")
-  fold(out, t.failed, failed.length(), () => {
-    write_cases(out, failed, t.no_reason)
-  })
+  fold(out, t.failed, failed.length(), () => write_cases(out, failed, t))
   fold(out, t.lesser, lesser.length(), () => {
     for problem in lesser {
       problem.write(out, t)
@@ -208,9 +250,7 @@ fn Page::write_rest(
   fold(out, t.solved, solved.length(), () => {
     list(out, solved.map(it => escape(it.title)))
   })
-  fold(out, t.passed, passed.length(), () => {
-    pairs(out, passed.map(it => (escape(it.title), escape(it.expected))))
-  })
+  fold(out, t.passed, passed.length(), () => write_cases(out, passed, t))
   fold(out, t.excused, self.excused.length(), () => {
     pairs(out, self.excused.map(it => (escape(it.0), escape(it.1))))
   })
@@ -228,9 +268,7 @@ fn Problem::write(self : Problem, out : StringBuilder, t : Words) -> Unit {
     out.write_string("<p class=\"tag\">\{t.waiting}</p>\n")
   }
   if self.picture is Some(picture) {
-    out.write_string(
-      "<img alt=\"\{title}\" src=\"data:\{escape(picture.mime)};base64,\{escape(picture.base64)}\">\n",
-    )
+    picture.write(out, title)
   }
   pairs(out, [
     (t.seen, escape(self.seen)),
@@ -259,6 +297,8 @@ fn Page::write_figures(self : Page, out : StringBuilder, t : Words) -> Unit {
   )
   for figure in self.figures {
     let (mark, says) = match figure.judged {
+      // It is not that it cannot be compared: there is nothing of it.
+      _ if figure.why is Some(NotMeasured(_)) => ("unsure", t.not_measured)
       Held =>
         if figure.before is None {
           ("", t.first)
@@ -269,17 +309,35 @@ fn Page::write_figures(self : Page, out : StringBuilder, t : Words) -> Unit {
       UnderFloor => ("bad", t.under_floor)
       NotComparable => ("unsure", t.not_comparable)
     }
-    let why = match figure.why {
-      Some(why) => "<span class=\"why\">\{(t.why)(why)}</span>"
-      None => ""
+    let line = text => {
+      if text == "" {
+        ""
+      } else {
+        "<span class=\"why\">\{text}</span>"
+      }
     }
+    let limit = line(
+      (t.limit)(
+        figure.at_least.map(it => escape(amount(it))),
+        figure.at_most.map(it => escape(amount(it))),
+      ),
+    )
+    let why = line(figure.why.map_or("", why => (t.why)(why)))
     out.write_string(
-      "<tr><th scope=\"row\">\{escape((t.name)(figure.name, figure.title))}<span class=\"mark \{mark}\">\{says}</span>\{why}</th><td>\{shown(figure.now)}</td><td>\{shown(figure.before)}</td></tr>\n",
+      "<tr><th scope=\"row\">\{escape((t.name)(figure.name, figure.title))}<span class=\"mark \{mark}\">\{says}</span>\{limit}\{why}</th><td>\{shown(figure.now)}</td><td>\{shown(figure.before)}</td></tr>\n",
     )
   }
   out.write_string("</tbody>\n</table>\n")
   if !self.observers.is_empty() {
-    paragraph(out, (t.beside)(self.observers.map(escape).join(", ")))
+    let marked = self.figures.filter(it => it.observed).length()
+    let changed = if marked == 0 {
+      t.changed_none
+    } else if marked == self.figures.length() {
+      t.changed_all
+    } else {
+      t.changed_some
+    }
+    paragraph(out, (t.beside)(self.observers.map(escape).join(", ")) + changed)
   }
 }
 
@@ -293,20 +351,41 @@ fn shown(value : (Int32, String)?) -> String {
 }
 
 ///|
-fn write_cases(
+fn write_cases(out : StringBuilder, cases : Array[Case], t : Words) -> Unit {
+  for it in cases {
+    let title = escape(it.title)
+    out.write_string("<article>\n<h3>\{title}</h3>\n")
+    if it.picture is Some(picture) {
+      picture.write(out, title, small=true)
+    }
+    let said = []
+    match (it.outcome, it.why) {
+      (Untested, why) => said.push((t.why_untested, why.unwrap_or(t.no_reason)))
+      (Failed, why) => said.push((t.seen, why.unwrap_or(t.no_reason)))
+      (Passed, Some(why)) => said.push((t.noted, why))
+      (Passed, None) => ()
+    }
+    said.push((t.expected, it.expected))
+    said.push((t.situation, it.situation))
+    pairs(
+      out,
+      said.filter(pair => pair.1 != "").map(pair => (pair.0, escape(pair.1))),
+    )
+    out.write_string("</article>\n")
+  }
+}
+
+///|
+/// The picture, `about` as HTML the words for who cannot see it.
+fn Picture::write(
+  self : Picture,
   out : StringBuilder,
-  cases : Array[Case],
-  no_reason : String,
+  about : String,
+  small~ : Bool = false,
 ) -> Unit {
-  pairs(
-    out,
-    cases.map(it => {
-      let why = match it.why {
-        Some(why) => escape(why)
-        None => no_reason
-      }
-      (escape(it.title), why)
-    }),
+  let class_ = if small { " class=\"small\"" } else { "" }
+  out.write_string(
+    "<img\{class_} alt=\"\{about}\" src=\"data:\{escape(self.mime)};base64,\{escape(self.base64)}\">\n",
   )
 }
 

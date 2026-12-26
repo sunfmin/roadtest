@@ -31,4 +31,7 @@ pub let migrations : Array[String] = [
   // and checks, so that a changed one is another. A later failure of the same
   // speaks for the app.
    "CREATE TABLE flows_passed (id INTEGER PRIMARY KEY AUTOINCREMENT, app TEXT NOT NULL, flow TEXT NOT NULL, steps TEXT NOT NULL, build TEXT NOT NULL, at TEXT NOT NULL)",
+  // What kind of device the run and its far side had as it began, and their
+  // macOS, as JSON; which evidence shows a result.
+   "ALTER TABLE runs ADD COLUMN systems TEXT; ALTER TABLE results ADD COLUMN evidence INTEGER",
 ]

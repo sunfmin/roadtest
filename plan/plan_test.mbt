@@ -109,6 +109,7 @@ test "next answers open undos first, then retests, then the cases not tried, the
   let need : @plan.Need = {
     area: Main,
     case_id: Some("open"),
+    on: Device,
     situation: "Open a file",
     expected: "It shows",
     outcome: Untested,
@@ -126,6 +127,8 @@ test "next answers open undos first, then retests, then the cases not tried, the
     unflowed: [known],
     flows: [],
     unsolved: 0,
+    tier: Free,
+    far_tier: None,
     begun: true,
     ended: false,
     reported: false,
@@ -172,6 +175,8 @@ test "next sends a new project to how to begin, and names the findings not solve
     unflowed: [],
     flows: [],
     unsolved: 0,
+    tier: Free,
+    far_tier: None,
     begun: false,
     ended: true,
     reported: true,
@@ -193,6 +198,7 @@ test "a case sends to the topic of its area, and one with a flow says how to rec
         {
           area,
           case_id: Some("it"),
+          on: Device,
           situation: "So",
           expected: "Thus",
           outcome: Untested,
@@ -206,6 +212,8 @@ test "a case sends to the topic of its area, and one with a flow says how to rec
       unflowed: [],
       flows,
       unsolved: 0,
+      tier: Free,
+      far_tier: None,
       begun: true,
       ended: false,
       reported: false,
@@ -260,6 +268,8 @@ test "next names what was left on purpose in every answer, until it is put back"
     unflowed: [known],
     flows: [],
     unsolved: 0,
+    tier: Free,
+    far_tier: None,
     begun: true,
     ended: false,
     reported: false,
@@ -295,6 +305,8 @@ test "a case recorded untested with its reason is not asked for again, one witho
     unflowed: [],
     flows: [],
     unsolved: 0,
+    tier: Free,
+    far_tier: None,
     begun: true,
     ended: false,
     reported: false,
@@ -302,4 +314,67 @@ test "a case recorded untested with its reason is not asked for again, one witho
   let next = now.next("roadtest")
   assert_true(next.what.contains("no case for the area `trouble`"))
   assert_eq(next.command, Some("roadtest project check"))
+}
+
+///|
+test "a case the tier forbids is never asked to be tried again: next says it needs another device" {
+  let need = (id : String, area : @project.Area) => @plan.Need::{
+    area,
+    case_id: Some(id),
+    on: Device,
+    situation: "So",
+    expected: "Thus",
+    outcome: Untested,
+    why: Some("so"),
+    finding: None,
+    recorded: true,
+  }
+  let now : @plan.Now = {
+    kind: Full,
+    needs: [
+      need("first", FirstUse),
+      need("open", Main),
+      need("dark", Trouble),
+      need("speed", Figures),
+    ],
+    ways: [],
+    retests: [],
+    unflowed: [],
+    flows: [],
+    unsolved: 0,
+    tier: Connect,
+    far_tier: None,
+    begun: true,
+    ended: false,
+    reported: false,
+  }
+  let what = now.next("roadtest").what
+  assert_true(
+    what.contains("Try again what can be tried now: `speed`."),
+    msg=what,
+  )
+  assert_true(
+    what.contains(
+      "`first`, `open`, `dark`: the tier `connect` of this run's device does not allow what this needs",
+    ),
+    msg=what,
+  )
+  // The Mac its person works at: data goes aside with their yes, and of
+  // every trouble only the kill is theirs to allow.
+  let what = { ..now, tier: Own, }.next("roadtest").what
+  assert_true(
+    what.contains("Try again what can be tried now: `first`, `open`, `speed`."),
+    msg=what,
+  )
+  assert_true(
+    what.contains("`dark`: of all troubles the tier `own` allows only `kill`"),
+    msg=what,
+  )
+  let what = { ..now, tier: Free, }.next("roadtest").what
+  assert_true(what.contains("`dark`, `speed`."), msg=what)
+  assert_false(what.contains("another device"), msg=what)
+  // One not tried yet is told so too, before anybody tries it.
+  let untried = { ..need("dark", Trouble), why: None, recorded: false, }
+  let what = { ..now, tier: Own, needs: [untried], }.next("roadtest").what
+  assert_true(what.contains("allows only `kill`"), msg=what)
 }

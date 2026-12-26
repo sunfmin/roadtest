@@ -173,7 +173,7 @@ pub(all) enum Request {
   Project(ProjectVerb, project~ : String?)
   Run(RunVerb)
   Next(project~ : String?)
-  Result(case~ : String, outcome~ : @run.Outcome, why~ : String?, finding~ : Int32?, dry_run~ : Bool)
+  Result(case~ : String, outcome~ : @run.Outcome, why~ : String?, finding~ : Int32?, evidence~ : Int32?, dry_run~ : Bool)
   App(AppVerb, device~ : String, project~ : String?)
   State(StateVerb, device~ : String, project~ : String?)
   Undo(UndoVerb)

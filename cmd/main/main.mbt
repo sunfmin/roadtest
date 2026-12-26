@@ -354,6 +354,8 @@ impl @help.Command for Command with fn help(self) {
           #|
           #|{table:outcome}
           #|
+          #|The report shows `--why` with the case, whatever became of it: write it in the person's language, for them.
+          #|
           #|Record it while the build it was tried on is still installed: the app on the device is read now. `uncounted` says why the result does not count for the run, when another build is there. `passed` and `failed` are refused where the device cannot be read; `untested` is not.
           #|
           #|A failed case leaves a finding. It is recorded without one too, since what failed must not wait for the writing: `next` in the answer then says how to add the finding and name it here in `--finding`, and `roadtest next` asks for it until it is named. `next` is `null` otherwise.
@@ -806,7 +808,7 @@ impl @help.Command for Command with fn help(self) {
         group=by_the_agent,
         text=(
           #|Writes the one page a person reads after a run, its verdict first, and answers its path.
-          #|It is of the open run, else of the last one. The page is one HTML file on this host, for a phone too, with no script and its pictures inside: the verdict and its reasons, what the person must decide, the grave findings with a picture each, the figures beside the last release's, what was not tested and why, then the rest folded away.
+          #|It is of the open run, else of the last one. The page is one HTML file on this host, for a phone too, with no script and its pictures inside: the verdict and its reasons, what the person must decide, the grave findings with a picture each, the figures beside the last release's with the project's limits, what was not measured or not tested and why, then the rest folded away. It names the kind of device, its macOS and the app's build, never a device by its name. A case goes by its `title`, with what was expected and the `--why` it was recorded with, one that passed too; its `--evidence` gives it a small picture.
           #|
           #|Showing it is yours: you know where the person is. It holds pictures of a real device, so do not publish it.
           #|

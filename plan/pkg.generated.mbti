@@ -4,6 +4,7 @@ package "roadtest/plan"
 import {
   "moonbitlang/core/debug",
   "moonbitlang/core/json",
+  "roadtest/device",
   "roadtest/project",
   "roadtest/run",
 }
@@ -28,6 +29,7 @@ pub(all) struct Known {
 pub(all) struct Need {
   area : @project.Area
   case_id : String?
+  on : @project.Side
   situation : String
   expected : String
   outcome : @run.Outcome
@@ -53,6 +55,8 @@ pub(all) struct Now {
   unflowed : Array[Known]
   flows : Array[String]
   unsolved : Int32
+  tier : @device.Tier
+  far_tier : @device.Tier?
   begun : Bool
   ended : Bool
   reported : Bool

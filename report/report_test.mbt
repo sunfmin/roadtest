@@ -10,6 +10,9 @@ fn sample(
     language,
     app: "Lantern",
     version: "2.4",
+    build: Some("310"),
+    device: Some({ kind: "MacBook Air (13-inch)", macos: "27.1", }),
+    far: Some({ kind: "Mac mini", macos: "26.4", }),
     kind: Full,
     day: "2026-03-09",
     verdict: NotReady,
@@ -95,6 +98,9 @@ fn sample(
         title: None,
         now: Some((910, "ms")),
         before: Some((900, "ms")),
+        at_least: None,
+        at_most: None,
+        observed: false,
         judged: Held,
         why: Some(Moves((40, "ms"))),
       },
@@ -103,6 +109,9 @@ fn sample(
         title: None,
         now: Some((412 * 1024, "KiB")),
         before: Some((260 * 1024, "KiB")),
+        at_least: None,
+        at_most: Some((500000, "KiB")),
+        observed: false,
         judged: Worse,
         why: Some(Moves((20 * 1024, "KiB"))),
       },
@@ -111,6 +120,9 @@ fn sample(
         title: language.pick({ "en": "Frame rate", "zh-Hans": "画面帧率" }),
         now: Some((41, pick("frames/s", "帧/秒"))),
         before: Some((58, pick("frames/s", "帧/秒"))),
+        at_least: Some((30, pick("frames/s", "帧/秒"))),
+        at_most: None,
+        observed: true,
         judged: NotComparable,
         why: Some(OtherLine),
       },
@@ -119,26 +131,50 @@ fn sample(
         title: None,
         now: Some((12, "%")),
         before: None,
+        at_least: None,
+        at_most: None,
+        observed: false,
         judged: Held,
         why: None,
+      },
+      {
+        name: "far.launch",
+        title: None,
+        now: None,
+        before: None,
+        at_least: None,
+        at_most: None,
+        observed: false,
+        judged: NotComparable,
+        why: Some(NotMeasured(Some(NoReopening))),
       },
     ],
     observers: ["Screen Sharing"],
     cases: [
       {
         title: pick("First start", "首次启动"),
+        situation: pick("The app just installed.", "刚装好应用。"),
+        picture,
         expected: pick("The first page shows.", "显示第一页。"),
         outcome: Passed,
-        why: None,
+        why: Some(
+          pick(
+            "The first page was there after half a second.", "半秒后就出现了第一页。",
+          ),
+        ),
       },
       {
         title: pick("Upgrade from 2.3", "从 2.3 升级"),
+        situation: pick("The app just installed.", "刚装好应用。"),
+        picture: None,
         expected: pick("The settings are kept.", "设置保持不变。"),
         outcome: Passed,
         why: None,
       },
       {
         title: pick("The far Mac sleeps and wakes", "远端睡眠后唤醒"),
+        situation: pick("The app just installed.", "刚装好应用。"),
+        picture: None,
         expected: pick("The screen shows again.", "重新显示画面。"),
         outcome: Failed,
         why: Some(
@@ -147,6 +183,8 @@ fn sample(
       },
       {
         title: pick("The network drops for a minute", "断网一分钟"),
+        situation: pick("The app just installed.", "刚装好应用。"),
+        picture: None,
         expected: pick("It connects again by itself.", "自动重新连接。"),
         outcome: Untested,
         why: Some(
@@ -209,6 +247,9 @@ test "every text of a report is escaped" {
     language: English,
     app: hostile,
     version: hostile,
+    build: Some(hostile),
+    device: Some({ kind: hostile, macos: hostile, }),
+    far: Some({ kind: hostile, macos: hostile, }),
     kind: Full,
     day: hostile,
     verdict: NotReady,
@@ -235,6 +276,9 @@ test "every text of a report is escaped" {
         title: Some(hostile),
         now: Some((1, hostile)),
         before: Some((1, hostile)),
+        at_least: None,
+        at_most: None,
+        observed: false,
         judged: Worse,
         why: Some(Moves((1, hostile))),
       },
@@ -243,17 +287,28 @@ test "every text of a report is escaped" {
     cases: [
       {
         title: hostile,
+        situation: hostile,
+        picture: None,
         expected: hostile,
         outcome: Failed,
         why: Some(hostile),
       },
       {
         title: hostile,
+        situation: hostile,
+        picture: None,
         expected: hostile,
         outcome: Untested,
         why: Some(hostile),
       },
-      { title: hostile, expected: hostile, outcome: Passed, why: None, },
+      {
+        title: hostile,
+        situation: hostile,
+        picture: Some({ mime: hostile, base64: hostile, }),
+        expected: hostile,
+        outcome: Passed,
+        why: Some(hostile),
+      },
     ],
     excused: [(hostile, hostile)],
     limits: [hostile],
@@ -317,13 +372,157 @@ test "a text by language is the one of the page's language, never another's" {
 }
 
 ///|
-test "a passed case says what was expected, and the measurements name what was watching" {
+/// The sample with other figures and cases.
+fn page_of(
+  language : @report.Language,
+  figures~ : Array[@report.Figure] = [],
+  observers~ : Array[String] = [],
+  cases~ : Array[@report.Case] = [],
+) -> String {
+  { ..sample(language, None), figures, observers, cases, }.html()
+}
+
+///|
+/// Memory, as `measure` gives it, with the project's limit.
+let memory : @report.Figure = {
+  name: "memory",
+  title: None,
+  now: Some((188416, "KiB")),
+  before: None,
+  at_least: None,
+  at_most: Some((500000, "KiB")),
+  observed: false,
+  judged: Held,
+  why: None,
+}
+
+///|
+test "a case says what it tests, what was expected and what was noted, whatever became of it" {
+  let picture : @report.Picture = { mime: "image/png", base64: "iVBORw0KGgo=", }
+  for outcome in [@run.Outcome::Passed, Untested, Failed] {
+    let html = page_of(English, cases=[
+      {
+        title: "Looking up a word",
+        situation: "a definition shown",
+        expected: "The meaning shows within a second.",
+        outcome,
+        why: Some("The note of the one who tried it"),
+        picture: if outcome is Passed {
+          Some(picture)
+        } else {
+          None
+        },
+      },
+    ])
+    in_order(html, ["<h3>Looking up a word</h3>", "</article>"])
+    for
+      part in [
+        "a definition shown", "The meaning shows within a second.", "The note of the one who tried it",
+      ] {
+      assert_true(html.contains(part), msg=part)
+    }
+    assert_eq(html.contains("class=\"small\""), outcome is Passed)
+  }
+}
+
+///|
+test "a figure that was not measured is told, with the cause, and is not called incomparable" {
+  let causes : Array[(@measure.Lost?, String, String)] = [
+    (Some(NoReopening), "may not be closed and opened", "不允许关闭"),
+    (Some(Running), "already open", "已经打开"),
+    (Some(Closed), "was closed", "没有打开"),
+    (Some(NoWindow), "no window", "没有出现窗口"),
+    (Some(NoTime), "time ran out", "时间不够"),
+    (Some(Unread), "could not be read", "读不到"),
+    (None, "", ""),
+  ]
+  for cause in causes {
+    let launch : @report.Figure = {
+      ..memory,
+      name: "launch",
+      now: None,
+      at_most: None,
+      judged: NotComparable,
+      why: Some(NotMeasured(cause.0)),
+    }
+    let html = page_of(English, figures=[launch])
+    in_order(html, ["Time to start", "Not measured", cause.1])
+    assert_false(html.contains("Cannot be compared"))
+    in_order(page_of(Chinese, figures=[launch]), [
+      "启动时间",
+      "没有测量",
+      cause.2,
+    ])
+  }
+}
+
+///|
+test "a project's limit stands beside its figure, in the figure's unit" {
+  let html = page_of(English, figures=[
+    memory,
+    {
+      ..memory,
+      name: "cpu",
+      now: Some((3, "%")),
+      at_least: Some((1, "%")),
+      at_most: Some((9, "%")),
+    },
+  ])
+  in_order(html, [
+    "Memory", "Must be at most 488 MB", "184 MB", "Must be at least 1% and at most 9%",
+  ])
+  assert_false(html.contains("KiB"))
+  assert_true(
+    page_of(Chinese, figures=[memory]).contains("要求：不超过 488 MB"),
+  )
+}
+
+///|
+test "the line on what was watching says whether it changed the measurements" {
+  let watched = { ..memory, observed: true, }
+  let says = (figures, language) => {
+    page_of(language, figures~, observers=["Screen Sharing"])
+  }
+  assert_true(
+    says([memory], English).contains(
+      "Screen Sharing. It was too quiet to change any of these measurements.",
+    ),
+  )
+  assert_true(
+    says([memory, watched], English).contains(
+      "Screen Sharing. It may have changed some of these measurements, which are marked.",
+    ),
+  )
+  assert_true(
+    says([watched], English).contains(
+      "Screen Sharing. It may have changed all of these measurements.",
+    ),
+  )
+  assert_true(
+    says([memory], Chinese).contains("没有影响这些测量结果"),
+  )
+  assert_true(
+    says([watched], Chinese).contains("可能影响了所有测量结果"),
+  )
+}
+
+///|
+test "the report says what kind of device it was, its macOS and the build of the app" {
   let html = sample(English, None).html()
+  in_order(html, [
+    "Lantern 2.4 (310)", "MacBook Air (13-inch), macOS 27.1", "Other device: Mac mini, macOS 26.4",
+    "<h1>",
+  ])
   assert_true(
-    html.contains("<dt>First start</dt><dd>The first page shows.</dd>"),
+    sample(Chinese, None)
+    .html()
+    .contains("另一台设备：Mac mini，macOS 26.4"),
   )
-  assert_true(html.contains("using a device or its network: Screen Sharing."))
-  assert_true(
-    sample(Chinese, None).html().contains("网络：Screen Sharing。"),
-  )
+  let unread = {
+    ..sample(English, None),
+    build: None,
+    device: None,
+    far: None,
+  }
+  assert_true(unread.html().contains("kind of device was not recorded"))
 }

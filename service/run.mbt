@@ -4,6 +4,7 @@ priv struct Standing {
   run : RunRow
   app : @project.App
   needs : Array[@plan.Need]
+  results : Array[ResultRow]
   /// Every finding of the project seen up to this run.
   findings : Array[FindingRow]
   retests : Array[FindingRow]
@@ -89,6 +90,7 @@ async fn World::standing(self : World, run : RunRow) -> Standing {
     run,
     app,
     needs,
+    results,
     findings,
     retests,
     compared,
@@ -225,9 +227,23 @@ async fn World::start_run(
     There(there) => Some(there)
     _ => None
   }
+  let systems : Map[String, Json] = { "device": self.system(device) }
+  if far is Some(far) {
+    systems["far"] = self.system(far)
+  }
   let (run, changed) = self.settle(dry_run~, tx => {
     still_none(open_run(tx))
-    add_run(tx, kind~, version~, device~, far~, project=dir, build?, far_build?)
+    add_run(
+      tx,
+      kind~,
+      version~,
+      device~,
+      far~,
+      project=dir,
+      build?,
+      far_build?,
+      systems=Json(systems),
+    )
   })
   let run : Json = { "run": ToJson::to_json(run) }
   Written(
@@ -376,6 +392,13 @@ async fn flow_names(dir : String) -> Array[String] {
 }
 
 ///|
+/// The tier of the device `name`; of one no longer registered, the one that
+/// allows least.
+fn World::tier_of(self : World, name : String) -> @device.Tier raise {
+  self.store.read(tx => device_row(tx, name)).map_or(Connect, it => it.0.tier)
+}
+
+///|
 /// `next`: the one thing to do now.
 async fn answer_next(world : World, project~ : String?) -> @core.Answer {
   let ways = []
@@ -406,6 +429,8 @@ async fn answer_next(world : World, project~ : String?) -> @core.Answer {
         unflowed: [],
         flows: [],
         unsolved: 0,
+        tier: Free,
+        far_tier: None,
         begun: false,
         ended: true,
         reported: true,
@@ -427,6 +452,9 @@ async fn answer_next(world : World, project~ : String?) -> @core.Answer {
         .map(known),
         flows,
         unsolved: standing.findings.filter(it => it.state.unsolved()).length(),
+        // One removed since is read as one nothing may be done to.
+        tier: world.tier_of(run.device),
+        far_tier: run.far.map(far => world.tier_of(far)),
         begun: true,
         ended: run.ended_at is Some(_),
         reported: @fs.exists(world.report_path(run)),
@@ -470,6 +498,7 @@ async fn answer_result(
   outcome~ : @run.Outcome,
   why~ : String?,
   finding~ : Int32?,
+  evidence~ : Int32?,
   dry_run~ : Bool,
 ) -> @core.Answer {
   let usage = message => {
@@ -501,6 +530,17 @@ async fn answer_result(
       )
     }
   }
+  if evidence is Some(id) &&
+    !world.store
+    .read(tx => evidence_rows(tx))
+    .iter()
+    .any(it => it.id == id && it.run == Some(run.id)) {
+    refuse(
+      NotThere,
+      "no evidence \{id} was taken in this run",
+      "give the `id` that `\{@core.binary} evidence take` answered in this run",
+    )
+  }
   // What was not tested can be said of a device that cannot be read.
   let (build, far_build) = world.both_seen(
     run.device,
@@ -517,6 +557,7 @@ async fn answer_result(
       outcome~,
       why~,
       finding~,
+      evidence?,
       build~,
       far_build?,
     )
@@ -565,6 +606,10 @@ fn ResultRow::command(self : ResultRow) -> String {
   }
   if self.finding is Some(id) {
     words.push("--finding")
+    words.push(id.to_string())
+  }
+  if self.evidence is Some(id) {
+    words.push("--evidence")
     words.push(id.to_string())
   }
   words.join(" ")

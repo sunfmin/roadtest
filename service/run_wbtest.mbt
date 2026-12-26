@@ -176,8 +176,9 @@ fn result(
   outcome : @run.Outcome,
   why? : String,
   finding? : Int32,
+  evidence? : Int32,
 ) -> @core.Request {
-  Result(case~, outcome~, why~, finding~, dry_run=false)
+  Result(case~, outcome~, why~, finding~, evidence~, dry_run=false)
 }
 
 ///|
@@ -723,5 +724,100 @@ async test "the first release's figures are held to the floors alone, and the re
     assert_true(
       host.page(language="en").contains("Nothing to compare with yet"),
     )
+  })
+}
+
+///|
+/// The project's file changed by `change`.
+async fn Host::describes(
+  self : Host,
+  change : (Map[String, Json]) -> Unit raise,
+) -> Unit {
+  let file = "\{self.project}/roadtest/app.json"
+  guard @json.parse(@fs.read_text(file)) is Object(app) else { fail("no app") }
+  change(app)
+  @fs.write_text(file, Json(app).stringify(), create_mode=CreateOrTruncate)
+}
+
+///|
+async test "the report heads a case by what it tests, with its notes, what was expected and a small picture of one that passed" {
+  with_host(async fn(host) {
+    host.describes(app => {
+      guard app.get("cases") is Some(Array(cases)) else { fail("no cases") }
+      guard cases[2] is Object(open) else { fail("no case") }
+      open["title"] = { "en": "Opening a file", "zh-Hans": "打开文件" }
+      // Nobody wrote a case for this one.
+      app["cases"] = Json(
+        cases.filter(it => !(it is { "area": String("mixed_versions"), .. })),
+      )
+    })
+    host.start("2.4")
+    // One pixel.
+    let pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+    let path = "\{host.root}/data/shown.png"
+    @fs.write_binary(path, @base64.decode(pixel), create_mode=CreateNew)
+    let shown = host.write(tx => {
+      add_evidence(
+        tx,
+        run=Some(1),
+        finding=None,
+        device="spare-desk",
+        files=[path],
+        status=None,
+      )
+    })
+    assert_eq(host.refused(result("open", Passed, evidence=99)), "not_there")
+    let passed = host.done(
+      result("open", Passed, why="It took a second", evidence=shown.id),
+    )
+    assert_true(
+      passed is { "result": { "evidence": Number(1, ..), .. }, .. },
+      msg=passed.stringify(),
+    )
+    host.done(result("sleep", Untested, why="nobody was there")) |> ignore
+    let page = host.page(language="en")
+    for
+      part in [
+        "<h3>Opening a file</h3>", "It took a second", "class=\"small\"", "<h3>sleep</h3>",
+        "nobody was there", "<h3>Different versions on the two devices</h3>", "Nobody has written a test for this yet.",
+        ", macOS ", "2.4 (7)",
+      ] {
+      assert_true(page.contains(part), msg=part)
+    }
+    // It may be kept with the project: no device's own name is in it.
+    for name in ["spare-desk", "far-desk"] {
+      assert_false(page.contains(name), msg=name)
+    }
+    let page = host.page(language="zh-Hans")
+    for
+      part in [
+        "打开文件", "两台设备上的版本不同", "还没有人为这一项写测试。",
+      ] {
+      assert_true(page.contains(part), msg=part)
+    }
+  })
+}
+
+///|
+async test "a figure that was not measured is told in the report with its cause, and is no reason against the release" {
+  with_host(async fn(host) {
+    host.describes(app => {
+      app["floors"] = [{ "figure": "launch", "at_most": 1500 }]
+    })
+    host.start("2.4")
+    host.pass()
+    guard started(900) is Object(figures) else { fail("no figures") }
+    figures["without"] = { "cpu": "a long reason", "memory": "another" }
+    figures["lost"] = { "cpu": "no_time", "memory": "no_such_code" }
+    host.measured(Json(figures))
+    assert_eq(host.verdict(), "ready")
+    let page = host.page(language="en")
+    for
+      part in [
+        "Must be at most 1500 ms.", "Processor use", "Not measured", "The time ran out before its turn.",
+      ] {
+      assert_true(page.contains(part), msg=part)
+    }
+    assert_false(page.contains("a long reason"))
   })
 }

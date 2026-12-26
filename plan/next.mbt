@@ -36,6 +36,9 @@ pub(all) struct Now {
   flows : Array[String]
   /// How many findings of the project are not solved.
   unsolved : Int32
+  /// What may be done to the run's device, and to its far side.
+  tier : @device.Tier
+  far_tier : @device.Tier?
   /// Whether any run was ever started.
   begun : Bool
   ended : Bool
@@ -114,7 +117,7 @@ pub fn Now::next(self : Now, binary : String) -> Next {
     }
     End => {
       let untested = if self.untested() is Some(named) {
-        " Untested is not passed, and keeps the verdict from `ready`: \{named}. Try each that can be tried now, and record it again."
+        " Untested is not passed, and keeps the verdict from `ready`: \{named}.\{self.to_try_again()}"
       } else {
         ""
       }
@@ -214,6 +217,72 @@ fn Now::untested(self : Now) -> String? {
 }
 
 ///|
+/// What a case of `need` does to its device, as far as its area says: any
+/// one of these will do. None where the area does not say, such as for a far
+/// side that may be old already.
+fn Need::acts(self : Need) -> Array[@device.Act] {
+  match self.area {
+    FirstUse => [MoveData]
+    Upgrade => [Install]
+    Main => [Play]
+    Trouble =>
+      @device.Condition::all().map(condition => @device.Act::Disturb(condition))
+    Figures => [Read]
+    MixedVersions | FarWithoutApp => []
+  }
+}
+
+///|
+/// Why the tier of its device keeps `need` from being tried in this run, as
+/// the words after its name: the whole of it, or all but one trouble; `None`
+/// when nothing does.
+fn Now::barred(self : Now, need : Need) -> String? {
+  let (tier, whose) = match (need.on, self.far_tier) {
+    (Far, Some(tier)) => (tier, "far side")
+    _ => (self.tier, "device")
+  }
+  let acts = need.acts()
+  let allowed = acts.filter(act => !(tier.permits(act, agreed=true) is Never))
+  let code = @help.Table::code(tier)
+  if allowed.length() == acts.length() {
+    None
+  } else if allowed is [Disturb(only), ..] {
+    Some(
+      "of all troubles the tier `\{code}` allows only `\{@help.Table::code(only)}`, with its person's yes; any other needs another device, a `free` one",
+    )
+  } else {
+    Some(
+      "the tier `\{code}` of this run's \{whose} does not allow what this needs: it takes another device, a `free` one",
+    )
+  }
+}
+
+///|
+/// Which of the untested cases are worth another try in this run, and which
+/// need another device.
+fn Now::to_try_again(self : Now) -> String {
+  let open : Array[String] = []
+  let barred : Map[String, Array[String]] = Map([])
+  for need in self.needs {
+    guard need.outcome is Untested && need.case_id is Some(id) else { continue }
+    match self.barred(need) {
+      Some(why) => barred.get_or_init(why, () => []).push("`\{id}`")
+      None => open.push("`\{id}`")
+    }
+  }
+  let parts = []
+  if !open.is_empty() {
+    parts.push(
+      " Try again what can be tried now: \{open.join(", ")}. Record each again.",
+    )
+  }
+  for why, ids in barred {
+    parts.push(" \{ids.join(", ")}: \{why}.")
+  }
+  parts.join("")
+}
+
+///|
 /// What is said of a run that has ended, with its page written.
 fn Now::over(self : Now) -> String {
   match self.untested() {
@@ -238,7 +307,12 @@ fn Now::try_case(self : Now, need : Need, binary : String) -> Next {
     Some(why) => " What was recorded of it does not count: \{why}"
     None => ""
   }
-  let first = "Case `\{id}` (`\{area}`). \{sentence(need.situation)} What should be seen: \{sentence(need.expected)}\{again}"
+  let bar = match self.barred(need) {
+    Some(why) =>
+      " First: \{why}. Where that is so, record it `untested` with that reason."
+    None => ""
+  }
+  let first = "Case `\{id}` (`\{area}`). \{sentence(need.situation)} What should be seen: \{sentence(need.expected)}\{again}\{bar}"
   if self.flows.contains(flow_name(id)) {
     {
       what: "\{first} Play its flow, then record what became of it: `\{binary} result \{id} --outcome <passed|failed|untested>`.",

@@ -118,6 +118,9 @@ pub impl ToJson for Side with fn to_json(self) {
 #derive(Eq, Debug)
 pub struct Case {
   id : String
+  /// What it tests, in a person's words, by language tag; empty when the
+  /// project does not say.
+  title : Map[String, String]
   area : Area
   on : Side
   situation : String
@@ -140,6 +143,7 @@ fn said(text : String) -> String? {
 pub impl ToJson for Case with fn to_json(self) {
   {
     "id": ToJson::to_json(self.id),
+    "title": ToJson::to_json(self.title),
     "area": ToJson::to_json(self.area),
     "on": ToJson::to_json(self.on),
     // One that does not apply may say neither.
@@ -496,6 +500,7 @@ fn Reader::read_cases(self : Reader, far_side : Bool) -> Array[Case] {
     if cases.iter().any(other => other.id == id && id != "") {
       one.fault("a second case `\{id}`")
     }
+    let title = one.by_language("title", most=80)
     if !one.object.contains("area") {
       one.fault("`area` is missing")
     }
@@ -520,7 +525,7 @@ fn Reader::read_cases(self : Reader, far_side : Bool) -> Array[Case] {
     let situation = read("situation")
     let expected = read("expected")
     one.end()
-    cases.push({ id, area, on, situation, expected, does_not_apply, })
+    cases.push({ id, title, area, on, situation, expected, does_not_apply, })
   }
   cases
 }

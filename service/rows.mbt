@@ -211,6 +211,9 @@ priv struct RunRow {
   far_build : @run.Seen?
   /// What its device held as it ended.
   end_build : @run.Seen?
+  /// The kind of its device and of its far side, and their macOS, by
+  /// `device` and `far`, as [World::system] read them when it started.
+  systems : Json
 }
 
 ///|
@@ -227,6 +230,7 @@ impl ToJson for RunRow with fn to_json(self) {
     "build": @help.nullable(self.build),
     "far_build": @help.nullable(self.far_build),
     "end_build": @help.nullable(self.end_build),
+    "systems": self.systems,
   }
 }
 
@@ -247,6 +251,11 @@ fn run_of(row : @moondb.Row) -> RunRow raise {
     },
     far_build: seen_of(row, "far_build"),
     end_build: seen_of(row, "end_build"),
+    systems: if row.read_by("systems") is Some(text) {
+      @json.parse((text : String))
+    } else {
+      Json::null()
+    },
   }
 }
 
@@ -303,12 +312,13 @@ fn add_run(
   project~ : String,
   build? : @run.Build,
   far_build? : @run.Seen,
+  systems? : Json,
 ) -> RunRow raise {
   insert_row(
     tx,
     "run",
     run_of,
-    "INSERT INTO runs (kind, version, device, far, project, started_at, build, far_build) VALUES (?, ?, ?, ?, ?, \{utc_now}, ?, ?)",
+    "INSERT INTO runs (kind, version, device, far, project, started_at, build, far_build, systems) VALUES (?, ?, ?, ?, ?, \{utc_now}, ?, ?, ?)",
     [
       Text(@help.Table::code(kind)),
       Text(version),
@@ -317,6 +327,7 @@ fn add_run(
       Text(project),
       kept(build),
       kept(far_build),
+      kept(systems),
     ],
   )
 }
@@ -368,6 +379,8 @@ priv struct ResultRow {
   outcome : @run.Outcome
   why : String?
   finding : Int32?
+  /// The evidence that shows it.
+  evidence : Int32?
   at : String
   /// What was on the run's device then, and on the far side.
   build : @run.Seen
@@ -382,6 +395,7 @@ impl ToJson for ResultRow with fn to_json(self) {
     "outcome": ToJson::to_json(self.outcome),
     "why": @help.nullable(self.why),
     "finding": @help.nullable(self.finding),
+    "evidence": @help.nullable(self.evidence),
     "at": ToJson::to_json(self.at),
     "build": Json(self.build),
     "far_build": @help.nullable(self.far_build),
@@ -410,6 +424,7 @@ fn result_of(row : @moondb.Row) -> ResultRow raise {
     outcome: coded(row, "outcome"),
     why: row.read_by("why"),
     finding: row.read_by("finding"),
+    evidence: row.read_by("evidence"),
     at: row.text_by("at"),
     build: seen_of(row, "build").unwrap_or(unseen()),
     far_build: seen_of(row, "far_build"),
@@ -427,6 +442,7 @@ fn set_result(
   outcome~ : @run.Outcome,
   why~ : String?,
   finding~ : Int32?,
+  evidence? : Int32,
   build~ : @run.Seen = unseen(),
   far_build? : @run.Seen,
 ) -> (ResultRow?, ResultRow) raise {
@@ -435,18 +451,20 @@ fn set_result(
     row.outcome == outcome &&
     row.why == why &&
     row.finding == finding &&
+    row.evidence == evidence &&
     row.build == build &&
     row.far_build == far_build {
     return (from, row)
   }
   let stored = tx.query(
-    "INSERT OR REPLACE INTO results (run, case_id, outcome, why, finding, at, build, far_build) VALUES (?, ?, ?, ?, ?, \{utc_now}, ?, ?) RETURNING *",
+    "INSERT OR REPLACE INTO results (run, case_id, outcome, why, finding, evidence, at, build, far_build) VALUES (?, ?, ?, ?, ?, ?, \{utc_now}, ?, ?) RETURNING *",
     [
       Int(run),
       Text(case_id),
       Text(@help.Table::code(outcome)),
       @moondb.ToValue::to_value(why),
       @moondb.ToValue::to_value(finding),
+      @moondb.ToValue::to_value(evidence),
       kept(Some(build)),
       kept(far_build),
     ],

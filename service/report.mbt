@@ -4,6 +4,8 @@ priv struct Compared {
   /// The version they are compared with.
   previous : String?
   figures : Array[@report.Figure]
+  /// What was not measured either, and is no reason against the release.
+  untold : Array[@report.Figure]
   /// The processes seen using a device or its line as they were taken.
   observers : Array[String]
   /// What the project keeps of them; null when none were taken.
@@ -26,17 +28,32 @@ async fn World::compared(
   let last = release_for(run)
   let found = observers_of(raw)
   let figures : Array[@report.Figure] = []
+  let lacks = (name : String, why : @report.Why, before) => @report.Figure::{
+    name,
+    title: None,
+    now: None,
+    before,
+    at_least: None,
+    at_most: None,
+    observed: why is Observed,
+    judged: NotComparable,
+    why: Some(why),
+  }
+  let has = (name : String) => figures.iter().any(it => it.name == name)
   let missing = (name, why, before) => {
-    if !figures.iter().any(it => it.name == name) {
-      figures.push({
-        name,
-        title: None,
-        now: None,
-        before,
-        judged: NotComparable,
-        why: Some(why),
-      })
+    if !has(name) {
+      figures.push(lacks(name, why, before))
     }
+  }
+  let lost = name => {
+    @report.Why::NotMeasured(
+      if raw is { "lost": Object(lost), .. } &&
+        lost.get(name) is Some(String(code)) {
+        @measure.Lost::read(code)
+      } else {
+        None
+      },
+    )
   }
   if other is Some(row) &&
     @measure.Figures::read(row.figures) is Some(uncounted) {
@@ -61,14 +78,27 @@ async fn World::compared(
     if run.kind is Full && last is Some((_, earlier)) {
       for old in earlier.values {
         if without.contains(old.name) {
-          missing(old.name, NotMeasured, Some((old.repeats.median, old.unit)))
+          missing(
+            old.name,
+            lost(old.name),
+            Some((old.repeats.median, old.unit)),
+          )
         }
       }
     }
   }
   if run.kind is Full {
     for floor in app.floors {
-      missing(floor.figure, NotMeasured, None)
+      missing(floor.figure, lost(floor.figure), None)
+    }
+  }
+  // The rest that was not measured counts for nothing, and is told.
+  let untold : Array[@report.Figure] = []
+  if raw is { "without": Object(without), .. } {
+    for name, _ in without {
+      if !has(name) {
+        untold.push(lacks(name, lost(name), None))
+      }
     }
   }
   let observers : Array[String] = []
@@ -80,6 +110,7 @@ async fn World::compared(
   {
     previous: last.map(it => it.0),
     figures,
+    untold,
     observers,
     kept: taken.map_or(Json::null(), it => it.release()),
   }
@@ -132,6 +163,9 @@ fn beside(
     title: None,
     now: Some((value.repeats.median, value.unit)),
     before: old.map(it => (it.repeats.median, it.unit)),
+    at_least: None,
+    at_most: None,
+    observed: value.observed,
     judged,
     why,
   }
@@ -214,7 +248,17 @@ async fn World::page(
   standing : Standing,
   language : @report.Language,
 ) -> @report.Page {
-  let { run, app, needs, findings, compared, .. } = standing
+  let { run, app, needs, findings, compared, results, .. } = standing
+  let system = (side : String) => {
+    if run.systems is Object(sides) &&
+      sides.get(side)
+      is Some({ "kind": String(kind), "macos": String(macos), .. }) {
+      Some(@report.System::{ kind, macos, })
+    } else {
+      None
+    }
+  }
+  let evidence = self.store.read(tx => evidence_rows(tx))
   let problems : Array[@report.Problem] = []
   for it in findings {
     let stage : @report.Stage = match it.state {
@@ -235,9 +279,45 @@ async fn World::page(
       expected: it.record.expected,
       fixed_means: it.record.fixed_means,
       picture: if it.record.grave && it.state.unsolved() {
-        self.picture(it.record.evidence)
+        self.picture(it.record.evidence, side=picture_side)
       } else {
         None
+      },
+    })
+  }
+  let cases : Array[@report.Case] = []
+  for need in needs {
+    let case_ = app.cases.iter().find_first(it => need.case_id == Some(it.id))
+    let row = results.iter().find_first(it => need.case_id == Some(it.case_id))
+    let shows = if need.outcome is Passed {
+      row.bind(it => it.evidence)
+    } else {
+      None
+    }
+    cases.push({
+      title: match case_ {
+        Some(case_) => case_title(case_, language)
+        None => language.area(need.area)
+      },
+      situation: if case_ is None {
+        ""
+      } else {
+        need.situation
+      },
+      expected: need.expected,
+      outcome: need.outcome,
+      why: if case_ is None {
+        Some(language.no_case())
+      } else if !need.recorded && need.why is Some(_) {
+        Some(language.uncounted())
+      } else {
+        need.why
+      },
+      picture: match
+        shows.bind(id => evidence.iter().find_first(it => it.id == id)) {
+        Some(shown) =>
+          self.picture(FixedArray::from_array(shown.files), side=small_side)
+        None => None
       },
     })
   }
@@ -249,24 +329,23 @@ async fn World::page(
     language,
     app: app.name,
     version: run.version,
+    build: run.build.bind(it => it.number),
+    device: system("device"),
+    far: system("far"),
     kind: run.kind,
     day,
     verdict: standing.verdict,
     reasons: standing.reasons,
     problems,
     previous: compared.previous,
-    figures: compared.figures.map(it => in_words(it, app, language)),
-    observers: compared.observers,
-    cases: needs.map(it => {
-      title: it.situation,
-      expected: it.expected,
-      outcome: it.outcome,
-      why: it.why,
+    figures: [..compared.figures, ..compared.untold].map(it => {
+      in_words(with_limits(it, app), app, language)
     }),
+    observers: compared.observers,
+    cases,
     excused: app.cases.filter_map(it => {
       match it.does_not_apply {
-        Some(why) =>
-          Some((if it.situation == "" { it.id } else { it.situation }, why))
+        Some(why) => Some((case_title(it, language), why))
         None => None
       }
     }),
@@ -275,6 +354,33 @@ async fn World::page(
     } else {
       []
     },
+  }
+}
+
+///|
+/// What a case tests, as the project says it in `language`; else its id, in
+/// words.
+fn case_title(case_ : @project.Case, language : @report.Language) -> String {
+  language
+  .pick(case_.title)
+  .unwrap_or_else(() => {
+    case_.id.replace_all(old="-", new=" ").replace_all(old="_", new=" ")
+  })
+}
+
+///|
+/// `figure` with the limits the project sets it, in the unit it is
+/// measured in.
+fn with_limits(figure : @report.Figure, app : @project.App) -> @report.Figure {
+  guard app.floors.iter().find_first(it => it.figure == figure.name)
+    is Some(floor) else {
+    return figure
+  }
+  let unit = unit_of(app, figure.name)
+  {
+    ..figure,
+    at_least: floor.at_least.map(it => (it, unit)),
+    at_most: floor.at_most.map(it => (it, unit)),
   }
 }
 
@@ -306,6 +412,8 @@ fn in_words(
     title: language.pick(own.title),
     now: figure.now.map(say),
     before: figure.before.map(say),
+    at_least: figure.at_least.map(say),
+    at_most: figure.at_most.map(say),
     why: match figure.why {
       Some(Moves(margin)) => Some(Moves(say(margin)))
       why => why
@@ -318,12 +426,17 @@ fn in_words(
 let picture_side : Int32 = 900
 
 ///|
+/// That of a passed case, which only shows that it was seen.
+let small_side : Int32 = 360
+
+///|
 /// The first picture of `evidence` that is still there, made small enough
 /// for the page; none when there is none or it cannot be read. `sips` is
 /// macOS's own.
 async fn World::picture(
   self : World,
   evidence : FixedArray[String],
+  side~ : Int32,
 ) -> @report.Picture? {
   for file in evidence {
     if !(file.has_suffix(".jpg") || file.has_suffix(".png")) ||
@@ -342,7 +455,7 @@ async fn World::picture(
         [
           "/usr/bin/sips",
           "-Z",
-          picture_side.to_string(),
+          side.to_string(),
           "-s",
           "format",
           "jpeg",

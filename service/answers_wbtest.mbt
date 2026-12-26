@@ -46,7 +46,9 @@ async test "a run that is still open is never ready: which build it ends on is n
       msg=open.stringify(),
     )
     let page = host.page(language="en")
-    assert_true(page.contains("<dt>Do open</dt><dd>It is done</dd>"), msg=page)
+    // Without a title a case goes by its id.
+    assert_true(page.contains("<h3>open</h3>"), msg=page)
+    assert_true(page.contains("<dd>It is done</dd>"), msg=page)
     assert_true(page.contains("The test has not ended yet."))
     assert_false(page.contains("Ready to release"))
     host.done(Run(End(dry_run=false))) |> ignore
@@ -97,6 +99,7 @@ async test "every dry run says that nothing was written, in words and in JSON, o
             outcome=Passed,
             why=None,
             finding=None,
+            evidence=None,
             dry_run=true,
           ),
           Finding(Add(from="\{host.root}/finding.json", dry_run=true)),

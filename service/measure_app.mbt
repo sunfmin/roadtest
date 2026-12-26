@@ -62,6 +62,22 @@ priv struct Series {
 }
 
 ///|
+/// The unit the figure `name` is measured in, on either side: `measure`'s
+/// own, else the project's.
+fn unit_of(app : @project.App, name : String) -> String {
+  match name.strip_prefix("far.").unwrap_or(name[:]) {
+    "launch" => "ms"
+    "cpu" => "%"
+    "memory" => "KiB"
+    name =>
+      app.figures
+      .iter()
+      .find_first(it => it.name[:] == name)
+      .map_or("", it => it.unit)
+  }
+}
+
+///|
 fn sampler(
   world : World,
   device : @device.Device,
@@ -104,7 +120,6 @@ fn Sampler::name(self : Sampler, name : String) -> String {
 fn Sampler::record(
   self : Sampler,
   name : String,
-  unit : String,
   better : @measure.Direction,
   value : Int32?,
   why : (@measure.Lost, String),
@@ -113,7 +128,11 @@ fn Sampler::record(
     self.without[name] = why
     return
   }
-  let series = self.series.get_or_init(name, () => { unit, better, values: [], })
+  let series = self.series.get_or_init(name, () => {
+    unit: unit_of(self.app, name),
+    better,
+    values: [],
+  })
   series.values.push(n)
 }
 
@@ -186,7 +205,6 @@ fn Sampler::process_window(
 ) -> Unit {
   self.record(
     self.name("cpu"),
-    "%",
     Lower,
     window.bind(w => w.cpu_percent),
     (
@@ -196,7 +214,6 @@ fn Sampler::process_window(
   )
   self.record(
     self.name("memory"),
-    "KiB",
     Lower,
     window.bind(w => w.memory_kib),
     (
@@ -255,7 +272,6 @@ async fn Sampler::sample(self : Sampler, ms : Int32) -> Unit {
     }
     self.record(
       name,
-      f.unit,
       if f.better == "higher" {
         Higher
       } else {
@@ -370,7 +386,6 @@ async fn Sampler::measure(
         |> ignore
         self.record(
           self.name("launch"),
-          "ms",
           Lower,
           self.first_window(opened),
           (NoWindow, "the first window could not be seen within five seconds"),

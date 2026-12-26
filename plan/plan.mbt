@@ -18,6 +18,8 @@ pub(all) struct Need {
   area : @project.Area
   /// `None` for an area without a case, which cannot have been tested.
   case_id : String?
+  /// Where it is played.
+  on : @project.Side
   /// What to do and to see, as the project says.
   situation : String
   expected : String
@@ -62,6 +64,7 @@ pub fn plan(
     {
       area: case_.area,
       case_id: Some(case_.id),
+      on: case_.on,
       situation: case_.situation,
       expected: case_.expected,
       outcome: found.map_or(Untested, it => it.outcome),
@@ -73,6 +76,7 @@ pub fn plan(
   let no_case = (area : @project.Area) => {
     area,
     case_id: None,
+    on: Device,
     situation: @help.Table::help(area),
     expected: "",
     outcome: Untested,
