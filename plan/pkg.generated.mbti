@@ -69,6 +69,7 @@ pub(all) struct Result {
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Way {
+  id : Int64
   device : String
   what : String
   kept : Bool

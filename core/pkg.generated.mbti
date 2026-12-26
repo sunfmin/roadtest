@@ -155,6 +155,7 @@ pub(all) enum Refusal {
   BadFinding
   FindingStays
   BadPackage
+  OtherBuild
 }
 pub fn Refusal::all() -> Array[Self]
 pub fn Refusal::exit_code(Self) -> ExitCode
@@ -172,7 +173,7 @@ pub(all) enum Request {
   Result(case~ : String, outcome~ : @run.Outcome, why~ : String?, finding~ : Int32?, dry_run~ : Bool)
   App(AppVerb, device~ : String, project~ : String?)
   State(StateVerb, device~ : String, project~ : String?)
-  Undo(UndoVerb, device~ : String?)
+  Undo(UndoVerb)
   Disturb(condition~ : @device.Condition, device~ : String, seconds~ : Int32?, permission~ : @device.Permission?, project~ : String?, agreed~ : Bool, dry_run~ : Bool)
   Flow(FlowVerb, name~ : String?, project~ : String?)
   Evidence(EvidenceVerb, device~ : String, far~ : String?, count~ : Int32, project~ : String?)
@@ -201,8 +202,9 @@ pub(all) enum StateVerb {
 
 #derive(Eq, @debug.Debug)
 pub(all) enum UndoVerb {
-  List
-  All(dry_run~ : Bool)
+  List(device~ : String?)
+  One(id~ : Int32, dry_run~ : Bool)
+  All(device~ : String?, dry_run~ : Bool)
 }
 
 // Type aliases

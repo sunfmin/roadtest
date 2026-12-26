@@ -8,6 +8,8 @@ import {
 }
 
 // Values
+pub fn goes_first(Array[Touch], Array[(Undo, Array[Touch])]) -> Array[Undo]
+
 pub fn order(Array[Undo]) -> Array[Undo]
 
 pub fn refusal(Array[Undo], device~ : String, binary~ : String, at_work~ : (Undo) -> Bool) -> (String, String)?
@@ -28,6 +30,19 @@ pub fn State::read_again(Self, as_it_was~ : Bool) -> Self
 pub impl @json.FromJson for State
 pub impl @json.ToJson for State
 pub impl @help.Table for State
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Touch {
+  Place(String)
+  Installed(String)
+  Closes(String)
+  Running(String)
+  Permission(String, String)
+  Network(String)
+  Screen
+  Input
+  Anything
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Undo {

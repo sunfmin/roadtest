@@ -92,6 +92,7 @@ pub(all) enum Why {
   OtherDevices
   OtherLine
   Observed
+  OtherBuild
   NotMeasured
 }
 
