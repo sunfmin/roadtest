@@ -316,6 +316,7 @@ async fn World::measure_app(
   let values : Array[@measure.Figure] = []
   let readings : Map[String, Array[Int32]] = Map([])
   let without : Map[String, String] = Map([])
+  let lost : Map[String, String] = Map([])
   let windows : Array[Json] = []
   for side in sides {
     for name, series in side.series {
@@ -331,7 +332,10 @@ async fn World::measure_app(
         readings[name] = series.values
       }
     }
-    without.merge_in_place(side.without)
+    for name, why in side.without {
+      without[name] = why.1
+      lost[name] = why.0.code()
+    }
     windows.append(side.windows)
   }
   let figures = @measure.Figures::{
@@ -352,9 +356,9 @@ async fn World::measure_app(
       field["margin_reason"] = Json(f.repeats.margin_reason())
     }
   }
-  let short = values.is_empty() ||
-    values.iter().any(f => f.repeats.margin() is None)
+  let short = values.iter().any(f => f.repeats.margin() is None)
   record["without"] = Json(without)
+  record["lost"] = Json(lost)
   record["windows"] = Json(windows)
   record["line_reason"] = @help.nullable(reason)
   record["observers"] = Json(watched.found)
@@ -408,7 +412,17 @@ async fn World::measure_app(
     "without": Json(without),
     "elapsed_ms": Json(elapsed_ms),
     "too_short": Json(short),
-    "reason": if short {
+    "reason": if values.is_empty() {
+      let causes : Array[String] = []
+      for why in without.values() {
+        if !causes.contains(why) {
+          causes.push(why)
+        }
+      }
+      Json("nothing was measured: \{causes.join("; ")}")
+    } else if short && repeat >= 3 {
+      "some readings were lost, and fewer than the three a margin needs are left: `without` says why"
+    } else if short {
       "too few repeats to judge every figure, as each margin needs at least three"
     } else {
       Json::null()

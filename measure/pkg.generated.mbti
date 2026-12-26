@@ -114,6 +114,19 @@ pub struct Line {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum Lost {
+  NoReopening
+  Running
+  Closed
+  NoWindow
+  NoTime
+  Unread
+}
+pub fn Lost::all() -> Array[Self]
+pub fn Lost::code(Self) -> String
+pub fn Lost::read(String) -> Self?
+
+#derive(Eq, @debug.Debug)
 pub struct Process {
   pid : Int32
   executable : String

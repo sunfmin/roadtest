@@ -50,7 +50,8 @@ priv struct Sampler {
   status : Map[String, @project.StatusFigure]
   series : Map[String, Series]
   windows : Array[Json]
-  without : Map[String, String]
+  /// What was not measured, and why.
+  without : Map[String, (@measure.Lost, String)]
 }
 
 ///|
@@ -106,7 +107,7 @@ fn Sampler::record(
   unit : String,
   better : @measure.Direction,
   value : Int32?,
-  why : String,
+  why : (@measure.Lost, String),
 ) -> Unit {
   guard value is Some(n) && n >= 0 else {
     self.without[name] = why
@@ -188,14 +189,20 @@ fn Sampler::process_window(
     "%",
     Lower,
     window.bind(w => w.cpu_percent),
-    "the CPU time of every process was not available at both ends of the window",
+    (
+      Unread,
+      "the CPU time of every process was not available at both ends of the window",
+    ),
   )
   self.record(
     self.name("memory"),
     "KiB",
     Lower,
     window.bind(w => w.memory_kib),
-    "the memory of every process was not available at the end of the window",
+    (
+      Unread,
+      "the memory of every process was not available at the end of the window",
+    ),
   )
   if window is Some(w) {
     let processes = w.processes.map(process => {
@@ -255,17 +262,20 @@ async fn Sampler::sample(self : Sampler, ms : Int32) -> Unit {
         Lower
       },
       value,
-      if f.per_second {
-        "no pair of increasing counter readings at \{f.path} in the app's status"
-      } else {
-        "no whole number at \{f.path} in the app's status"
-      },
+      (
+        Unread,
+        if f.per_second {
+          "no pair of increasing counter readings at \{f.path} in the app's status"
+        } else {
+          "no whole number at \{f.path} in the app's status"
+        },
+      ),
     )
   }
 }
 
 ///|
-fn Sampler::miss(self : Sampler, why : String) -> Unit {
+fn Sampler::miss(self : Sampler, why : (@measure.Lost, String)) -> Unit {
   for name in ["launch", "cpu", "memory"] {
     self.without[self.name(name)] = why
   }
@@ -286,7 +296,9 @@ async fn Sampler::sample_in_time(
   if elapsed < 0 ||
     elapsed > 57000 - ms ||
     @async.with_timeout_opt(57000 - elapsed, () => self.sample(ms)) is None {
-    self.miss("there was too little time left in the minute for this window")
+    self.miss(
+      (NoTime, "there was too little time left in the minute for this window"),
+    )
   }
 }
 
@@ -300,21 +312,41 @@ async fn Sampler::measure(
   repeat : Int32,
 ) -> Unit {
   let (_, rows) = self.snapshot(check=true)
-  let launch = rows == ""
-  if launch && self.device.tier.permits(Disturb(Kill), agreed=false) is Never {
+  let closed = rows == ""
+  let may = !(self.device.tier.permits(Disturb(Kill), agreed=false) is Never)
+  let launch = closed && may
+  let tier = @help.Table::code(self.device.tier)
+  if closed && !may {
     self.miss(
-      "the app is closed and this tier does not allow opening it and closing it again",
+      (
+        Closed,
+        "the app is closed, and the tier `\{tier}` does not allow opening it: ask its person to open it, then take the figures again",
+      ),
     )
-    return
   }
-  if !launch {
-    self.without[self.name("launch")] = "the app was already open"
+  // The tier comes first: where it forbids, a closed app helps nothing.
+  if !may {
+    self.without[self.name("launch")] = (
+      NoReopening,
+      "the tier `\{tier}` does not allow opening and closing the app, which timing its start takes: quitting it first does not help, only a `free` device does",
+    )
+  } else if !launch {
+    self.without[self.name("launch")] = (
+      Running,
+      "the app was already open, and a start is timed from closed: quit it, then take the figures again",
+    )
+  }
+  if closed && !may {
+    return
   }
   for _ in 0..<repeat {
     let elapsed = since_ms(start)
     if elapsed < 0 || elapsed > 53000 - ms {
       self.miss(
-        "there was too little time left in the minute for another repeat",
+        (
+          NoTime,
+          "there was too little time left in the minute for another repeat",
+        ),
       )
       break
     }
@@ -341,7 +373,7 @@ async fn Sampler::measure(
           "ms",
           Lower,
           self.first_window(opened),
-          "the first window could not be seen within five seconds",
+          (NoWindow, "the first window could not be seen within five seconds"),
         )
         self.sample_in_time(start, ms)
       })

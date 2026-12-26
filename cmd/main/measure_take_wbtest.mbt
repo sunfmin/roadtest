@@ -624,6 +624,35 @@ async test "a figure missing this time is not comparable in the verdict as in me
 }
 
 ///|
+async test "where the tier forbids opening and closing the app, that is why launch is not measured, open or closed" {
+  for tier in ["own", "connect"] {
+    for running in [true, false] {
+      measuring(running~, tier~, async fn(m) {
+        m.start("1.0")
+        let take = m.take(1)
+        assert_true(
+          take is { "without": { "launch": String(why), .. }, .. } &&
+          why.has_prefix("the tier `\{tier}` does not allow") &&
+          why.contains("quitting it first does not help"),
+          msg=take.stringify(),
+        )
+      })
+    }
+  }
+  // On a free Mac quitting it is what helps.
+  measuring(async fn(m) {
+    m.start("1.0")
+    let take = m.take(1)
+    assert_true(
+      take is { "without": { "launch": String(why), .. }, .. } &&
+      why.contains("already open") &&
+      why.contains("quit it"),
+      msg=take.stringify(),
+    )
+  })
+}
+
+///|
 async test "measure never opens a closed app on an own or connect device" {
   for tier in ["own", "connect"] {
     measuring(running=false, tier~, async fn(m) {
@@ -639,6 +668,14 @@ async test "measure never opens a closed app on an own or connect device" {
         fail(take.stringify())
       }
       assert_true(values.is_empty() && why.contains("tier"))
+      // Nothing was measured, whatever the number of repeats: that is said,
+      // and why, and not that they were too few.
+      assert_true(
+        take is { "too_short": False, "reason": String(reason), .. } &&
+        reason.has_prefix("nothing was measured: ") &&
+        reason.contains("the app is closed"),
+        msg=take.stringify(),
+      )
       assert_false(@fs.exists("\{m.root}/near/changes"))
       let comparison = m.ask(["measure", "compare"])
       assert_true(
