@@ -1,6 +1,12 @@
 ///|
-/// The points a command is cut at, of `part` in 2: every one there is, two
-/// halves beside each other.
+/// The points worked on at once, over all these tests: as many as the test
+/// runner has tests at once. More of them only make each other slower.
+let at_once : @semaphore.Semaphore = @semaphore.Semaphore(10)
+
+///|
+/// How many points a command was cut at: every one there is, shared out
+/// among `lanes`, each on a bench of its own: about ten to a lane, so that
+/// no command's are still at work long after the others'.
 ///
 /// `args` is run on a bench that `ready` made, and killed at its next point
 /// by `tests/cut/Cut.pm`, with what runs on the device or, `only`, without;
@@ -10,16 +16,21 @@ async fn every_point(
   args : (Bench) -> Array[String],
   ready~ : async (Bench) -> Unit,
   only~ : Bool = false,
+  lanes~ : Int32,
 ) -> Int32 {
-  let half = async fn(part : Int32) {
+  let lane = async fn(first : Int32) {
     let cuts = Ref(0)
     with_bench(async fn(bench) {
       let before = (bench.home(), told_of(bench.mac()))
-      let mut at = part + 1
+      let mut at = first
       while true {
+        at_once.acquire()
+        defer at_once.release()
         ready(bench)
-        let count = "\{bench.root}/count"
-        @fs.write_text(count, "", create_mode=CreateOrTruncate)
+        // With CUT_ONLY, a previous process can still be counting its
+        // last points while this command starts.
+        let count = "\{bench.root}/count-\{at}"
+        @fs.write_text(count, "", create_mode=CreateNew)
         let more = {
           "PERL5OPT": "-MCut",
           "PERL5LIB": @fs.realpath("tests/cut"),
@@ -40,23 +51,25 @@ async fn every_point(
         )
         let now = (bench.home(), told_of(bench.mac()))
         assert_eq((at, now), (at, before))
-        assert_eq(
-          bench.sh(
-            "ls home/.local/share/roadtest/kept home/.local/share/roadtest/aside 2>/dev/null | grep roadtest-",
-          ),
-          "",
-        )
+        for own in ["kept", "aside"] {
+          let own = "\{bench.root}/home/.local/share/roadtest/\{own}"
+          if @fs.exists(own) {
+            let left = @fs.readdir(own).filter(it => it.contains("roadtest-"))
+            assert_eq((at, left), (at, []))
+          }
+        }
         if past {
           break
         }
         cuts.val += 1
-        at += 2
+        at += lanes
       }
     })
     cuts.val
   }
-  let cuts = @async.all([() => half(0), () => half(1)])
-  cuts[0] + cuts[1]
+  @async.all(Array::makei(lanes, i => () => lane(i + 1))).fold(init=0, (sum, n) => {
+    sum + n
+  })
 }
 
 ///|
@@ -70,13 +83,13 @@ fn told_of(mac : Json) -> String {
 
 ///|
 async test "cut off at any point, putting data aside is undone whole" {
-  let cuts = every_point(_ => aside, ready=_ => ())
+  let cuts = every_point(_ => aside, ready=_ => (), lanes=3)
   assert_true(cuts > 20, msg="\{cuts} points")
 }
 
 ///|
 async test "cut off at any point, putting data back is finished whole" {
-  let cuts = every_point(_ => restore, ready=async fn(bench) {
+  let cuts = every_point(_ => restore, lanes=4, ready=async fn(bench) {
     bench.did(aside) |> ignore
     bench.sh(
       "mkdir -p 'home/Library/Application Support/Example'; echo new > 'home/Library/Application Support/Example/walk'; bin/defaults write com.example.app Name -string New",
@@ -93,22 +106,31 @@ async test "cut off at any point, an install is undone whole" {
       ["app", "install", "\{bench.root}/new/Example.app", "--device", "spare"]
     },
     ready=_ => (),
+    lanes=8,
   )
   assert_true(cuts > 20, msg="\{cuts} points")
 }
 
 ///|
 async test "cut off while its program on the device goes on, a change is still undone whole" {
-  let cuts = every_point(_ => aside, ready=_ => (), only=true)
+  let cuts = every_point(_ => aside, ready=_ => (), only=true, lanes=3)
   assert_true(cuts > 20, msg="\{cuts} points")
 }
 
 ///|
 async test "cut off at any point, a lock, an input method and a permission are put back" {
-  for entry in [("lock", 5), ("input-method", 5), ("permission-off", 5)] {
-    let cuts = every_point(_ => ["disturb", entry.0, "--device", "spare"], ready=_ => {
-      ()
-    })
+  let each = async fn(entry : (String, Int32)) {
+    let cuts = every_point(
+      _ => ["disturb", entry.0, "--device", "spare"],
+      lanes=2,
+      ready=_ => (),
+    )
     assert_true(cuts > entry.1, msg="\{entry.0}: \{cuts} points")
   }
+  @async.all([
+    () => each(("lock", 5)),
+    () => each(("input-method", 5)),
+    () => each(("permission-off", 5)),
+  ])
+  |> ignore
 }

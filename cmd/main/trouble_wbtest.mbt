@@ -73,26 +73,15 @@ let bench_project : String =
 /// contents, `roadtest`'s own and the caches of `defaults` apart, and the
 /// app's defaults.
 let home_script : String =
-  #|cd "$HOME"
-  #|find . \( -path ./.local -o -path ./Library/Preferences \) -prune -o -print | LC_ALL=C sort | while read -r at; do
-  #|  printf '%s %s ' "$at" "$(/usr/bin/stat -f '%Sp %Y' "$at")"
-  #|  if [ -f "$at" ] && [ ! -L "$at" ]; then /usr/bin/shasum < "$at"; else echo; fi
-  #|done
+  #|/usr/bin/perl -MFile::Find -MDigest::SHA -e '
+  #|  chdir $ENV{HOME} or die;
+  #|  my @all; find({ no_chdir => 1, wanted => sub {
+  #|    if ($_ eq "./.local" || $_ eq "./Library/Preferences") { $File::Find::prune = 1; return }
+  #|    push @all, $_ } }, ".");
+  #|  for (sort @all) {
+  #|    my @s = lstat or die "$_: $!";
+  #|    printf "%s %o %s\n", $_, $s[2], -l _ ? readlink : -f _ ? Digest::SHA->new(256)->addfile($_, "b")->hexdigest : "" }'
   #|defaults export com.example.app -
-
-///|
-/// The binary, built once for all of these tests.
-let built_once : Ref[String?] = Ref(None)
-
-///|
-async fn built() -> String {
-  if built_once.val is Some(exe) {
-    return exe
-  }
-  let exe = binary()
-  built_once.val = Some(exe)
-  exe
-}
 
 ///|
 /// `body` on a bench of its own, `spare` its registered device.
@@ -100,7 +89,7 @@ async fn with_bench(
   body : async (Bench) -> Unit,
   tier~ : String = "free",
 ) -> Unit {
-  let exe = built()
+  let exe = binary()
   @scratch.with_dir("trouble", async fn(root) {
     let root = @fs.realpath(root)
     @fs.write_text("\{root}/app.c", an_app, create_mode=CreateNew)
@@ -181,9 +170,18 @@ async fn Bench::sh(self : Bench, line : String) -> String {
 }
 
 ///|
-/// Ends every app the bench's stand-in opened.
+/// Ends every app the bench's stand-in opened, and waits for what a command
+/// cut off left at work, which would write into a directory being removed.
 async fn Bench::end(self : Bench) -> Unit {
-  self.sh("/usr/bin/pkill -KILL -f '^\{self.root}/home/Applications/'")
+  self.sh(
+    (
+      $|/usr/bin/pkill -KILL -f '^\{self.root}/home/Applications/'
+      $|for i in $(seq 100); do
+      $|  /usr/sbin/lsof -w -a -d cwd -u "$(id -u)" -Fn | grep -q '^n\{self.root}/project' || break
+      $|  sleep 0.1
+      $|done
+    ),
+  )
   |> ignore
 }
 

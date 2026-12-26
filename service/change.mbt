@@ -213,7 +213,11 @@ async fn World::put_back(self : World, undo : @journal.Undo) -> String? {
 }
 
 ///|
-async fn World::try_back(self : World, undo : @journal.Undo) -> String? {
+async fn World::try_back(
+  self : World,
+  undo : @journal.Undo,
+  again~ : Bool = true,
+) -> String? {
   // Whatever its tier now says, what was changed is owed back.
   let device = self.registered(undo.device)
   let as_it_was = async fn() {
@@ -236,6 +240,11 @@ async fn World::try_back(self : World, undo : @journal.Undo) -> String? {
   if undo.clean.length() > 0 {
     let ran = self.run(device, [..undo.clean], limit=undo_limit)
     if ran.code != 0 {
+      // What a command cut off left at work on the device may have made its
+      // change after the reading above: that is put back too, once.
+      if again && !as_it_was() {
+        return self.try_back(undo, again=false)
+      }
       return Some(
         "it is back as it was, and its copy could not be deleted: \{last_line(ran.err)}",
       )

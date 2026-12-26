@@ -370,3 +370,27 @@ async test "every table reads back what was written" {
     |> ignore
   })
 }
+
+///|
+async test "what a cut-off command still does on the device after it was read is put back too" {
+  on_a_device((world, _spare, dir) => {
+    @fs.write_text("\{dir}/copy", "as it was", create_mode=CreateNew)
+    // The first clean-up comes just after the change of a program left at
+    // work, and refuses, as `clean` of the data does while it is aside.
+    let late =
+      $|cd '\{dir}'; if [ -e late ]; then rm copy; else touch late; printf changed > thing; echo 'it is still aside' >&2; exit 1; fi
+    let change = { ..thing(dir, true), clean: ["/bin/sh", "-c", late], }
+    world.store.write(dry_run=false, tx => {
+      add_undo(tx, "spare", change, "as it was", "1 Thu Jan  1 00:00:00 1970")
+    })
+    |> ignore
+    guard answer_undo(world, All(dry_run=false), device=None)
+      is Undone(left~, ..) else {
+      fail("not an answer")
+    }
+    assert_eq(left.length(), 0)
+    assert_eq(@fs.read_text("\{dir}/thing"), "as it was")
+    assert_false(@fs.exists("\{dir}/copy"))
+    assert_eq(open(world).length(), 0)
+  })
+}
