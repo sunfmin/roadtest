@@ -1,0 +1,26 @@
+# Glossary
+
+- **App**: The installed iOS or macOS application under test, as a user has it: never a build directory, a simulator or a drawn window.
+- **Project**: The app's repository, whose `roadtest/` directory says what to test.
+- **Device**: A real Mac or iPhone, registered on this host by a name. One that is not registered is never touched.
+- **Tier**: What may be done to a device: `free` (anything that can be put back), `connect` (only connect to it from another device, and read) or `own` (the Mac its person works at: nothing that interrupts them).
+- **Reach**: How a device is spoken to: this Mac itself, SSH, or the cable or network an iPhone is paired over.
+- **Far side**: The second device of an app that works between two. A result is read there, not where the button was pressed.
+- **Run**: One go at testing one version of the app: `quick` after a test build, `full` before a release. It outlives the session that began it.
+- **Area**: One of the things a full run must cover, such as a new user's first use, or an upgrade.
+- **Case**: One situation in an area, on named devices, with what should be seen.
+- **Outcome**: What became of a case: `passed`, `failed`, or `untested` with its reason.
+- **Flow**: A file of steps that a program plays in the app, each step checked by its result.
+- **Disturbance**: A condition put on a device on purpose: network off, locked, asleep, app killed, permission off, another input method.
+- **Aside**: The app's data on a device moved to a verified copy, so that the app starts as for a new user, until it is put back.
+- **Undo**: The recorded way back from one change to a device. It is **open** until the device is read again and found as it was.
+- **Finding**: A problem seen in a run, with all that another agent needs to see it again and to know when it is fixed.
+- **Grave**: Said of a finding that stops a release: the app cannot be used, loses data, acts on the wrong thing, or states what is not true.
+- **Retest**: The finding's own case played again on its own device with the new version. Only this closes a finding.
+- **Evidence**: Pictures, taken in a quick series, and the app's status, from every device of the case at the moment it failed.
+- **Figure**: One measured number of the app, such as launch time, CPU, memory, frames a second or latency.
+- **Bare line**: The network between two devices measured without the app, in the same minute as the app's figures.
+- **Margin**: How much a figure moves between repeated runs of one version on the same devices and line.
+- **Floor**: A limit on a figure the project sets, whatever the last release did.
+- **Verdict**: What a run says of a release: `ready`, `not_ready` or `cannot_say`.
+- **Report**: The one page a person reads after a run, its verdict first.

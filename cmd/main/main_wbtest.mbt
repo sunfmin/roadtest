@@ -1,4 +1,4 @@
-// tide-cli skeleton 54, 1f809eae3d5e862c: tide-cli upgrade rewrites this file while the hash matches the rest of it; delete this line to keep your edits.
+// tide-cli skeleton 54, 025c88743c7e404e: tide-cli upgrade rewrites this file while the hash matches the rest of it; delete this line to keep your edits.
 
 ///|
 /// The binary built for native: the path of its executable.
@@ -53,7 +53,10 @@ async fn run(
 
 ///|
 async test "doctor answers its findings, exit 0" {
-  let (code, out, err) = run(["doctor"])
+  let root = @scratch.dir("db")
+  defer @async.protect_from_cancel(() => @scratch.remove(root))
+  // The store's directory is made.
+  let (code, out, err) = run(["doctor", "--db", "\{root}/data/roadtest.db"])
   assert_eq((code, err), (0, ""))
   assert_eq(@json.parse(out), { "findings": [] })
 }
@@ -104,6 +107,113 @@ async test "a command given an argument it does not take is refused: its own --h
 ///|
 test "the manual is whole" {
   @help.check(manual())
+}
+
+///|
+/// A directory of its own for one test, which `body` uses and the test then
+/// removes, given the path of a store in it.
+async fn with_store(body : async (String) -> Unit) -> Unit {
+  @scratch.with_dir("db", async fn(root) { body("\{root}/roadtest.db") })
+}
+
+///|
+/// A write of the thing `id` to the store at `db`, recording its change.
+async fn changed(db : String, id : String) -> Unit {
+  let store = @db.open(db, migrations=@core.migrations)
+  defer store.close()
+  store.write(dry_run=false, tx => {
+    tx.change(kind="thing", id~, from=None, to=Some(Json::string(id)))
+  })
+  |> ignore
+}
+
+///|
+async test "changes --since a cursor answers each change after it once, and db export the store" {
+  with_store(db => {
+    changed(db, "a")
+    let (code, out, err) = run(["changes", "--db", db])
+    assert_eq((code, err), (0, ""))
+    let answer : @core.Answer = @json.from_json(@json.parse(out))
+    guard answer is Changes(changes~, cursor~) && changes.length() == 1 else {
+      fail(out)
+    }
+    changed(db, "b")
+    let (_, out, _) = run(["changes", "--db", db, "--since", cursor])
+    let after : @core.Answer = @json.from_json(@json.parse(out))
+    guard after is Changes(changes~, ..) &&
+      changes.length() == 1 &&
+      changes[0].contains("\"id\":\"b\"") else {
+      fail(out)
+    }
+    let (code, out, _) = run(["db", "export", "--db", db])
+    assert_eq(code, 0)
+    assert_true(out.contains("\"tables\":{"), msg=out)
+  })
+}
+
+///|
+async test "changes and db export print the same JSON with and without --json, refused too" {
+  with_store(db => {
+    changed(db, "a")
+    for
+      args in [
+        ["changes", "--db", db],
+        ["changes", "--db", db, "--since", "nosuch"],
+        ["changes", "--bogus"],
+        ["db", "export", "--db", db],
+      ] {
+      let printed = run(args, words=true)
+      assert_eq(printed, run(args))
+      let answer : @core.Answer = @json.from_json(@json.parse(printed.1))
+      assert_eq(printed.1, ToJson::to_json(answer).stringify() + "\n")
+    }
+  })
+}
+
+///|
+async test "a store at a newer version is refused store_newer, exit 4, and not written" {
+  with_store(db => {
+    @db.open(db, migrations=[..@core.migrations, "SELECT 1"]).close()
+    let before = @fs.read_binary(db)
+    let (code, out, _) = run(["changes", "--db", db])
+    assert_eq(code, 4)
+    let answer : @core.Answer = @json.from_json(@json.parse(out))
+    guard answer is Refused(faults~, ..) else { fail(out) }
+    assert_eq(faults[0].code, StoreNewer)
+    assert_eq(@fs.read_binary(db), before)
+  })
+}
+
+///|
+async test "a --since older than the retention is refused cursor_expired, exit 5" {
+  with_store(db => {
+    changed(db, "a")
+    let store = @db.open(db, migrations=@core.migrations)
+    store.write(dry_run=false, tx => {
+      tx.execute(
+        "UPDATE store_config SET value = 0 WHERE key = 'retention_seconds'",
+        [],
+      )
+    })
+    |> ignore
+    store.close()
+    // This write prunes the change before it.
+    changed(db, "b")
+    let (code, out, _) = run(["changes", "--db", db, "--since", "0"])
+    assert_eq(code, 5)
+    assert_true(out.contains("\"code\":\"cursor_expired\""), msg=out)
+  })
+}
+
+///|
+async test "a store that cannot be opened is refused bad_store; a cursor not handed out, usage" {
+  let (code, out, _) = run(["doctor", "--db", "/dev/null/roadtest.db"])
+  assert_eq(code, 3)
+  assert_true(out.contains("\"code\":\"bad_store\""), msg=out)
+  with_store(db => {
+    assert_eq(run(["changes", "--db", db, "--since", "x"]).0, 2)
+    assert_eq(run(["db", "nosuch", "--db", db]).0, 2)
+  })
 }
 
 ///|

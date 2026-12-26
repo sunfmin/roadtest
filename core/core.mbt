@@ -1,4 +1,4 @@
-// tide-cli skeleton 54, 19afc27d919a7bb9: tide-cli upgrade rewrites this file while the hash matches the rest of it; delete this line to keep your edits.
+// tide-cli skeleton 54, b183f14567978d59: tide-cli upgrade rewrites this file while the hash matches the rest of it; delete this line to keep your edits.
 
 ///|
 /// The binary's name, as its messages write it.
@@ -18,18 +18,27 @@ pub(all) struct Finding {
 pub(all) enum Refusal {
   /// The arguments do not parse.
   Usage
+  /// The store cannot be opened, read or written.
+  BadStore
+  /// The store is at a version newer than this binary knows.
+  StoreNewer
+  /// `changes --since` names a cursor older than the changes kept.
+  CursorExpired
 }
 
 ///|
 /// Every refusal, in the order the manual lists them.
 pub fn Refusal::all() -> Array[Refusal] {
-  [Usage]
+  [Usage, BadStore, StoreNewer, CursorExpired]
 }
 
 ///|
 pub impl @help.Table for Refusal with fn code(self) {
   match self {
     Usage => "usage"
+    BadStore => "bad_store"
+    StoreNewer => "store_newer"
+    CursorExpired => "cursor_expired"
   }
 }
 
@@ -38,6 +47,12 @@ pub impl @help.Table for Refusal with fn help(self) {
   match self {
     Usage =>
       "The arguments do not parse: the message names what is wrong, and the command's `--help` says what it takes."
+    BadStore =>
+      "The store (`--db`, `ROADTEST_DB`) cannot be opened, read or written: the message names the file and SQLite's reason."
+    StoreNewer =>
+      "The store is at a version newer than this binary knows: upgrade `roadtest`; an older binary never writes it."
+    CursorExpired =>
+      "`changes --since` names a cursor older than the changes the store keeps: read the store whole again, then follow on from the cursor it answers."
   }
 }
 
@@ -59,6 +74,12 @@ pub(all) struct Fault {
 pub(all) enum Answer {
   /// `doctor`'s answer: each finding with its fix.
   Doctor(findings~ : FixedArray[Finding])
+  /// `changes`' answer: each change after `--since`, and the store's cursor
+  /// to follow on from. Each change is its JSON as text: `moon prove`
+  /// cannot read a `Json`.
+  Changes(changes~ : FixedArray[String], cursor~ : String)
+  /// `db export`'s answer: the whole store, its JSON as text.
+  Exported(store~ : String)
   /// A refusal, naming every fault at once.
   Refused(error~ : String, faults~ : FixedArray[Fault])
 }
@@ -96,6 +117,9 @@ pub fn Refusal::exit_code(
 } {
   match self {
     Usage => ExitCode::new(2)
+    BadStore => ExitCode::new(3)
+    StoreNewer => ExitCode::new(4)
+    CursorExpired => ExitCode::new(5)
   }
 }
 

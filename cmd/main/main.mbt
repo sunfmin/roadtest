@@ -1,4 +1,4 @@
-// tide-cli skeleton 54, 3c8de269ed55eb20: tide-cli upgrade rewrites this file while the hash matches the rest of it; delete this line to keep your edits.
+// tide-cli skeleton 54, 98295e3c5d74d4b7: tide-cli upgrade rewrites this file while the hash matches the rest of it; delete this line to keep your edits.
 
 ///|
 /// Who runs a command: the agent.
@@ -8,6 +8,8 @@ let by_the_agent : String = "Run by the agent"
 /// The binary's commands, each answering its help.
 enum Command {
   Doctor
+  Changes
+  Db
   Help
 }
 
@@ -19,10 +21,47 @@ impl @help.Command for Command with fn help(self) {
         "doctor",
         group=by_the_agent,
         text=(
-          #|Says whether this machine can run `roadtest`: reads everything, changes nothing.
+          #|Says whether this machine can run `roadtest`: opens the store, migrating it, and changes nothing else.
           #|
           #|Answers `{"findings": [{"finding": "…", "fix": "…"}]}`, empty when there is nothing to fix.
         ),
+      )
+    Changes =>
+      @help.CommandHelp::new(
+        "changes",
+        group=by_the_agent,
+        text=(
+          #|Lists the store's changes after a cursor: reads the store, changes nothing.
+          #|
+          #|Every write that changed something appends one change per thing it changed, in its own transaction; a read answers the store's cursor beside its data. Read once whole, then `roadtest changes --since <its cursor>`, missing no change and seeing none twice.
+          #|
+          #|Answers `{"changes": [{"cursor": "…", "at": "…", "kind": "…", "id": "…", "from": … | null, "to": … | null}], "cursor": "…"}`: `from` is the thing's JSON before, `to` after, `null` for one created or deleted. Changes are kept for the retention the store's `store_config` holds, 30 days unless set; a `--since` older than that is refused `cursor_expired`.
+        ),
+        args=[
+          @help.Arg::option(
+            "since",
+            help="A cursor `roadtest` answered; opaque. Every change kept when not given.",
+            value_name="CURSOR",
+            field=Optional(Text),
+          ),
+        ],
+        json=true,
+      )
+    Db =>
+      @help.CommandHelp::new(
+        "db",
+        group=by_the_agent,
+        text=(
+          #|Answers the store whole, so it is never a file only `roadtest` understands: reads it, changes nothing.
+          #|
+          #|`roadtest db export` answers `{"version": 1, "tables": {"<table>": [{"<column>": …}]}}`, `version` the schema's, every table by its rows.
+        ),
+        args=[
+          @help.Arg::positional("verb", help="What of the store.", values=[
+            ("export", "The whole store as JSON."),
+          ]),
+        ],
+        json=true,
       )
     Help =>
       @help.CommandHelp::new(
@@ -49,15 +88,29 @@ fn manual() -> @help.Help[Command] {
     text=(
       #|Say here, in a sentence or two, what `roadtest` does and for whom.
       #|
+      #|It keeps its data in its own SQLite store, `$XDG_DATA_HOME/roadtest/roadtest.db` (`~/.local/share` when unset), or `--db`, or `ROADTEST_DB`; opening it migrates it. Every write is one `BEGIN IMMEDIATE` transaction, and its `--dry-run` runs it and rolls it back. A read answers the store's cursor, which `roadtest changes --since` follows on from.
+      #|
       #|Every command answers in words on stdout, to be read as they are; with `--json`, one JSON object, for a program. Each command's page gives its answer as that object, whose fields its words hold too. A refusal in words is an `error:` and a `fix:` line for each fault; with `--json` it is `{"error": "…", "faults": [{"code": "…", "message": "…", "fix": "…"}]}`. Its exit code, the same either way, is the first fault's; each code is one of:
       #|
       #|{table:refusal}
       #|
+      #|What a program reads is JSON without the flag too: the commands `--json` names below.
+      #|
       #|Run `roadtest doctor` first on a new host.
     ),
+    args=[
+      @help.Arg::option(
+        "db",
+        help="The SQLite store; made, with its directory, when first opened. `$XDG_DATA_HOME/roadtest/roadtest.db` when not given.",
+        value_name="PATH",
+        env="ROADTEST_DB",
+      ),
+    ],
     commands=[
       // in the order `help` lists them
       Doctor,
+      Changes,
+      Db,
       Help,
     ],
   ).table("refusal", @core.Refusal::all())
@@ -110,7 +163,7 @@ fn help(manual : @help.Help[Command], args : @argparse.Matches) -> Unit {
 ///|
 /// Entry point: parse argv into a `Request`, carry it to `handle`, print its
 /// `Answer` with the exit code it derives.
-fn main {
+async fn main {
   let argv = @env.args()[1:].to_owned()
   if argv == ["--version"] {
     @output.markdown("\{@core.binary} \{version}")
@@ -125,7 +178,7 @@ fn main {
     // Every other command: its `Request`, read as its help declares it.
     Run(command, args) => {
       guard request(manual, command, args) is Some(request) else { return }
-      finish(@service.handle(request))
+      finish(carry(request, args))
     }
   }
 }
@@ -158,4 +211,20 @@ fn value(args : @argparse.Matches, name : String) -> String {
     Some([value, ..]) => value
     _ => ""
   }
+}
+
+///|
+/// Carries `request` to `handle`, in this process, on the store `--db`
+/// names.
+async fn carry(
+  request : @core.Request,
+  args : @argparse.Matches,
+) -> @core.Answer {
+  @service.handle(request, db=store(args))
+}
+
+///|
+/// The store's path: `--db` or `ROADTEST_DB`, else in the XDG data directory.
+fn store(args : @argparse.Matches) -> String {
+  @db.path(value(args, "db"), name=@core.binary, env=@env.get_env_vars())
 }

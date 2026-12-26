@@ -1,4 +1,4 @@
-// tide-cli skeleton 54, 2e0e8cc86d3d56c0: tide-cli upgrade rewrites this file while the hash matches the rest of it; delete this line to keep your edits.
+// tide-cli skeleton 54, f3ab626d6cfd440c: tide-cli upgrade rewrites this file while the hash matches the rest of it; delete this line to keep your edits.
 
 ///|
 /// What the real binary answers `args` alone, no `--json` added: its exit
@@ -18,7 +18,9 @@ async fn in_words(args : Array[String]) -> (Int32, String, String) {
 
 ///|
 async test "doctor answers in words, its findings none" {
-  assert_eq(in_words(["doctor"]), (0, "nothing to fix\n", ""))
+  with_store(db => {
+    assert_eq(in_words(["doctor", "--db", db]), (0, "nothing to fix\n", ""))
+  })
 }
 
 ///|

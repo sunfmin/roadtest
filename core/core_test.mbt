@@ -1,4 +1,4 @@
-// tide-cli skeleton 54, 4d684db3a935cf1f: tide-cli upgrade rewrites this file while the hash matches the rest of it; delete this line to keep your edits.
+// tide-cli skeleton 54, 8767ed2dc4764128: tide-cli upgrade rewrites this file while the hash matches the rest of it; delete this line to keep your edits.
 
 ///|
 /// `value` written as JSON, then read back.
@@ -68,4 +68,32 @@ test "an optional field is its value or null, never MoonBit's array" {
   let unset = Shape::Add(text="t", id=None)
   assert_eq(ToJson::to_json(unset).stringify(), "{\"text\":\"t\",\"id\":null}")
   assert_eq(round_trip(unset), unset)
+}
+
+///|
+test "the store's requests and answers read back" {
+  for
+    request in [
+      @core.Request::Changes(since=Some("3")),
+      Changes(since=None),
+      Db(Export),
+    ] {
+    assert_eq(round_trip(request), request)
+  }
+  assert_eq(
+    ToJson::to_json(@core.Request::Db(Export)).stringify(),
+    "{\"command\":\"db\",\"verb\":\"export\"}",
+  )
+  let changes = @core.Answer::Changes(
+    changes=["{\"cursor\":\"1\"}"],
+    cursor="1",
+  )
+  assert_eq(
+    ToJson::to_json(changes).stringify(),
+    "{\"changes\":[{\"cursor\":\"1\"}],\"cursor\":\"1\"}",
+  )
+  assert_eq(round_trip(changes), changes)
+  let exported = @core.Answer::Exported(store="{\"version\":0,\"tables\":{}}")
+  assert_eq(round_trip(exported), exported)
+  assert_eq(exported.exit_code().get(), 0)
 }

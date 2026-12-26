@@ -1,4 +1,4 @@
-// tide-cli skeleton 54, c2e1ad66369aef17: tide-cli upgrade rewrites this file while the hash matches the rest of it; delete this line to keep your edits.
+// tide-cli skeleton 54, 004273534509825f: tide-cli upgrade rewrites this file while the hash matches the rest of it; delete this line to keep your edits.
 
 ///|
 pub impl ToJson for Finding with fn to_json(self) {
@@ -55,6 +55,12 @@ pub impl @json.FromJson for Fault with fn from_json(json, path) {
 pub impl ToJson for Answer with fn to_json(self) {
   match self {
     Doctor(findings~) => { "findings": ToJson::to_json(findings) }
+    Changes(changes~, cursor~) =>
+      {
+        "changes": ToJson::to_json(changes.map(parsed)),
+        "cursor": ToJson::to_json(cursor),
+      }
+    Exported(store~) => parsed(store)
     Refused(error~, faults~) =>
       { "error": ToJson::to_json(error), "faults": ToJson::to_json(faults) }
   }
@@ -68,6 +74,14 @@ pub impl @json.FromJson for Answer with fn from_json(json, path) {
   }
   if object.get("findings") is Some(findings) {
     Doctor(findings=@json.from_json(findings, path~))
+  } else if object.get("changes") is Some(Array(changes)) &&
+    object.get("cursor") is Some(String(cursor)) {
+    Changes(
+      changes=FixedArray::from_array(changes.map(change => change.stringify())),
+      cursor~,
+    )
+  } else if object.get("version") is Some(_) && object.get("tables") is Some(_) {
+    Exported(store=json.stringify())
   } else if object.get("error") is Some(String(error)) &&
     object.get("faults") is Some(faults) {
     Refused(error~, faults=@json.from_json(faults, path~))
@@ -87,5 +101,14 @@ pub fn[T : @json.FromJson] optional_from(
   match json {
     None | Some(Null) => None
     Some(json) => Some(@json.from_json(json, path~))
+  }
+}
+
+///|
+/// A JSON text an answer holds, as JSON again; a text that is not JSON
+/// stays a string.
+fn parsed(text : String) -> Json {
+  @json.parse(text) catch {
+    _ => Json::string(text)
   }
 }
