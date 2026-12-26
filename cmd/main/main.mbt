@@ -220,7 +220,8 @@ impl @help.Command for Command with fn help(self) {
           #|    {"id": "printing", "area": "main", "does_not_apply": "the app prints nothing"}
           #|  ],
           #|  "figures": [
-          #|    {"name": "frames", "path": "stream.frames", "unit": "frames/s", "better": "higher", "on": "far", "per_second": true}
+          #|    {"name": "frames", "path": "stream.frames", "unit": "frames/s", "better": "higher", "on": "far", "per_second": true,
+          #|     "title": {"en": "Frame rate", "zh-Hans": "画面帧率"}, "unit_words": {"zh-Hans": "帧/秒"}}
           #|  ],
           #|  "floors": [{"figure": "frames", "at_least": 30}]
           #|}
@@ -233,7 +234,7 @@ impl @help.Command for Command with fn help(self) {
           #|- `far_side`: `true` for an app that works between two devices; `false` when left out.
           #|- `users_have`: the versions users have, which it is upgraded from.
           #|- `cases`: each with an `id` of letters, digits, `-`, `_` and `.`, its `area`, where it is played (`on`, `device` when left out), its `situation` and what is `expected`. One that does not apply says why in `does_not_apply`, and that is in the report.
-          #|- `figures`: numbers to measure from the status, beside `launch`, `cpu` and `memory`: a `name`, its `path` in the status's JSON (names or indexes joined by dots), its `unit`, whether `lower` or `higher` is `better`, where it is read (`on`), and `per_second` for a counter, whose increase a second is the figure.
+          #|- `figures`: numbers to measure from the status, beside `launch`, `cpu` and `memory`: a `name`, its `path` in the status's JSON (names or indexes joined by dots), its `unit`, whether `lower` or `higher` is `better`, where it is read (`on`), and `per_second` for a counter, whose increase a second is the figure. `title` and `unit_words` are what the report calls it and its unit, each a text by language tag; where the report's language has none, it shows `name` or `unit`. The report is written in `en` and `zh-Hans`.
           #|- `floors`: limits on figures, whatever the last release did: `at_least`, `at_most` or both, whole numbers.
           #|
           #|The areas:

@@ -653,3 +653,73 @@ async test "the report stays on the host: one page beside the store, in the lang
     assert_eq(@fs.readdir("\{host.root}/data/reports"), ["run-1.html"])
   })
 }
+
+///|
+async test "a figure the project names is shown in the report's language, else by its own name" {
+  with_host(async fn(host) {
+    let file = "\{host.project}/roadtest/app.json"
+    guard @json.parse(@fs.read_text(file)) is Object(app) else {
+      fail("no app")
+    }
+    let figure = (name : String, words : Map[String, Json]) => {
+      let json : Map[String, Json] = {
+        "name": Json(name),
+        "path": "a",
+        "unit": "frames/s",
+        "better": "higher",
+        "on": "both",
+      }
+      for key, value in words {
+        json[key] = value
+      }
+      Json(json)
+    }
+    app["status"] = ["lantern", "status"]
+    app["figures"] = [
+      figure("frames", {
+        "title": { "zh-Hans": "画面帧率" },
+        "unit_words": { "zh-Hans": "帧/秒" },
+      }),
+      figure("drops", {}),
+    ]
+    @fs.write_text(file, Json(app).stringify(), create_mode=CreateOrTruncate)
+    host.start("2.4")
+    host.pass()
+    let value = (name : String) => @measure.Figure::{
+      name,
+      unit: "frames/s",
+      better: Higher,
+      repeats: @measure.repeats([40, 41, 42]).unwrap(),
+    }
+    let figures = @measure.Figures::{
+      conditions: { devices: "0123456789abcdef0123456789abcdef", line: Local, },
+      values: [value("frames"), value("far.frames"), value("drops")],
+    }
+    host.write(tx => {
+      guard open_run(tx) is Some(run) else { fail("no run") }
+      add_figures(tx, run=run.id, figures=figures.release(), line=None)
+    })
+    |> ignore
+    let page = async fn(language : String) -> String {
+      guard host.done(
+          Report(language=Some(language), project=None, dry_run=false),
+        )
+        is { "report": String(path), .. } else {
+        fail("no path")
+      }
+      @fs.read_text(path)
+    }
+    let chinese = page("zh-Hans")
+    for
+      part in [
+        ">画面帧率<", ">画面帧率（另一台设备）<", "41 帧/秒", ">drops<",
+        "41 frames/s",
+      ] {
+      assert_true(chinese.contains(part), msg=part)
+    }
+    assert_false(chinese.contains(">frames<"))
+    let english = page("en")
+    assert_true(english.contains(">frames<"))
+    assert_false(english.contains("帧"))
+  })
+}

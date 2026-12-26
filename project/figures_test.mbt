@@ -51,6 +51,44 @@ test "status figures need a command, a distinct name, a usable path and the name
 }
 
 ///|
+test "a status figure may have a title and unit words in each language, and needs neither" {
+  let figure = (more : String) => {
+    app_with(
+      (
+        $|"status":["fixture","status"],"figures":[{"name":"frames","path":"a",
+        $|"unit":"frames/s","better":"higher"\{more}}]
+      ),
+    )
+  }
+  guard @project.App::read(
+      figure(
+        (
+          #|,"title":{"en":"Frame rate","zh-Hans":"画面帧率"},"unit_words":{"zh-Hans":"帧/秒"}
+        ),
+      ),
+    )
+    is Ok(app) else {
+    fail("the words were refused")
+  }
+  assert_eq(app.figures[0].title.get("zh-Hans"), Some("画面帧率"))
+  assert_eq(app.figures[0].unit_words.get("zh-Hans"), Some("帧/秒"))
+  assert_eq(@project.App::read(ToJson::to_json(app).stringify()), Ok(app))
+  for
+    more in [
+      "", ",\"title\":null", ",\"title\":{}", ",\"title\":{\"ja\":\"x\"}",
+    ] {
+    assert_true(@project.App::read(figure(more)) is Ok(_), msg=more)
+  }
+  for
+    more in [
+      ",\"title\":\"Frame rate\"", ",\"title\":{\"en\":\" \"}", ",\"title\":{\"\":\"x\"}",
+      ",\"unit_words\":{\"en\":1}", ",\"unit_words\":{\"en\":\"a\\nb\"}",
+    ] {
+    assert_true(@project.App::read(figure(more)) is Err(_), msg=more)
+  }
+}
+
+///|
 test "a floor is a bounded whole number in the unit of its figure" {
   for value in ["-1", "0.5", "2147483648", "null", "false"] {
     let text = app_with(

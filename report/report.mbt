@@ -72,6 +72,8 @@ pub(all) struct Picture {
 pub(all) struct Figure {
   /// As the project or `measure` names it.
   name : String
+  /// What the project calls it in the page's language, if it says.
+  title : String?
   /// None when it was not measured.
   now : (Int32, String)?
   before : (Int32, String)?
@@ -264,7 +266,7 @@ fn Page::write_figures(self : Page, out : StringBuilder, t : Words) -> Unit {
       None => ""
     }
     out.write_string(
-      "<tr><th scope=\"row\">\{escape((t.name)(figure.name))}<span class=\"mark \{mark}\">\{says}</span>\{why}</th><td>\{shown(figure.now)}</td><td>\{shown(figure.before)}</td></tr>\n",
+      "<tr><th scope=\"row\">\{escape((t.name)(figure.name, figure.title))}<span class=\"mark \{mark}\">\{says}</span>\{why}</th><td>\{shown(figure.now)}</td><td>\{shown(figure.before)}</td></tr>\n",
     )
   }
   out.write_string("</tbody>\n</table>\n")

@@ -31,6 +31,20 @@ pub fn Language::tag(self : Language) -> String {
 }
 
 ///|
+/// The text for this language among `texts`, by language tag: the one of the
+/// page's own tag first, else of another tag that names the language.
+pub fn Language::pick(self : Language, texts : Map[String, String]) -> String? {
+  match texts.get(self.tag()) {
+    None =>
+      texts
+      .iter()
+      .find_first(it => Language::from_tag(it.0) == Some(self))
+      .map(it => it.1)
+    found => found
+  }
+}
+
+///|
 /// The limit of a run whose app has no command that answers its status.
 pub fn Language::no_status(self : Language) -> String {
   words(self).no_status
@@ -55,7 +69,7 @@ priv struct Words {
   number : (Int32, String) -> String
   figures : String
   figure : String
-  name : (String) -> String
+  name : (String, String?) -> String
   why : (Why) -> String
   before : String
   not_worse : String
@@ -95,9 +109,10 @@ fn count(n : Int32, one : String, many : String) -> String {
 
 ///|
 /// A figure's name in a language: those `measure` gives, on the far side
-/// too, and any other as the project wrote it.
+/// too, and any other by its `title`, or as the project wrote it.
 fn named(
   name : String,
+  title : String?,
   launch~ : String,
   cpu~ : String,
   memory~ : String,
@@ -108,7 +123,7 @@ fn named(
       "launch" => launch
       "cpu" => cpu
       "memory" => memory
-      other => other
+      other => title.unwrap_or(other)
     }
   }
   match name {
@@ -184,10 +199,15 @@ let english : Words = {
   number: (id, version) => "Problem \{id}, seen in \{version}",
   figures: "Measurements",
   figure: "Measured",
-  name: name => {
-    named(name, launch="Time to start", cpu="Processor use", memory="Memory", far=name => {
-      "\{name}, other device"
-    })
+  name: (name, title) => {
+    named(
+      name,
+      title,
+      launch="Time to start",
+      cpu="Processor use",
+      memory="Memory",
+      far=name => "\{name}, other device",
+    )
   },
   why: why => {
     match why {
@@ -271,9 +291,10 @@ let chinese : Words = {
   number: (id, version) => "问题 \{id}，在 \{version} 中发现",
   figures: "测量结果",
   figure: "项目",
-  name: name => {
+  name: (name, title) => {
     named(
       name,
+      title,
       launch="启动时间",
       cpu="处理器占用",
       memory="内存占用",

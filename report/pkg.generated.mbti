@@ -21,6 +21,7 @@ pub(all) struct Case {
 #derive(@debug.Debug)
 pub(all) struct Figure {
   name : String
+  title : String?
   now : (Int32, String)?
   before : (Int32, String)?
   judged : @run.Judged
@@ -34,6 +35,7 @@ pub(all) enum Language {
 }
 pub fn Language::from_tag(String) -> Self?
 pub fn Language::no_status(Self) -> String
+pub fn Language::pick(Self, Map[String, String]) -> String?
 pub fn Language::tag(Self) -> String
 
 #derive(@debug.Debug)

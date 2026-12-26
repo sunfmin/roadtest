@@ -9,6 +9,10 @@ pub struct StatusFigure {
   better : String
   on : Side
   per_second : Bool
+  /// What a person calls it, by language tag; empty when only `name` does.
+  title : Map[String, String]
+  /// `unit` in a person's words, by language tag.
+  unit_words : Map[String, String]
 }
 
 ///|
@@ -20,6 +24,8 @@ pub impl ToJson for StatusFigure with fn to_json(self) {
     "better": Json(self.better),
     "on": Json(self.on),
     "per_second": Json(self.per_second),
+    "title": ToJson::to_json(self.title),
+    "unit_words": ToJson::to_json(self.unit_words),
   }
 }
 
@@ -33,6 +39,39 @@ fn Reader::limit(self : Reader, key : String) -> Int32? {
   } else {
     Some(limit)
   }
+}
+
+///|
+/// The texts at `key` by language tag, such as `en` or `zh-Hans`, each on
+/// one line of at most `most` characters; empty when it is left out.
+fn Reader::by_language(
+  self : Reader,
+  key : String,
+  most~ : Int32,
+) -> Map[String, String] {
+  let texts : Map[String, String] = Map([])
+  match self.take(key) {
+    None => ()
+    Some(Object(given)) =>
+      for tag, text in given {
+        if !domain(tag) || tag.contains("_") || tag.contains(".") {
+          self.fault("`\{key}`: `\{tag}` is no language tag, such as `en`")
+        }
+        match text {
+          String(text) if text.trim() != "" &&
+            text.length() <= most &&
+            !text.iter().any(c => c < ' ') =>
+            texts[tag] = text.trim().to_owned()
+          _ =>
+            self.fault(
+              "`\{key}`: `\{tag}` is a text of at most \{most} characters on one line, not empty",
+            )
+        }
+      }
+    Some(_) =>
+      self.fault("`\{key}` is an object with a text for each language tag")
+  }
+  texts
 }
 
 ///|
@@ -79,8 +118,19 @@ fn Reader::read_figures(
         false
       }
     }
+    let title = one.by_language("title", most=80)
+    let unit_words = one.by_language("unit_words", most=32)
     one.end()
-    figures.push({ name, path, unit, better, on, per_second, })
+    figures.push({
+      name,
+      path,
+      unit,
+      better,
+      on,
+      per_second,
+      title,
+      unit_words,
+    })
   }
   if !status && !figures.is_empty() {
     self.fault("`figures` needs a `status` command")

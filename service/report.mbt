@@ -31,6 +31,7 @@ async fn World::compared(
     if run.kind is Full && !figures.iter().any(it => it.name == floor.figure) {
       figures.push({
         name: floor.figure,
+        title: None,
         now: None,
         before: None,
         judged: NotComparable,
@@ -89,6 +90,7 @@ fn beside(
   }
   {
     name: value.name,
+    title: None,
     now: Some((value.repeats.median, value.unit)),
     before: old.map(it => (it.repeats.median, it.unit)),
     judged,
@@ -249,7 +251,7 @@ async fn World::page(
     reasons: standing.reasons,
     problems,
     previous: compared.previous,
-    figures: compared.figures,
+    figures: compared.figures.map(it => in_words(it, app, language)),
     cases: needs.map(it => {
       title: it.situation,
       outcome: it.outcome,
@@ -266,6 +268,41 @@ async fn World::page(
       [language.no_status()]
     } else {
       []
+    },
+  }
+}
+
+///|
+/// `figure` with the project's own words for it in `language`; as it is
+/// where the project has none. A value in another unit, from before the
+/// project changed it, keeps that.
+fn in_words(
+  figure : @report.Figure,
+  app : @project.App,
+  language : @report.Language,
+) -> @report.Figure {
+  let name = match figure.name {
+    [.. "far.", .. rest] => rest.to_owned()
+    name => name
+  }
+  guard app.figures.iter().find_first(it => it.name == name) is Some(own) else {
+    return figure
+  }
+  let unit = language.pick(own.unit_words)
+  let say = (value : (Int32, String)) => {
+    match unit {
+      Some(words) if value.1 == own.unit => (value.0, words)
+      _ => value
+    }
+  }
+  {
+    ..figure,
+    title: language.pick(own.title),
+    now: figure.now.map(say),
+    before: figure.before.map(say),
+    why: match figure.why {
+      Some(Moves(margin)) => Some(Moves(say(margin)))
+      why => why
     },
   }
 }

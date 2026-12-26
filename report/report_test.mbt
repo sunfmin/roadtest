@@ -92,6 +92,7 @@ fn sample(
     figures: [
       {
         name: "launch",
+        title: None,
         now: Some((910, "ms")),
         before: Some((900, "ms")),
         judged: Held,
@@ -99,6 +100,7 @@ fn sample(
       },
       {
         name: "far.memory",
+        title: None,
         now: Some((412 * 1024, "KiB")),
         before: Some((260 * 1024, "KiB")),
         judged: Worse,
@@ -106,13 +108,15 @@ fn sample(
       },
       {
         name: "frames",
-        now: Some((41, "frames/s")),
-        before: Some((58, "frames/s")),
+        title: language.pick({ "en": "Frame rate", "zh-Hans": "画面帧率" }),
+        now: Some((41, pick("frames/s", "帧/秒"))),
+        before: Some((58, pick("frames/s", "帧/秒"))),
         judged: NotComparable,
         why: Some(OtherLine),
       },
       {
         name: "cpu",
+        title: None,
         now: Some((12, "%")),
         before: None,
         judged: Held,
@@ -223,6 +227,7 @@ test "every text of a report is escaped" {
     figures: [
       {
         name: hostile,
+        title: Some(hostile),
         now: Some((1, hostile)),
         before: Some((1, hostile)),
         judged: Worse,
@@ -277,4 +282,20 @@ async test "the sample is drawn when asked" {
       create_mode=CreateOrTruncate,
     )
   }
+}
+
+///|
+test "a text by language is the one of the page's language, never another's" {
+  let texts = {
+    "zh-TW": "幀",
+    "en-GB": "Rate",
+    "zh": "帧",
+    "zh-Hans": "帧率",
+  }
+  assert_eq(@report.Language::Chinese.pick(texts), Some("帧率"))
+  assert_eq(@report.Language::English.pick(texts), Some("Rate"))
+  assert_eq(
+    @report.Language::Chinese.pick({ "en": "Rate", "zh-TW": "幀" }),
+    None,
+  )
 }

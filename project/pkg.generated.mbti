@@ -23,6 +23,7 @@ pub struct App {
   name : String
   platform : @device.Platform
   bundle_id : String
+  team : String?
   installed : String?
   data : Array[String]
   defaults : Array[String]
@@ -89,6 +90,8 @@ pub struct StatusFigure {
   better : String
   on : Side
   per_second : Bool
+  title : Map[String, String]
+  unit_words : Map[String, String]
 }
 pub impl @json.ToJson for StatusFigure
 
