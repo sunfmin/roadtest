@@ -35,7 +35,6 @@ priv suberror NotSent {
 ///|
 /// How an act is delivered: `Behind`, the app staying where it is, or
 /// `Front`, which takes the screen from whoever is using it.
-#derive(Eq)
 priv enum Delivery {
   Behind
   Front
