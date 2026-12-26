@@ -33,7 +33,7 @@ async fn answer_doctor(world : World, project~ : String?) -> @core.Answer {
       lacks.push({
         finding: "`\{undo.device}` is not as it was: \{undo.what}",
         leaves_out: "every command that changes `\{undo.device}`",
-        fix: "\{@core.binary} undo all --device \{undo.device}",
+        fix: "\{@core.binary} undo one \{undo.id}",
       })
     }
   }

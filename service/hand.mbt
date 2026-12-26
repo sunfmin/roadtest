@@ -768,15 +768,9 @@ async fn World::reopen(
     refuse(
       UndoOpen,
       "the app is still closed: \{problem}",
-      "run `\{@core.binary} undo all --device \{device.name}`",
+      "run `\{@core.binary} undo one \{undo.id}`",
     )
   }
-}
-
-///|
-/// The commands that put back what a write left changed on `device`.
-fn put_back_by(device : @device.Device) -> FixedArray[String] {
-  ["\{@core.binary} undo all --device \{device.name}"]
 }
 
 ///|

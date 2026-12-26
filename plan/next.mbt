@@ -2,6 +2,7 @@
 /// An undo that is open.
 #derive(Eq, Debug)
 pub(all) struct Way {
+  id : Int64
   device : String
   what : String
   /// Left on purpose, such as data aside, and not halfway.
@@ -71,13 +72,10 @@ pub fn Now::next(self : Now, binary : String) -> Next {
   }
   let page = command => Some("\{binary} \{command} --help")
   let topic = (guide : @guide.Guide) => Some(guide.command(binary))
-  let put_back = (way : Way) => {
-    answer(
-      "Put `\{way.device}` back as it was: \{way.what}.",
-      "undo all --device \{way.device}",
-      None,
-    )
+  let put_back = (way : Way, command : String) => {
+    answer("Put `\{way.device}` back as it was: \{way.what}.", command, None)
   }
+  let all_of = (way : Way) => "undo all --device \{way.device}"
   let next = match
     @run.turn(
       halfway=halfway.length(),
@@ -89,8 +87,8 @@ pub fn Now::next(self : Now, binary : String) -> Next {
       ended=self.ended,
       reported=self.reported,
     ) {
-    Restore => put_back(halfway[0])
-    PutBack => put_back(aside[0])
+    Restore => put_back(halfway[0], "undo one \{halfway[0].id}")
+    PutBack => put_back(aside[0], all_of(aside[0]))
     Retest => {
       let known = self.retests[0]
       let how = if self.flows.contains(flow_name(known.case_id)) {
@@ -157,18 +155,18 @@ pub fn Now::next(self : Now, binary : String) -> Next {
       }
   }
   // What was left on purpose is never out of sight, whatever comes first.
-  if aside.is_empty() || next.command == put_back(aside[0]).command {
+  if aside.is_empty() || next.command == Some("\{binary} \{all_of(aside[0])}") {
     return next
   }
   let named = aside
     .map(way => {
-      "`\{way.device}`: \{way.what}, put back by `\{binary} undo all --device \{way.device}`"
+      "`\{way.device}`: \{way.what}, by `\{binary} undo one \{way.id}`"
     })
     .join("; ")
   let when = if self.ended {
     ""
   } else {
-    ", once the run has ended, since that takes the app under test away too; a walk's data already as the walk ends, by `\{binary} state restore`"
+    ", each as soon as its case is over, the app under test only once the run has ended"
   }
   { ..next, what: "\{next.what} Still to put back\{when}: \{named}.", }
 }

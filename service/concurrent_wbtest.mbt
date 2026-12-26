@@ -14,7 +14,7 @@ async test "undo leaves the whole busy device alone but puts the others back" {
     busy_device(world, dir)
     left_halfway(world, "mine", "independent", ["/usr/bin/true"], "", [])
     for dry_run in [true, false] {
-      guard answer_undo(world, All(dry_run~), device=None)
+      guard answer_undo(world, All(device=None, dry_run~))
         is Undone(done~, left~) else {
         fail("no undo")
       }
@@ -144,7 +144,7 @@ async test "a busy undo skipped at the start still protects the one beneath it w
         |> ignore
         @fs.write_text("\{dir}/done", "")
       })
-      answer_undo(world, All(dry_run=false), device=None) |> ignore
+      answer_undo(world, All(device=None, dry_run=false)) |> ignore
     })
     assert_eq(@fs.read_text("\{dir}/thing"), "changed")
     assert_eq(open(world).length(), 2)

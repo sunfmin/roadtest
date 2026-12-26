@@ -403,7 +403,7 @@ impl @help.Command for Command with fn help(self) {
           #|Installs or removes the app under test on a device, or reads its version there.
           #|`install` takes the package that will be released, a `.app`, `.zip` or `.dmg` on this host. It is read here first: its bundle identifier is the project's, its signature is whole, and its team is the project's where `team` names one; else it is refused `bad_package` and the device is not touched. Then the app there is closed, copied, the copy verified, and moved away, and the new one put in its place and read again. An older version may be installed, as for a test of an upgrade. On the device of an open run it is refused `other_build` when it is the run's first app and of another version, or another build of the run's version.
           #|
-          #|`remove` keeps a verified copy the same way. Both are undone by `roadtest undo all`: the app that was there is put back whole. That takes the app under test away, so run it only once the run has ended: until then give `roadtest disturb` its `--seconds`, put data back by `roadtest state restore`, and install again after an `undo all` you could not avoid. The app's data is not touched by either: `roadtest state` moves that.
+          #|`remove` keeps a verified copy the same way. `undo` in the answer names the command that puts the app that was there back whole. For the app under test, run it only once the run has ended. The app's data is not touched by either: `roadtest state` moves that.
           #|
           #|On an `own` device ask the person to close a running app before installing. For `remove`, ask them each time, in their language, what the refusal says. Pass `--agreed` only when they answered yes in this conversation. It covers this one call.
           #|
@@ -441,7 +441,7 @@ impl @help.Command for Command with fn help(self) {
           #|Moves the app's data on a device aside, so that it starts as for a new user, and puts it back.
           #|The data is what the project names in `data` and `defaults`. `aside` closes the app, copies the data, verifies the copy by checksum, and only then moves it away; `restore` closes the app, puts the data back and verifies it. What the new user's walk made is kept beside, in the last of `walks`, never mixed in; delete it by hand when nobody needs it.
           #|
-          #|Put it back as soon as the walk ends. Aside already, `aside` changes nothing: for another fresh start, `restore` first. An app that was open is opened again by `roadtest undo all`.
+          #|Put it back as soon as the walk ends. Aside already, `aside` changes nothing: for another fresh start, `restore` first. An app that was open is opened again with it.
           #|
           #|On an `own` device `aside` is refused until its person agrees, each time, since they may be using that app: ask them, in their language, what the refusal says, and pass `--agreed` only when they answered yes in this conversation. It covers this one call; `restore` needs none.
           #|
@@ -468,10 +468,14 @@ impl @help.Command for Command with fn help(self) {
         "undo",
         group=by_the_agent,
         text=(
-          #|Lists the open undos, or puts back what commands changed on devices, last first.
+          #|Lists the open undos, or puts back what commands changed on devices: one change alone, or all of them, last first.
           #|Every change to a device writes its way back to the store before it is made, with what the device was before. The undo stays open until the device was read again and found as it was.
           #|
-          #|Run `undo all` when a command is refused `undo_open`, when a test died halfway, and before a run ends. It does the last change first. One that cannot be done stays open and says why, and the others go on. It is safe to run again: a device already as it was is left alone, and a kept copy is deleted only once the original is back and verified. An undo whose command is still at work is left to that command.
+          #|Run `undo one` for one change alone while others have to stay, above all the app under test while a run is open: when its case is over, or when a command is refused `undo_open` and names it. It is refused `undo_open` while a later change of the same device rests on it, such as a killed app on the install before it; the refusal names those that go first. An app that was closed for the change alone is opened again with it.
+          #|
+          #|Run `undo all` when the run has ended, since it takes the app under test away too, and when no run is open and a test died halfway. It does the last change first. One that cannot be done stays open and says why, and the others go on.
+          #|
+          #|Either is safe to run again: a device already as it was is left alone, and a kept copy is deleted only once the original is back and verified. An undo whose command is still at work is left to that command.
           #|
           #|An open undo is one of:
           #|
@@ -481,19 +485,29 @@ impl @help.Command for Command with fn help(self) {
           #|
           #|- `list`: `{"undos": [{"id": "3", "device": "spare", "what": "the app's data is aside", "state": "kept", "problem": null, "at": "…"}], "cursor": "…"}`, the next to be done first.
           #|- `all`: `{"done": […], "left": […]}`. Read `left`: what is there is still not as it was, `problem` saying why the last try failed. That exits 0 too. With `--dry-run`, `done` is what it would do.
+          #|- `one`: the same form, `left` being what else is open on that device. Done already, `done` is empty. One that cannot be put back is refused `undo_open` and stays open; a number that is no undo's, `not_there`.
         ),
         args=[
           @help.Arg::positional("verb", help="What to do.", values=[
             ("list", "Lists the open undos, the next to be done first."),
+            ("one", "Does one undo alone, whatever else is open."),
             ("all", "Does each open undo, last first."),
           ]),
+          @help.Arg::positional(
+            "id",
+            help="The undo, as `undo list` numbers it.",
+            required=false,
+            field=Whole,
+            verbs=["one"],
+          ),
           @help.Arg::option(
             "device",
             help="Only this device's; every device's when not given.",
             value_name="NAME",
             field=Optional(Text),
+            verbs=["list", "all"],
           ),
-          dry_run_arg(verbs=["all"]),
+          dry_run_arg(verbs=["one", "all"]),
         ],
       )
     Disturb =>
@@ -503,7 +517,7 @@ impl @help.Command for Command with fn help(self) {
         text=(
           #|Puts a device in trouble on purpose, for a time, with its way back set first.
           #|What to look for meanwhile is [a topic](help:trouble).
-          #|With `--seconds` the command holds it that long, puts it back, and answers; look at the app from another shell meanwhile. Without, all but `network-off` and `sleep` stay until `roadtest undo all`.
+          #|With `--seconds` the command holds it that long, puts it back, and answers; look at the app from another shell meanwhile. Without, all but `network-off` and `sleep` stay until you run the `undo` of the answer, as soon as the case is over.
           #|
           #|- `kill`: ends the app's processes as a crash would; its way back opens it again.
           #|- `network-off`: the device itself brings its network back when the time is over, set before the cut, whether it can be reached or not. Wi-Fi alone needs no password; a wired service needs an administrator's.
@@ -518,7 +532,7 @@ impl @help.Command for Command with fn help(self) {
           #|
           #|## Answers
           #|
-          #|`{"disturbance": {"condition": "kill", "device": "spare", "seconds": null, "read": "its processes ended"}, "changed": true, "undo": ["roadtest undo all --device spare"]}`; `read` is what the device showed. `undo` is empty when it is back already.
+          #|`{"disturbance": {"condition": "kill", "device": "spare", "seconds": null, "read": "its processes ended"}, "changed": true, "undo": ["roadtest undo one 7"]}`; `read` is what the device showed. `undo` is empty when it is back already.
         ),
         args=[
           @help.Arg::positional(
@@ -530,7 +544,7 @@ impl @help.Command for Command with fn help(self) {
           device_arg("The registered device."),
           @help.Arg::option(
             "seconds",
-            help="How long, before it is put back; the command waits it out. Not given, `network-off` is for 30, `sleep` for 60, and the others stay until `undo all`.",
+            help="How long, before it is put back; the command waits it out. Not given, `network-off` is for 30, `sleep` for 60, and the others stay until they are undone.",
             value_name="SECONDS",
             field=Optional(Whole),
           ),

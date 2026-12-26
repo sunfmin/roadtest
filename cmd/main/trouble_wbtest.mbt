@@ -400,7 +400,7 @@ async test "the app is installed from a .app, a .zip and a .dmg, an older versio
         "changed": True,
         "before": String("1.0"),
         "app": { "version": String("2.0"), "signature": String("whole"), .. },
-        "undo": [String("roadtest undo all --device spare")],
+        "undo": [String("roadtest undo one 1")],
         ..
       },
       msg=answer.stringify(),

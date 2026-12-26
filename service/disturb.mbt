@@ -64,7 +64,7 @@ fn Trouble::told(
   self : Trouble,
   read : String,
   changed~ : Bool,
-) -> @core.Answer {
+) -> @core.Answer raise {
   let left = changed && self.seconds is None
   Written(
     written=Json::object({
@@ -76,7 +76,7 @@ fn Trouble::told(
       },
     }).stringify(),
     changed~,
-    undo=if left { put_back_by(self.device) } else { [] },
+    undo=if left { self.world.put_back_by(self.device, self.id) } else { [] },
     irreversible=None,
   )
 }
@@ -396,7 +396,7 @@ async fn Trouble::network_off(self : Trouble) -> @core.Answer {
       refuse(
         Failed,
         "the network of `\{self.device.name}` was not cut and brought back: \{said}",
-        "see to its network there, then `\{@core.binary} undo all --device \{self.device.name}`",
+        "see to its network there, then `\{@core.binary} undo list` for what is still to be put back",
       )
     }
   })

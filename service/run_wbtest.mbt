@@ -455,7 +455,7 @@ async test "next goes on where another session ended: the fix, the cases, the en
     }
     let half = host.write(tx => add_undo(tx, "spare-desk", change, "", ""))
     let put_back = "roadtest undo all --device spare-desk"
-    assert_eq(host.next(), put_back)
+    assert_eq(host.next(), "roadtest undo one \{half.id}")
     host.write(tx => set_undo(tx, half.id, Kept, owner="", problem=""))
     assert_eq(host.next(), retest)
     host.done(Finding(Retest(id~, outcome=Passed, dry_run=false))) |> ignore

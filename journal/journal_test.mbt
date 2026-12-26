@@ -44,7 +44,7 @@ test "an undo left halfway refuses its own device alone, one left on purpose non
     fail("not refused")
   }
   assert_true(message.contains("change 1"), msg=message)
-  assert_eq(fix, "run `roadtest undo all --device a`, then the command again")
+  assert_eq(fix, "run `roadtest undo one 1`, then the command again")
   // One at work is waited for, never undone under its command's hands.
   guard refused(undos, "a", true) is Some((_, fix)) else { fail("not refused") }
   assert_eq(fix, "wait until it ends, then the command again")

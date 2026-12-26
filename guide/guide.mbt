@@ -121,7 +121,7 @@ fn Guide::text(self : Guide) -> String {
         #|
         #|An upgrade is the same walk for somebody who has used the app: install the released package of an older version, use it until it has settings and data, then install the new one over it, and record the result only then: it counts by the build that is installed at that moment. Look whether everything is still there, whether a permission is asked for again, and whether the old program still runs.
         #|
-        #|A place where a new user would give up is a failed case, though nothing broke. As soon as the walk ends, run `roadtest state restore`. Only once the run has ended, run `roadtest undo all`: it opens an app that was open before, and takes away the one you installed.
+        #|A place where a new user would give up is a failed case, though nothing broke. As soon as the walk ends, run `roadtest state restore`. Once the run has ended, run `roadtest undo all`: it takes away the app you installed.
       )
     Trouble =>
       (
@@ -164,7 +164,7 @@ fn Guide::text(self : Guide) -> String {
         #|
         #|## A far side without the app
         #|
-        #|`roadtest app remove` on the far side, before connecting and again while connected. The app here should notice in seconds, say that it is missing rather than closed, and offer the way to install it. Take each way it offers to its end. `roadtest undo all --device <far side>` puts the app back.
+        #|`roadtest app remove` on the far side, before connecting and again while connected. The app here should notice in seconds, say that it is missing rather than closed, and offer the way to install it. Take each way it offers to its end. The `undo` in its answer puts the app back, and leaves your other changes as they are.
         #|
         #|## What differs over there
         #|
@@ -264,7 +264,7 @@ fn Guide::text(self : Guide) -> String {
         #|At once, in the middle of a run:
         #|
         #|- A grave finding, in one sentence and with a picture.
-        #|- Anything of theirs that is not as it was: `left` in what `roadtest undo all` answers.
+        #|- Anything of theirs that is not as it was: what `roadtest undo list` still names after you put it back.
         #|- A correction, as soon as you know that something you told them was wrong.
         #|- A decision only they can make, with what you do meanwhile.
         #|

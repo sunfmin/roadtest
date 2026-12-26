@@ -9,3 +9,5 @@ So each change writes its undo to the store, with what the device was before, an
 - What is replaced or deleted is copied first, and the copy is verified. A copy is deleted only after the original is back and verified.
 - A change that cuts the way to the device, such as its network, carries its own return on the device, set before the cut.
 - What has no undo is not a command here: starting a trial, paying, unpairing for good, writing to a real person. The manual tells the agent to ask the person each time.
+
+One change can be put back alone, by `roadtest undo one`, since a run needs its app installed while other changes come and go. It is refused while a later open change of the same device rests on it: made on top of it, or altered by its way back. The refusal names those, which go first. A change nothing is known of is taken to rest on every earlier one.

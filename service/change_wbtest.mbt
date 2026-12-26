@@ -119,13 +119,13 @@ async test "an undo closes only when the device was read again and matches" {
     // Its way back does nothing, and says that it went well.
     let change = { ..thing(dir, true), back: ["/usr/bin/true"], }
     world.change(spare, Install, change, () => write_over(dir))
-    let answer = answer_undo(world, All(dry_run=false), device=None)
+    let answer = answer_undo(world, All(device=None, dry_run=false))
     guard answer is Undone(done~, left~) else { fail("no answer") }
     assert_eq((done.length(), left.length()), (0, 1))
     assert_eq(left[0].problem, "it was put back, and is not as it was")
     // Put right by hand, it is read again, and closes.
     @fs.write_text("\{dir}/thing", "as it was", create_mode=TruncateExisting)
-    guard answer_undo(world, All(dry_run=false), device=None)
+    guard answer_undo(world, All(device=None, dry_run=false))
       is Undone(done~, left~) else {
       fail("no answer")
     }
@@ -149,9 +149,9 @@ async test "commands that change a device with an undo an ended command left hal
       world.change(spare, Install, thing(dir, false), () => acted.val = true)
     })
     assert_eq(code, UndoOpen)
-    assert_true(fix.contains("roadtest undo all --device spare"), msg=fix)
+    assert_true(fix.contains("roadtest undo one "), msg=fix)
     assert_false(acted.val)
-    answer_undo(world, All(dry_run=false), device=Some("spare")) |> ignore
+    answer_undo(world, All(device=Some("spare"), dry_run=false)) |> ignore
     world.change(spare, Install, thing(dir, false), () => acted.val = true)
     assert_true(acted.val)
   })
@@ -170,7 +170,7 @@ async test "a change left on purpose does not refuse the next one" {
     world.change(spare, Install, next, async fn() {
       @fs.write_text("\{dir}/thing", "twice", create_mode=TruncateExisting)
     })
-    guard answer_undo(world, All(dry_run=false), device=None)
+    guard answer_undo(world, All(device=None, dry_run=false))
       is Undone(done~, left~) else {
       fail("no answer")
     }
@@ -202,7 +202,7 @@ async test "undos are done last first; one that cannot be done stays open and is
     add("one", gone("one"))
     add("two", "echo no way >&2; exit 9")
     add("three", gone("three"))
-    guard answer_undo(world, All(dry_run=false), device=None)
+    guard answer_undo(world, All(device=None, dry_run=false))
       is Undone(done~, left~) else {
       fail("no answer")
     }
@@ -218,10 +218,10 @@ async test "a copy is deleted only after the original is back and verified" {
   on_a_device((world, spare, dir) => {
     let change = { ..thing(dir, true), back: ["/usr/bin/true"], }
     world.change(spare, Install, change, () => write_over(dir))
-    answer_undo(world, All(dry_run=false), device=None) |> ignore
+    answer_undo(world, All(device=None, dry_run=false)) |> ignore
     assert_eq(@fs.read_text("\{dir}/copy"), "as it was")
     @fs.write_text("\{dir}/thing", "as it was", create_mode=TruncateExisting)
-    answer_undo(world, All(dry_run=false), device=None) |> ignore
+    answer_undo(world, All(device=None, dry_run=false)) |> ignore
     assert_false(@fs.exists("\{dir}/copy"))
   })
 }
@@ -251,7 +251,7 @@ async test "an undo whose command is still at work is left to it" {
       add_undo(tx, "spare", change, "other", me)
     })
     |> ignore
-    guard answer_undo(world, All(dry_run=false), device=None)
+    guard answer_undo(world, All(device=None, dry_run=false))
       is Undone(done~, left~) else {
       fail("no answer")
     }
@@ -384,7 +384,7 @@ async test "what a cut-off command still does on the device after it was read is
       add_undo(tx, "spare", change, "as it was", "1 Thu Jan  1 00:00:00 1970")
     })
     |> ignore
-    guard answer_undo(world, All(dry_run=false), device=None)
+    guard answer_undo(world, All(device=None, dry_run=false))
       is Undone(left~, ..) else {
       fail("not an answer")
     }
@@ -408,7 +408,7 @@ async test "a late change is put back even when clean succeeds" {
       clean: ["/bin/sh", "-c", late, "sh", dir],
     }
     world.change(spare, Disturb(InputMethod), change, () => ())
-    guard answer_undo(world, All(dry_run=false), device=None)
+    guard answer_undo(world, All(device=None, dry_run=false))
       is Undone(left~, ..) else {
       fail("no answer")
     }
@@ -426,7 +426,7 @@ async test "a second change after clean leaves the undo halfway" {
       clean: ["/bin/sh", "-c", "printf changed > \"$1\"", "sh", "\{dir}/thing"],
     }
     world.change(spare, Disturb(Lock), change, () => ())
-    guard answer_undo(world, All(dry_run=false), device=None)
+    guard answer_undo(world, All(device=None, dry_run=false))
       is Undone(done~, left~) else {
       fail("no answer")
     }
@@ -442,7 +442,7 @@ async test "a failed reading leaves an undo open without acting on the device" {
       "/usr/bin/touch",
       "\{dir}/acted",
     ])
-    answer_undo(world, All(dry_run=false), device=None) |> ignore
+    answer_undo(world, All(device=None, dry_run=false)) |> ignore
     assert_false(@fs.exists("\{dir}/acted"))
     assert_eq(open(world).length(), 1)
   })

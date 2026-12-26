@@ -104,7 +104,7 @@ priv struct Change {
   clean : Array[String]
   /// Whether `back` reads the device's password on its stdin.
   password : Bool
-  /// Whether a change that came to its end is left, until `undo all` or the
+  /// Whether a change that came to its end is left, until its undo or the
   /// command that puts it back; else it is put back at once.
   left : Bool
 }
@@ -200,7 +200,7 @@ async fn[T] World::change_from(
       refuse(
         code,
         "\{why}; and it could not be put back: \{problem}",
-        "run `\{@core.binary} undo all --device \{device.name}`",
+        "run `\{@core.binary} undo one \{undo.id}`",
       )
     }
     error => raise error
@@ -214,7 +214,7 @@ async fn[T] World::change_from(
     refuse(
       UndoOpen,
       "it was done, and could not be put back: \{problem}",
-      "run `\{@core.binary} undo all --device \{device.name}`",
+      "run `\{@core.binary} undo one \{undo.id}`",
     )
   }
   answer

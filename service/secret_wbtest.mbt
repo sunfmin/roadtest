@@ -88,7 +88,7 @@ async test "an old literal password command is withheld without blocking recover
     })
     |> ignore
     assert_true(world.registered(spare.name).password_command is None)
-    guard answer_undo(world, All(dry_run=false), device=Some(spare.name))
+    guard answer_undo(world, All(device=Some(spare.name), dry_run=false))
       is Undone(left~, ..) else {
       fail("no undo")
     }

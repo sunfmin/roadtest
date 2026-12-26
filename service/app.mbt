@@ -32,7 +32,7 @@ async fn answer_app(
         return Written(
           written~,
           changed=now.installed,
-          undo=if now.installed { put_back_by(device) } else { [] },
+          undo=if now.installed { world.put_back_by(device, "") } else { [] },
           irreversible=None,
         )
       }
@@ -51,7 +51,7 @@ async fn answer_app(
       Written(
         written~,
         changed=true,
-        undo=put_back_by(device),
+        undo=world.put_back_by(device, id),
         irreversible=None,
       )
     }
@@ -279,7 +279,7 @@ async fn World::install(
       return Written(
         written=written(found),
         changed=true,
-        undo=put_back_by(device),
+        undo=self.put_back_by(device, ""),
         irreversible=None,
       )
     }
@@ -334,7 +334,7 @@ async fn World::install(
     Written(
       written=written(now),
       changed=true,
-      undo=put_back_by(device),
+      undo=self.put_back_by(device, id),
       irreversible=None,
     )
   })

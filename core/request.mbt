@@ -22,7 +22,7 @@ pub(all) enum Request {
   /// `state`, as `--help` says.
   State(StateVerb, device~ : String, project~ : String?)
   /// `undo`, as `--help` says.
-  Undo(UndoVerb, device~ : String?)
+  Undo(UndoVerb)
   /// `disturb`, as `--help` says.
   Disturb(condition~ : @device.Condition, device~ : String, seconds~ : Int32?, permission~ : @device.Permission?, project~ : String?, agreed~ : Bool, dry_run~ : Bool)
   /// `flow`, as `--help` says.
@@ -104,9 +104,11 @@ pub(all) enum StateVerb {
 #derive(Eq, Debug)
 pub(all) enum UndoVerb {
   /// `undo list`: Lists the open undos, the next to be done first.
-  List
+  List(device~ : String?)
+  /// `undo one`: Does one undo alone, whatever else is open.
+  One(id~ : Int32, dry_run~ : Bool)
   /// `undo all`: Does each open undo, last first.
-  All(dry_run~ : Bool)
+  All(device~ : String?, dry_run~ : Bool)
 }
 
 ///|
@@ -204,9 +206,11 @@ pub impl ToJson for Request with fn to_json(self) {
       @help.tagged("state", [("device", ToJson::to_json(device)), ("project", @help.nullable(project)), ("dry_run", ToJson::to_json(dry_run))], verb="restore")
     State(Status, device~, project~) =>
       @help.tagged("state", [("device", ToJson::to_json(device)), ("project", @help.nullable(project))], verb="status")
-    Undo(List, device~) =>
+    Undo(List(device~)) =>
       @help.tagged("undo", [("device", @help.nullable(device))], verb="list")
-    Undo(All(dry_run~), device~) =>
+    Undo(One(id~, dry_run~)) =>
+      @help.tagged("undo", [("id", ToJson::to_json(id)), ("dry_run", ToJson::to_json(dry_run))], verb="one")
+    Undo(All(device~, dry_run~)) =>
       @help.tagged("undo", [("device", @help.nullable(device)), ("dry_run", ToJson::to_json(dry_run))], verb="all")
     Disturb(condition~, device~, seconds~, permission~, project~, agreed~, dry_run~) =>
       @help.tagged("disturb", [("condition", ToJson::to_json(condition)), ("device", ToJson::to_json(device)), ("seconds", @help.nullable(seconds)), ("permission", @help.nullable(permission)), ("project", @help.nullable(project)), ("agreed", ToJson::to_json(agreed)), ("dry_run", ToJson::to_json(dry_run))])
@@ -275,9 +279,11 @@ pub impl @json.FromJson for Request with fn from_json(json, path) {
       State(Restore(dry_run=fields.or("dry_run", false)), device=fields.need("device"), project=fields.optional("project"))
     ("state", Some("status")) =>
       State(Status, device=fields.need("device"), project=fields.optional("project"))
-    ("undo", Some("list")) => Undo(List, device=fields.optional("device"))
+    ("undo", Some("list")) => Undo(List(device=fields.optional("device")))
+    ("undo", Some("one")) =>
+      Undo(One(id=fields.need("id"), dry_run=fields.or("dry_run", false)))
     ("undo", Some("all")) =>
-      Undo(All(dry_run=fields.or("dry_run", false)), device=fields.optional("device"))
+      Undo(All(device=fields.optional("device"), dry_run=fields.or("dry_run", false)))
     ("disturb", None) =>
       Disturb(condition=fields.need("condition"), device=fields.need("device"), seconds=fields.optional("seconds"), permission=fields.optional("permission"), project=fields.optional("project"), agreed=fields.or("agreed", false), dry_run=fields.or("dry_run", false))
     ("flow", Some("check")) =>

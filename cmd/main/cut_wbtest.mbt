@@ -11,10 +11,12 @@ let at_once : @semaphore.Semaphore = @semaphore.Semaphore(10)
 /// `args` is run on a bench that `ready` made, and killed at its next point
 /// by `tests/cut/Cut.pm`, with what runs on the device or, `only`, without;
 /// then `undo all` has to put the Mac back as `before` says, whatever was
-/// done of it. The last point is the one past the end: nothing is cut there.
+/// done of it. `again`, when given, checks before that what a second try
+/// makes of it. The last point is the one past the end: nothing is cut there.
 async fn every_point(
   args : (Bench) -> Array[String],
   ready~ : async (Bench) -> Unit,
+  again? : async (Bench) -> Unit,
   only~ : Bool = false,
   lanes~ : Int32,
 ) -> Int32 {
@@ -44,6 +46,9 @@ async fn every_point(
         let past = @fs.read_text(count).length() < at
         // A cut one answers nothing; one not cut ends well.
         assert_eq((at, past, json is Null), (at, code == 0, !past))
+        if again is Some(again) {
+          again(bench)
+        }
         let left = bench.did(["undo", "all"])
         assert_true(
           left is { "left": [], .. },

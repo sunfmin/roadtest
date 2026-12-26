@@ -406,6 +406,7 @@ async fn answer_next(world : World, project~ : String?) -> @core.Answer {
     // One a command is at work on is that command's.
     if !world.at_work(undo.owner) {
       ways.push(@plan.Way::{
+        id: undo.id,
         device: undo.device,
         what: undo.what,
         kept: undo.state is Kept,

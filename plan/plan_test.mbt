@@ -95,11 +95,17 @@ test "next answers open undos first, then retests, then the cases not tried, the
     device: "spare",
   }
   let half : @plan.Way = {
+    id: 4,
     device: "spare",
     what: "the network off",
     kept: false,
   }
-  let aside : @plan.Way = { device: "spare", what: "data aside", kept: true, }
+  let aside : @plan.Way = {
+    id: 3,
+    device: "spare",
+    what: "data aside",
+    kept: true,
+  }
   let need : @plan.Need = {
     area: Main,
     case_id: Some("open"),
@@ -125,7 +131,7 @@ test "next answers open undos first, then retests, then the cases not tried, the
     reported: false,
   }
   let command = (now : @plan.Now) => now.next("roadtest").command
-  assert_eq(command(all), Some("roadtest undo all --device spare"))
+  assert_eq(command(all), Some("roadtest undo one 4"))
   let now = { ..all, ways: [aside], }
   assert_eq(
     command(now),
@@ -228,8 +234,18 @@ test "a case sends to the topic of its area, and one with a flow says how to rec
 
 ///|
 test "next names what was left on purpose in every answer, until it is put back" {
-  let aside : @plan.Way = { device: "spare", what: "data aside", kept: true, }
-  let half : @plan.Way = { device: "other", what: "no network", kept: false, }
+  let aside : @plan.Way = {
+    id: 3,
+    device: "spare",
+    what: "data aside",
+    kept: true,
+  }
+  let half : @plan.Way = {
+    id: 4,
+    device: "other",
+    what: "no network",
+    kept: false,
+  }
   let known : @plan.Known = {
     id: 7,
     title: "t",

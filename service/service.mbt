@@ -65,7 +65,7 @@ async fn handle_in(
         answer_report(world, language~, project~, dry_run~)
       Device(verb) => answer_device(world, verb)
       Project(verb, project~) => answer_project(world, verb, project~)
-      Undo(verb, device~) => answer_undo(world, verb, device~)
+      Undo(verb) => answer_undo(world, verb)
       Changes(since~) => {
         let (changes, cursor) = store.changes(since)
         Changes(

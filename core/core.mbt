@@ -143,7 +143,7 @@ pub impl @help.Table for Refusal with fn help(self) {
     TierForbids =>
       "The device's tier does not allow it. Only the person whose device it is may raise its tier."
     UndoOpen =>
-      "The device is not as it was: a change to it has not been put back. `undo all` puts it back."
+      "The device is not as it was: a change to it has not been put back, or a later one rests on it. The fix names what puts it back."
     Unreachable => "The device does not answer."
     NotOnIphone =>
       "It is done on a Mac only: this version cannot do it on an iPhone."
@@ -227,7 +227,7 @@ pub(all) enum Answer {
   Compared(compared~ : String)
   /// `undo list`: the open undos, the next to be done first.
   Undos(undos~ : FixedArray[@journal.Undo], cursor~ : String)
-  /// `undo all`: the undos it did, and those still open.
+  /// `undo one`, `undo all`: the undos it did, and those still open.
   Undone(done~ : FixedArray[@journal.Undo], left~ : FixedArray[@journal.Undo])
   /// `app version`: the app on a device, JSON as text.
   AppShown(app~ : String)

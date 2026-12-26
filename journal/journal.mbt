@@ -210,7 +210,7 @@ pub fn refusal(
     return Some(
       (
         "`\{device}` is not as it was: an ended command left this halfway: \{undo.what}",
-        "run `\{binary} undo all --device \{device}`, then the command again",
+        "run `\{binary} undo one \{undo.id}`, then the command again",
       ),
     )
   }
