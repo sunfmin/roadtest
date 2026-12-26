@@ -16,7 +16,7 @@
 //             does: its answer and exit code when not the usual ones, and
 //             what changes, `reads` readings later
 //   patch     [{id, field, value}] sets a control's field, [{show}] and
-//             [{hide}] add and take a text, [{windows}] puts others in place
+//             [{hide}] add and take a text
 //
 // Its awkward ways, each seen on the real one:
 //   - a reading replaces the tokens of the one before, which are then stale
@@ -38,60 +38,38 @@
 //   - a picture is under `screenshot_png_b64` whatever its format
 
 ///|
-fn object(json : Json?) -> Map[String, Json] {
-  if json is Some(Object(object)) {
-    object
-  } else {
-    Map([])
-  }
+fn object(json : Json) -> Map[String, Json] {
+  guard json is Object(fields) else { return Map([]) }
+  fields
 }
 
 ///|
 fn list(json : Json?) -> Array[Json] {
-  if json is Some(Array(list)) {
-    list
-  } else {
-    []
-  }
+  guard json is Some(Array(items)) else { return [] }
+  items
 }
 
 ///|
 fn text(json : Json?) -> String {
-  if json is Some(String(text)) {
-    text
-  } else {
-    ""
-  }
+  guard json is Some(String(value)) else { return "" }
+  value
 }
 
 ///|
-fn number(json : Json?) -> Int32 {
-  if json is Some(Number(number, ..)) {
-    number.to_int()
-  } else {
-    0
-  }
-}
-
-///|
-/// A snapshot's name: `s` and eight hexadecimal digits.
-fn snapshot(serial : Int32) -> String {
-  "s" + serial.to_string(radix=16).pad_start(8, '0')
+fn number(json : Json?, fallback~ : Int32 = 0) -> Int32 {
+  guard json is Some(Number(value, ..)) else { return fallback }
+  value.to_int()
 }
 
 ///|
 /// Makes the changes of `patch` in the windows of `state`.
 fn change(state : Map[String, Json], patch : Array[Json]) -> Unit {
   for one in patch {
-    let one = object(Some(one))
-    if one.get("windows") is Some(windows) {
-      state["windows"] = windows
-      continue
-    }
+    let one = object(one)
     for window in list(state.get("windows")) {
-      let window = object(Some(window))
+      let window = object(window)
       for element in list(window.get("elements")) {
-        let element = object(Some(element))
+        let element = object(element)
         if one.get("id") is Some(String(id)) &&
           text(element.get("automation_id")) == id {
           element[text(one.get("field"))] = one.get("value").unwrap_or(null)
@@ -109,7 +87,7 @@ fn change(state : Map[String, Json], patch : Array[Json]) -> Unit {
       }
       if one.get("hide") is Some(String(hidden)) {
         window["observations"] = Json(
-          texts.filter(json => text(object(Some(json)).get("value")) != hidden),
+          texts.filter(json => text(object(json).get("value")) != hidden),
         )
       }
     }
@@ -132,7 +110,7 @@ fn enabled(state : Map[String, Json], element : Map[String, Json]) -> Bool {
 fn open_menu(state : Map[String, Json], parent : Map[String, Json]) -> Unit {
   let from = number(parent.get("element_index"))
   for window in list(state.get("windows")) {
-    let window = object(Some(window))
+    let window = object(window)
     let elements = list(window.get("elements"))
     let menu = from * 10
     elements.push({
@@ -143,7 +121,7 @@ fn open_menu(state : Map[String, Json], parent : Map[String, Json]) -> Unit {
       "opened": true,
     })
     for i, item in list(parent.get("menu")) {
-      let item = object(Some(item)).copy()
+      let item = object(item).copy()
       item["element_index"] = Json(menu + i + 1)
       item["parent_index"] = Json(menu)
       item["role"] = "AXMenuItem"
@@ -158,10 +136,10 @@ fn open_menu(state : Map[String, Json], parent : Map[String, Json]) -> Unit {
 /// Closes every open menu.
 fn close_menus(state : Map[String, Json]) -> Unit {
   for window in list(state.get("windows")) {
-    let window = object(Some(window))
+    let window = object(window)
     window["elements"] = Json(
       list(window.get("elements")).filter(json => {
-        !(object(Some(json)).get("opened") is Some(True))
+        !(json is { "opened": True, .. })
       }),
     )
   }
@@ -192,7 +170,7 @@ fn menu_refusal(
   let same = (json : Json) => {
     Json(text(Some(json)).replace_all(old="...", new="…"))
   }
-  let items = list(state.get("menus")).map(json => object(Some(json)))
+  let items = list(state.get("menus")).map(object)
   let wanted = path.map(same)
   for depth in 0..<path.length() {
     let above = wanted[:depth].to_owned()
@@ -252,14 +230,14 @@ fn menu_refusal(
 ///|
 /// The control a token names, `None` for one of an older reading.
 fn addressed(state : Map[String, Json], token : String) -> Map[String, Json]? {
-  guard token.find(":") is Some(colon) else { return None }
-  let index = token[colon + 1:].to_owned()
-  let taken = token[:colon].to_owned()
+  guard token.split_once(":") is Some((snapshot, position)) else { return None }
+  let taken = snapshot.to_owned()
+  let index = position.to_owned()
   for window in list(state.get("windows")) {
-    let window = object(Some(window))
+    let window = object(window)
     if text(window.get("snapshot")) == taken {
       for element in list(window.get("elements")) {
-        let element = object(Some(element))
+        let element = object(element)
         if number(element.get("element_index")).to_string() == index {
           return Some(element)
         }
@@ -285,19 +263,16 @@ fn rule(
   state : Map[String, Json],
   tool : String,
   on : String,
-) -> Map[String, Json]? {
+) -> Map[String, Json] {
   for json in list(state.get("rules")) {
-    let rule = object(Some(json))
-    let times = match rule.get("times") {
-      Some(Number(times, ..)) => times.to_int()
-      _ => 1000
-    }
+    let rule = object(json)
+    let times = number(rule.get("times"), fallback=1000)
     if text(rule.get("tool")) == tool && text(rule.get("on")) == on && times > 0 {
       rule["times"] = Json(times - 1)
-      return Some(rule)
+      return rule
     }
   }
-  None
+  Map([])
 }
 
 ///|
@@ -336,7 +311,7 @@ fn answer(
   let alive = list(state.get("apps"))
     .iter()
     .any(app => {
-      let app = object(Some(app))
+      let app = object(app)
       number(app.get("pid")) == pid && app.get("running") is Some(True)
     })
   if tool == "list_windows" {
@@ -346,7 +321,7 @@ fn answer(
         "current_space_id": 1,
         "windows": Json(
           windows.map(window => {
-            let window = object(Some(window))
+            let window = object(window)
             Json({
               "window_id": window.get("window_id").unwrap_or(0),
               "title": window.get("window_title").unwrap_or(""),
@@ -364,9 +339,10 @@ fn answer(
   if tool == "get_window_state" {
     let id = number(args.get("window_id"))
     let found = list(state.get("windows"))
-      .map(json => object(Some(json)))
-      .filter(window => number(window.get("window_id")) == id)
-    guard alive && found.get(0) is Some(window) else {
+      .iter()
+      .map(object)
+      .find_first(window => number(window.get("window_id")) == id)
+    guard alive && found is Some(window) else {
       return (
         {
           "code": "window_id_not_found",
@@ -390,10 +366,10 @@ fn answer(
     }
     let serial = number(state.get("serial")) + 1
     state["serial"] = Json(serial)
-    let taken = snapshot(serial)
+    let taken = "s" + serial.to_string(radix=16).pad_start(8, '0')
     window["snapshot"] = Json(taken)
     let elements = list(window.get("elements")).map(element => {
-      let element = object(Some(element)).copy()
+      let element = object(element).copy()
       element["element_token"] = Json(
         "\{taken}:\{number(element.get("element_index"))}",
       )
@@ -416,7 +392,7 @@ fn answer(
     // What an earlier act started comes due by the number of readings.
     let waiting : Array[Json] = []
     for json in list(state.get("pending")) {
-      let pending = object(Some(json))
+      let pending = object(json)
       let left = number(pending.get("reads")) - 1
       if left <= 0 {
         change(state, list(pending.get("patch")))
@@ -437,7 +413,7 @@ fn answer(
   let path = list(args.get("path"))
   let on = match control {
     Some(control) => text(control.get("automation_id"))
-    None => path.last().map_or("", title => text(Some(title)))
+    None => text(path.last())
   }
   if tool == "invoke_menu" && menu_refusal(state, path) is Some(refusal) {
     return refusal
@@ -490,7 +466,7 @@ fn answer(
       }
     }
   }
-  let rule = object(rule(state, tool, on).map(rule => Json(rule)))
+  let rule = rule(state, tool, on)
   if rule.get("answer") is Some(answer) {
     return (answer, number(rule.get("exit")))
   }
@@ -528,53 +504,49 @@ fn answer(
 
 ///|
 async fn main {
-  let args = @env.args()
+  let args = @env.args()[1:].to_owned()
   let dir = @env.get_env_var("CUA_STANDIN").unwrap_or(".")
-  // `permissions` of state.json, each granted that it does not name.
-  if args[1:].to_owned() == ["permissions", "status", "--json"] {
-    let state = object(Some(@json.parse(@fs.read_text("\{dir}/state.json"))))
-    let says : Map[String, Json] = {
-      "accessibility": Json::boolean(true),
-      "daemon_running": Json::boolean(true),
-      "screen_recording": Json::boolean(true),
-    }
-    for key, value in object(state.get("permissions")) {
-      says[key] = value
-    }
+  let log = async fn(call : Json) {
     @fs.write_text(
       "\{dir}/calls.jsonl",
-      Json({ "tool": Json("permissions status") }).stringify() + "\n",
+      call.stringify() + "\n",
       append=true,
       create_mode=OpenOrCreate,
     )
-    @stdio.stdout.write(@utf8.encode(Json(says).stringify(indent=2) + "\n"))
-    return
   }
-  guard args.length() == 3 && args[1] == "call" else {
-    @stdio.stderr.write(b"Unknown subcommand\n")
-    @env.exit(64)
-  }
-  let given = @json.parse(@utf8.decode(@stdio.stdin.read_all()))
-  let state = object(Some(@json.parse(@fs.read_text("\{dir}/state.json"))))
-  let (json, code) = answer(state, args[2], object(Some(given)))
-  let call : Json = {
-    "tool": Json(args[2]),
-    "args": given,
-    "argv": Json(args[1:].to_owned().map(arg => Json(arg))),
-  }
-  @fs.write_text(
-    "\{dir}/calls.jsonl",
-    call.stringify() + "\n",
-    append=true,
-    create_mode=OpenOrCreate,
-  )
-  // Two devices of a test may share it: neither reads it half written.
-  // `list_apps` changes nothing, and has no session to name a file by.
-  if args[2] != "list_apps" {
-    let session = text(object(Some(given)).get("session"))
-    let next = "\{dir}/state-\{session}.json"
-    @fs.write_text(next, Json(state).stringify(), create_mode=CreateOrTruncate)
-    @fs.rename(next, "\{dir}/state.json", replace=true)
+  let (json, code) : (Json, Int32) = match args {
+    ["permissions", "status", "--json"] => {
+      log({ "tool": "permissions status" })
+      let ready : Json = {
+        "accessibility": true,
+        "daemon_running": true,
+        "screen_recording": true,
+      }
+      (ready, 0)
+    }
+    ["call", tool] => {
+      let given = @json.parse(@utf8.decode(@stdio.stdin.read_all()))
+      let fields = object(given)
+      let state = object(@json.parse(@fs.read_text("\{dir}/state.json")))
+      let reply = answer(state, tool, fields)
+      log({ "tool": Json(tool), "args": given, "argv": Json(args) })
+      // Two devices may share it. Neither may read it half written.
+      if tool != "list_apps" {
+        let session = text(fields.get("session"))
+        let next = "\{dir}/state-\{session}.json"
+        @fs.write_text(
+          next,
+          Json(state).stringify(),
+          create_mode=CreateOrTruncate,
+        )
+        @fs.rename(next, "\{dir}/state.json", replace=true)
+      }
+      reply
+    }
+    _ => {
+      @stdio.stderr.write(b"Unknown subcommand\n")
+      @env.exit(64)
+    }
   }
   let out = if json is String(line) { line } else { json.stringify(indent=2) }
   @stdio.stdout.write(@utf8.encode(out + "\n"))
