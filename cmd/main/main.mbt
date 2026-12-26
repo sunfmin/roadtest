@@ -207,6 +207,7 @@ impl @help.Command for Command with fn help(self) {
           #|  "cases": [
           #|    {
           #|      "id": "first-open",
+          #|      "title": {"en": "The first start", "zh-Hans": "第一次打开"},
           #|      "area": "first_use",
           #|      "on": "both",
           #|      "situation": "no data on either side, the app just installed",
@@ -224,13 +225,13 @@ impl @help.Command for Command with fn help(self) {
           #|
           #|- `team`: the ten characters of the team that signs it; when it is there, `app install` refuses an app another team signed.
           #|- `kind`, `version`, `name`, `platform` (`mac` or `iphone`) and `bundle_id` are needed; so is `installed` on a Mac: `/Applications/<name>.app`, or under `~/Applications/`. An app that is a part of macOS, under `/System/Applications/`, can be tested but not installed or removed.
-          #|- `data` holds separate directories. The app's own directory must match its name or bundle identifier, for example `~/Library/Application Support/Example`, `~/Library/Caches/com.example.app` or `~/.example`. A subdirectory is enough. Check that no other app uses it before running `state aside`, which moves it whole. For `defaults`, give the app's bundle identifier once or leave the list empty.
+          #|- `data` holds separate directories. The app's own directory must match its name or bundle identifier, for example `~/Library/Application Support/Example`, `~/Library/Caches/com.example.app` or `~/.example`. A subdirectory is enough. Check that no other app uses it before running `state aside`, which moves it whole. For `defaults`, give the app's bundle identifier once or leave the list empty. The settings of an app of Apple's (`com.apple.…`) are never moved: for one, leave it empty.
           #|- `status`: the program that answers the app's status, and its arguments. Left out, the app is judged by its windows alone, and the run says so.
           #|- `far_side`: `true` for an app that works between two devices; `false` when left out.
           #|- `users_have`: the versions users have, which it is upgraded from.
-          #|- `cases`: each with an `id` of letters, digits, `-`, `_` and `.`, its `area`, where it is played (`on`, `device` when left out), its `situation` and what is `expected`. One that does not apply says why in `does_not_apply`, and that is in the report; it may be of any area and side, also for an app without a far side.
+          #|- `cases`: each with an `id` of letters, digits, `-`, `_` and `.`, a `title`, its `area`, where it is played (`on`, `device` when left out), its `situation` and what is `expected`. One that does not apply says why in `does_not_apply`, and that is in the report; it may be of any area and side, also for an app without a far side. `title` says what it tests, a short text by language tag, for the person who reads the report: "The first start", never the situation. Without one the report has the `id`, its dashes as spaces.
           #|- `figures`: numbers to measure from the status, beside `launch`, `cpu` and `memory`: a `name`, its `path` in the status's JSON (names or indexes joined by dots), its `unit`, whether `lower` or `higher` is `better`, where it is read (`on`), and `per_second` for a counter, whose increase a second is the figure. `line`: `false` for a number that has nothing to do with the network, such as pages drawn; left out, it counts as one of the app's line, which any screen sharing session can change (`roadtest measure --help`). `title` and `unit_words` are what the report calls it and its unit, each a text by language tag; where the report's language has none, it shows `name` or `unit`. The report is written in `en` and `zh-Hans`.
-          #|- `floors`: limits on figures, whatever the last release did: `at_least`, `at_most` or both, whole numbers.
+          #|- `floors`: limits on figures, whatever the last release did: `at_least`, `at_most` or both, whole numbers in the figure's own unit. The report shows each beside its figure, both in one unit, so no case has to say the number again.
           #|
           #|The areas:
           #|
@@ -287,9 +288,10 @@ impl @help.Command for Command with fn help(self) {
           #|
           #|## Answers
           #|
-          #|- `start`: `{"run": {"id", "kind", "version", "device", "far", "project", "started_at", "ended_at", "build", "far_build", "end_build"}, "changed": true, "undo": null, "irreversible": "…"}`.
+          #|- `start`: `{"run": {"id", "kind", "version", "device", "far", "project", "started_at", "ended_at", "build", "far_build", "end_build", "systems"}, "changed": true, "undo": null, "irreversible": "…"}`.
           #|- `show`: `{"run": {…, "verdict", "reasons": [{"reason", "count"}], "cases": [{"case", "area", "outcome", "why", "finding"}]}}`; `case` is `null` for an area without one.
           #|- `end`: what `show` answers, with `"release"`, the file written, `null` for a quick run, and `"evidence_removed"`, how many pieces, beside `"changed"`.
+          #|- `systems` has the kind and the macOS of the `device` and of the `far` side as the run began, for the report: `{"kind", "macos"}`, or `null` where it could not be read.
           #|- A build is `{"version", "build", "signature"}`. `far_build` and `end_build` may also be `{"installed": false}`, or `{"unread": "<why>"}`.
           #|
           #|`start` is refused `run_open` while a run is open; `end` is refused `no_run` when none is.
@@ -356,7 +358,7 @@ impl @help.Command for Command with fn help(self) {
           #|
           #|A failed case leaves a finding. It is recorded without one too, since what failed must not wait for the writing: `next` in the answer then says how to add the finding and name it here in `--finding`, and `roadtest next` asks for it until it is named. `next` is `null` otherwise.
           #|
-          #|Answers `{"result": {"run", "case", "outcome", "why", "finding", "at", "build", "far_build"}, "uncounted": "<why>" | null, "next": "<what to do>" | null, "changed": true, "undo": […]}`: `undo` records what was there before, and is `null`, with `irreversible` saying why, for the first word on a case. It is refused `no_run` without an open run, and `not_there` for a case the project does not have.
+          #|Answers `{"result": {"run", "case", "outcome", "why", "finding", "evidence", "at", "build", "far_build"}, "uncounted": "<why>" | null, "next": "<what to do>" | null, "changed": true, "undo": […]}`: `undo` records what was there before, and is `null`, with `irreversible` saying why, for the first word on a case. It is refused `no_run` without an open run, and `not_there` for a case the project does not have.
         ),
         args=[
           @help.Arg::positional("case", help="The case, by its id.", field=Text),
@@ -375,6 +377,12 @@ impl @help.Command for Command with fn help(self) {
           @help.Arg::option(
             "finding",
             help="The finding a failed case left.",
+            value_name="ID",
+            field=Optional(Whole),
+          ),
+          @help.Arg::option(
+            "evidence",
+            help="The `id` of evidence of this run that shows it. The report has one small picture of it beside a passed case.",
             value_name="ID",
             field=Optional(Whole),
           ),
@@ -559,13 +567,25 @@ impl @help.Command for Command with fn help(self) {
           #|{const:flow_example}
           #|```
           #|
-          #|One act a line, and under it one or more lines `then CHECK`: an act with none is refused before anything is played. A `#` begins a comment. A word with a space goes in double quotes, with `\"`, `\\` and `\n` inside. `NAME` is a control's identifier or, when none has it, its label: `controls` in what `roadtest evidence take` answers lists them.
+          #|One act a line, and under it one or more lines `then CHECK`: an act with none is refused before anything is played. A `#` begins a comment. A word with a space goes in double quotes, with `\"`, `\\` and `\n` inside. `NAME` is a control's identifier or, when none has it, its label: `controls` in what `roadtest evidence take` answers lists them, each with what it is and the acts it takes. A field that has neither goes by its kind, as `"search field"`.
           #|
           #|- Acts: `press NAME`, `press-first NAME NAME…` (the first of them that is there), `pick NAME CHOICE` (of a list), `set NAME VALUE` (a field or slider, whatever it held), `type NAME TEXT` (added where the cursor is), `type-secret NAME` (the device's password, from its `--password-command`, into a password field only), `key cmd+shift+s` with `in NAME` when it is for one control, `menu TITLE TITLE…` (an item of the app's menus in the menu bar, by the titles down to it), `status-item TITLE…` (the app's icon at the right of the menu bar: an item of its menu or, with no title, the icon itself), and `wait-until CHECK`, which only waits.
           #|- Checks: `value NAME VALUE` (a switch is `on` or `off`), `see TEXT`, `gone TEXT`, `usable NAME`, `unusable NAME`, `status FIELD VALUE` (a field of the app's status, as `link.state` or `links.0.state`). `far` before one reads it on the far side.
           #|- `see` wants one whole text, since "Not connected" holds "connected"; `…` at its start or end lets the rest be anything. `gone` wants the text in no text at all, not even as a part.
           #|- `within 800ms`, `10s` or `2m` at the end of a line is its limit, {const:flow_usual} ms when not given: for an act, until its control is there and usable; for a check, from the moment the act was sent. Waiting for a person to leave the device alone is no part of it.
           #|- Some apps keep a value in the control's identifier, as `Display;value:7+`: `value Display "7+"` reads it. `see` does not, since no window shows it; the text shown may be written otherwise, as `7 +`.
+          #|
+          #|## Text into a field
+          #|
+          #|`set` writes into a field at once, whatever it held, and `type` types where its cursor is: a field that selects its text when it gets the keyboard, as many do, has it replaced. Both leave the app behind. Read it back with `value`, and what the app made of it with `see`. A search field of a toolbar often has no name, and the `Search` beside it is a button in it:
+          #|
+          #|```text
+          #|set "search field" pear
+          #|  then value "search field" pear
+          #|  then see "Pear, a fruit"
+          #|```
+          #|
+          #|An app that acts only once the text is confirmed wants a `key return in "search field"` after it. When the driver refuses both, press the app's own shortcut for the field with `key`, then one `key` for each letter.
           #|
           #|## Begin from a known place
           #|
@@ -582,15 +602,15 @@ impl @help.Command for Command with fn help(self) {
           #|
           #|## The answer
           #|
-          #|`outcome` is `passed`, `failed` or `untested`, and `steps` has each step with its outcome and its time in ms. The first that does not pass ends the flow; those after it are `not_played`. A step that passed with a `note` wanted what was so already.
+          #|`outcome` is `passed`, `failed` or `untested`, and `steps` has each step with its outcome and its time in ms. The first that does not pass ends the flow; those after it are `not_played`. A step that passed with a `note` wanted what was so already before its act, which may then have done nothing; `proves_little` counts these. A flow with acts of which every step is one, and whose waits found all so at once, is `untested`: give a step a check that only its act can make so.
           #|
           #|A flow that failed exits {const:flow_failed}, `flow_failed`; one that is untested {const:flow_untested}, `flow_untested`. The answer then has `error` and `faults` too, as a refusal has, beside the steps.
           #|
-          #|A step has `waited_for_idle_ms` when it waited for the person to leave the device alone, which its `ms` holds, and `took_front` when it took the front.
+          #|A step's `ms` is the sum of four: `looking_ms`, reading the windows for the control before the act; `act_ms`, the driver carrying the act out; `waited_for_idle_ms`, waiting for the person to leave the device alone; and `result_ms`, from the act until the checks were so. It has `took_front` when it took the front.
           #|
           #|A failed step says `likelier` first, and `because`. It is `script` until something speaks for the app: `app` when this very flow, unchanged, passed before in this store, or when the app's status and its window, asked for the same in one step, contradict each other; `unknown` where nothing speaks for either, as when the driver failed or the result came late. Then `failure` and what was `seen`, a failed check always with the texts or controls nearest to what it wanted:
           #|
-          #|- `not_found`, `found_twice`, `disabled`, `covered` (a dialog nobody answered lies over it), `not_secure` (a secret for a field that shows it) and `refused` (by the driver): the act was not sent.
+          #|- `not_found`, `found_twice`, `disabled`, `covered` (a dialog nobody answered lies over it), `not_secure` (a secret for a field that shows it), `wrong_kind` (text for a button; `seen` names what takes it) and `refused` (by the driver, whose own words are in `seen`, but for a password's): the act was not carried out.
           #|- `out_of_reach`: the driver has no way to a menu or a status item while the app shows no window, as many apps of the menu bar do. It says nothing of the app: open a window first, or let a person do that step.
           #|- `not_so`: it was sent, and what must then be true was not in its time. `no_status`: the project's status command failed. `not_running`: the app is not.
           #|
@@ -623,7 +643,7 @@ impl @help.Command for Command with fn help(self) {
           #|Takes a quick series of pictures, and the app's status, from every device of a case.
           #|`flow play` does it itself at a failure; use this for what you saw by hand, at the moment you saw it. A finding needs the paths it answers.
           #|
-          #|For each device it answers `pictures`, their paths on this host, `texts`, every text the windows showed, `controls`, the name `roadtest flow` calls each control by, and `status`, or `no_status` with the reason. `build` is the app that was there. `without` says why pictures are missing: none is taken while a window has a password field.
+          #|For each device it answers `pictures`, their paths on this host, `texts`, every text the windows showed, `controls`, each with the `name` that `roadtest flow` calls it by, its `kind`, and the `acts` it takes, none for what is only read, and `status`, or `no_status` with the reason. `build` is the app that was there. `without` says why pictures are missing: none is taken while a window has a password field.
           #|
           #|Pictures show a real Mac. They stay in the data directory beside the store: copy none into a repository.
         ),
@@ -651,7 +671,7 @@ impl @help.Command for Command with fn help(self) {
           #|Measures the app on the open run's devices, with the bare line beside it, and compares it with the last release.
           #|Read [how to read figures](help:figures) before you believe one.
           #|
-          #|A repeat takes CPU from the change in CPU time of every process, and resident memory at the end. Launch is the time to the first window, measured only when the app was closed on a free Mac. An app already running stays running.
+          #|A repeat takes CPU from the change in CPU time of every process, and resident memory at the end. Launch is the time to the first window, measured only when the app was closed on a `free` Mac: no other tier allows opening and closing it, so quitting it there does not help. An app already running stays running.
           #|
           #|The built-in figures are `launch` (ms), `cpu` (%) and `memory` (KiB). The far side's start with `far.`. CPU across several cores can exceed 100%.
           #|
@@ -665,7 +685,7 @@ impl @help.Command for Command with fn help(self) {
           #|
           #|The tool never ends a session. Close only what you started for this test and let your transfers finish. Ask the owner about anything else. A figure an observer can have changed is `observed`, compares as `not_comparable` and cannot give a verdict of `ready`; the answer's own `observed` says whether any is. The release keeps these marks alone. The observers are named in the answer and in the report, and their names stay on the host.
           #|
-          #|`take` answers the `figures` with their samples, median, spread and margin. `windows` holds the processes. `without` says what could not be measured and why. When `too_short` is true, see each figure's `margin_reason`. Repeat the take with enough time for at least three readings together. `uncounted` says why the figures do not count, when `build` is not the run's: the newest that count are compared.
+          #|`take` answers the `figures` with their samples, median, spread and margin. `windows` holds the processes. `without` says what could not be measured and why. When nothing could be measured, `reason` says so and why. When `too_short` is true, see each figure's `margin_reason`. Repeat the take with enough time for at least three readings together. `uncounted` says why the figures do not count, when `build` is not the run's: the newest that count are compared.
           #|
           #|`compare` compares the last take with the last release in `roadtest/releases/`. Each version needs at least three repeats. The margin is the greater of their spreads from least to greatest. A floor holds even without a margin. The devices must be the same. The bare line, taken in the same minute, must be of the same kind, with ping p50, p95 and SSH speed each within a fifth of the smaller reading. Each comparison says `better`, `same`, `worse` or `not_comparable` and why. A median within the margin is `same`. See `under_floor` separately.
         ),
@@ -877,13 +897,13 @@ fn commands() -> @help.Help[Command] {
     text=(
       #|Tests an installed macOS or iOS app on real devices before a release, for an agent: it installs, plays the app's flows, puts a device in trouble on purpose, reads the result where it shows, measures, puts everything back, and says whether the version is ready.
       #|
-      #|It keeps its data in its own SQLite store, `$XDG_DATA_HOME/roadtest/roadtest.db` (`~/.local/share` when unset), or `--db`, or `ROADTEST_DB`; opening it migrates it. Every write is one `BEGIN IMMEDIATE` transaction. With `--dry-run` every command that takes it answers one way, `{"dry_run": true, "written": false, "would": {…}}`: nothing was written or changed, `would` is what it would have answered, and a number in it is given to nothing yet. A read answers the store's cursor, which `roadtest changes --since` follows on from.
+      #|It keeps its data in its own SQLite store, `$XDG_DATA_HOME/roadtest/roadtest.db` (`~/.local/share` when unset), or `--db`, or `ROADTEST_DB`; opening it migrates it. Every write is one `BEGIN IMMEDIATE` transaction. With `--dry-run` every command that takes it answers one way, `{"dry_run": true, "written": false, "needs_yes": "…" | null, "would": {…}}`: nothing was written or changed, `needs_yes` is what the person has to be asked before, `would` is what it would have answered, and a number in it is given to nothing yet. A read answers the store's cursor, which `roadtest changes --since` follows on from.
       #|
       #|Every command answers in words on stdout, to be read as they are; with `--json`, one JSON object, for a program. Each command's page gives its answer as that object, whose fields its words hold too. A refusal in words is an `error:` and a `fix:` line for each fault; with `--json` it is `{"error": "…", "faults": [{"code": "…", "message": "…", "fix": "…"}]}`. Its exit code, the same either way, is the first fault's; each code is one of:
       #|
       #|{table:refusal}
       #|
-      #|Two of them are no refusal: `flow play` and `flow record` exit {const:flow_failed} (`flow_failed`) when the flow failed and {const:flow_untested} (`flow_untested`) when it could not be tried to its end, with their whole answer beside `error` and `faults`.
+      #|Two of them are no refusal: `flow play` and `flow record` exit {const:flow_failed} (`flow_failed`) when the flow failed and {const:flow_untested} (`flow_untested`) when it could not be tried to its end or none of its checks proves anything, with their whole answer beside `error` and `faults`.
       #|
       #|What a program reads is JSON without the flag too: the commands `--json` names below.
       #|

@@ -45,7 +45,11 @@ fn control(
       0
     },
     "enabled": Json(enabled),
-    "actions": ["AXPress"],
+    "actions": if role == "AXTextField" {
+      ["AXConfirm"]
+    } else {
+      ["AXPress"]
+    },
     "value": value.unwrap_or(null),
   }
 }
@@ -164,6 +168,7 @@ fn Bench::side(
     patience,
     waited: 0,
     fronted: false,
+    acted: 0,
   }
 }
 
@@ -835,5 +840,104 @@ async test "a flow begins from a known place whatever the app was left in: press
       assert_eq(came(play(flow, bench.side(), None, nothing)), ["passed"])
       assert_eq(bench.count("click"), 1)
     }
+  })
+}
+
+///|
+async test "the driver's own words are in the refusal, whatever form they come in, and never those that may repeat a password" {
+  on_benches((root, store) => {
+    let bench = a_mac(
+      root,
+      "a",
+      store,
+      windows=[
+        sample(more=[
+          control(3, "AXTextField", "words"),
+          control(4, "AXTextField", "password", subrole="AXSecureTextField"),
+        ]),
+      ],
+      rules=[
+        {
+          "tool": "set_value",
+          "on": "words",
+          "exit": 1,
+          "answer": "set_value failed: AXUIElementSetAttributeValue(AXValue) failed with error -25205",
+        },
+        {
+          "tool": "type_text",
+          "on": "words",
+          "exit": 1,
+          "answer": {
+            "code": "target_focus_unconfirmed",
+            "effect": "refused",
+            "hint": "The window did not confirm keyboard focus.",
+            "message": "the addressed element did not acquire keyboard focus",
+          },
+        },
+        {
+          "tool": "type_text",
+          "on": "password",
+          "exit": 1,
+          "answer": "type_text failed: hunter2",
+        },
+      ],
+    )
+    @fs.write_text("\{bench.dir}/secret", "hunter2\n")
+    let one : async (String) -> (String, String) = act => {
+      let played = play(
+        steps_of("\{act} within 200ms\n  then see x\n"),
+        bench.side(password="cat \"$CUA_STANDIN/secret\""),
+        None,
+        nothing,
+      )
+      guard short_of_passing("words", played) is Some(fault) else {
+        fail("it passed")
+      }
+      (fault.message, fault.fix)
+    }
+    let (message, fix) = one("set words apple")
+    assert_true(message.contains("failed with error -25205"), msg=message)
+    assert_true(fix.contains("`type`"), msg=fix)
+    let (message, fix) = one("type words apple")
+    assert_true(message.contains("did not acquire keyboard focus"), msg=message)
+    assert_true(message.contains("nothing was typed"), msg=message)
+    assert_true(fix.contains("`set`"), msg=fix)
+    let (message, fix) = one("type-secret password")
+    assert_false((message + fix).contains("hunter2"))
+    assert_true(message.contains("may repeat the password"), msg=message)
+  })
+}
+
+///|
+async test "a step's time is told apart: looking, the driver's act, the wait for idle and the wait for the result" {
+  on_benches((root, store) => {
+    let bench = a_mac(root, "a", store, rules=needs_front)
+    @fs.write_text("\{bench.dir}/idle.first", "1000000")
+    let played = play(
+      steps_of("press connect\n  then see Up\nkey a\n  then see Up\n"),
+      bench.side(tier=Own, patience=60000),
+      None,
+      nothing,
+    )
+    let act_and_idle : (Played) -> (Double, Double) raise = played => {
+      guard played.json()
+        is Object(
+          {
+            "ms": Number(ms, ..),
+            "looking_ms": Number(looking, ..),
+            "act_ms": Number(act, ..),
+            "waited_for_idle_ms": Number(idle, ..),
+            "result_ms": Number(result, ..),
+            ..
+          },
+        ) else {
+        fail(played.json().stringify())
+      }
+      assert_eq(looking + act + idle + result, ms)
+      assert_true(looking > 0 && act > 0 && result > 0)
+      (act, idle)
+    }
+    assert_true(act_and_idle(played[0]).1 >= 900)
+    assert_eq(act_and_idle(played[1]).1, 0)
   })
 }

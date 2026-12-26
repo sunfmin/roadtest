@@ -64,6 +64,7 @@ pub(all) struct Control {
   token : String
   window : Int32
   role : String
+  kind : String
   id : String
   names : FixedArray[String]
   value : String?
@@ -100,6 +101,7 @@ pub(all) enum Failure {
   Disabled
   Covered
   NotSecure
+  WrongKind
   Refused
   NotSo
   NotRunning
@@ -153,6 +155,7 @@ pub(all) enum Need {
   ToPick
   ToSet
   ToType
+  ToKey
   ToRead
   ToUse
 }
@@ -177,7 +180,6 @@ pub(all) struct Screen {
   dialog : String?
   whole : Bool
 }
-pub fn Screen::control_names(Self) -> Array[String]
 pub fn Screen::differs(Self, Self) -> Bool
 pub fn Screen::find(Self, String, Need) -> Found
 pub fn Screen::first(Self, FixedArray[String], Need) -> Found
@@ -187,6 +189,7 @@ pub fn Screen::may_be_pictured(Self) -> Bool
 pub fn Screen::read(Array[Reading]) -> Self
 pub fn Screen::status_item(Self) -> FoundEntry
 pub fn Screen::texts(Self) -> Array[String]
+pub fn Screen::usables(Self) -> Array[Usable]
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Seen {
@@ -210,6 +213,13 @@ pub(all) struct Step {
   act : Act
   limit : Limit
   expects : FixedArray[Expect]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Usable {
+  name : String
+  kind : String
+  acts : FixedArray[String]
 }
 
 // Type aliases

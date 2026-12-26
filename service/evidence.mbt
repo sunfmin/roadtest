@@ -12,8 +12,8 @@ priv struct Taken {
   without : String?
   /// Every text the windows showed, none of a field that hides its own.
   texts : Array[String]
-  /// The name a flow calls each control of the windows by.
-  controls : Array[String]
+  /// What a flow calls each control of the windows, and what it takes.
+  controls : Array[@flow.Usable]
   /// The app's status, JSON as text, or why it could not be read.
   status : Result[String, String]
 }
@@ -61,7 +61,7 @@ async fn take_one(
 ) -> Taken {
   let pictures = []
   let texts = []
-  let controls = []
+  let controls : Array[@flow.Usable] = []
   let mut without : String? = None
   try {
     match cua.pid(app.bundle_id) {
@@ -75,9 +75,9 @@ async fn take_one(
               texts.push(text)
             }
           }
-          for name in screen.control_names() {
-            if !controls.contains(name) {
-              controls.push(name)
+          for one in screen.usables() {
+            if !controls.contains(one) {
+              controls.push(one)
             }
           }
           if !screen.may_be_pictured() {
@@ -133,7 +133,15 @@ fn Taken::json(self : Taken) -> Json {
     "pictures": Json(self.pictures.map(path => Json(path))),
     "without": @help.nullable(self.without),
     "texts": Json(self.texts.map(text => Json(text))),
-    "controls": Json(self.controls.map(name => Json(name))),
+    "controls": Json(
+      self.controls.map(one => {
+        Json({
+          "name": Json(one.name),
+          "kind": Json(one.kind),
+          "acts": Json(one.acts.iter().map(act => Json(act)).collect()),
+        })
+      }),
+    ),
     "status": status,
     "no_status": @help.nullable(no_status),
   }

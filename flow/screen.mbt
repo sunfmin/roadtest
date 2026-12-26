@@ -8,6 +8,8 @@ pub(all) struct Control {
   /// The window it is in.
   window : Int32
   role : String
+  /// What it is, in the words a person has for it.
+  kind : String
   /// Its identifier, empty when it has none.
   id : String
   /// Every name it goes by: its label, its title, its description.
@@ -122,6 +124,54 @@ fn names_of(element : Map[String, Json]) -> FixedArray[String] {
     }
   }
   FixedArray::from_array(names)
+}
+
+///|
+/// What a control is, in words. A role without one is told as the system
+/// writes it, `AX` left out.
+fn kind_of(role : String, subrole : String, secure : Bool) -> String {
+  if secure {
+    return "password field"
+  }
+  match (role, subrole) {
+    (_, "AXSearchField") => "search field"
+    ("AXTextField", _) => "text field"
+    ("AXTextArea", _) => "text area"
+    ("AXComboBox", _) => "combo box"
+    ("AXButton", _) => "button"
+    ("AXPopUpButton", _) => "pop-up list"
+    ("AXMenuButton", _) => "menu button"
+    ("AXCheckBox", _) => "checkbox"
+    ("AXSwitch", _) => "switch"
+    ("AXRadioButton", _) => "radio button"
+    ("AXRadioGroup", _) => "radio group"
+    ("AXSlider", _) => "slider"
+    ("AXLink", _) => "link"
+    ("AXStaticText" | "AXHeading", _) => "text"
+    ("AXImage", _) => "picture"
+    _ => role.strip_prefix("AX").map(rest => rest.to_owned()).unwrap_or(role)
+  }
+}
+
+///|
+/// The name of its kind, for a control that has none of its own: no
+/// identifier, and no label but the value it holds, which changes. Only what
+/// a person puts a value into is called so.
+fn Control::by_kind(self : Control) -> String? {
+  let own = self.id != "" ||
+    self.names.iter().any(name => self.value != Some(name))
+  let holds = self.secure ||
+    self.role
+    is ("AXTextField"
+    | "AXTextArea"
+    | "AXComboBox"
+    | "AXPopUpButton"
+    | "AXSlider")
+  if !own && holds {
+    Some(self.kind)
+  } else {
+    None
+  }
 }
 
 ///|
@@ -278,6 +328,7 @@ pub fn Screen::read(readings : Array[Reading]) -> Screen {
         },
         window: reading.window,
         role,
+        kind: kind_of(role, text(element, "subrole").unwrap_or(""), secure),
         id,
         names: names_of(element),
         value,
@@ -341,10 +392,22 @@ pub fn Screen::texts(self : Screen) -> Array[String] {
 }
 
 ///|
-/// The name a flow calls each control by, each once, in their order: its
-/// identifier or, when it has none, its label.
-pub fn Screen::control_names(self : Screen) -> Array[String] {
-  let out : Array[String] = []
+/// A control as a flow can use it.
+#derive(Eq, Debug)
+pub(all) struct Usable {
+  /// Its identifier or, when it has none, its label; its kind when it has
+  /// neither.
+  name : String
+  kind : String
+  /// The acts it takes, as a flow writes them; none for what is only read.
+  acts : FixedArray[String]
+}
+
+///|
+/// What a flow calls each control, what it is and what it takes, each once,
+/// in their order.
+pub fn Screen::usables(self : Screen) -> Array[Usable] {
+  let out : Array[Usable] = []
   for control in self.controls {
     if control.token == "" || control.role is ("AXWindow" | "AXSheet") {
       continue
@@ -352,10 +415,11 @@ pub fn Screen::control_names(self : Screen) -> Array[String] {
     let name = if control.id != "" {
       control.id
     } else {
-      control.names.get(0).unwrap_or("")
+      control.by_kind().unwrap_or(control.names.get(0).unwrap_or(""))
     }
-    if name != "" && !out.contains(name) {
-      out.push(name)
+    let one = { name, kind: control.kind, acts: acts_of(control), }
+    if name != "" && !out.contains(one) {
+      out.push(one)
     }
   }
   out

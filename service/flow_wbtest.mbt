@@ -302,3 +302,69 @@ async test "record adds to a flow that is there and changes nothing of it, also 
     assert_eq(mac.count("click"), 0)
   })
 }
+
+///|
+async test "a flow in which no check proves anything is untested, never passed" {
+  on_benches((root, store) => {
+    let mac = a_mac(root, "a", store, rules=[
+      { "tool": "click", "on": "connect", "patch": [{ "show": "Up" }] },
+    ])
+    let dir = a_project(root, mac, "")
+    let one : async (String) -> (Int32, Json, Json) = text => {
+      @fs.write_text(
+        "\{dir}/\{flows_path}/connect.flow",
+        text,
+        create_mode=CreateOrTruncate,
+      )
+      let answer = mac.plays(dir)
+      guard ToJson::to_json(answer)
+        is Object({ "outcome": outcome, "proves_little"? : little, .. }) else {
+        fail("not played")
+      }
+      (answer.exit_code().get(), outcome, little.unwrap_or(null))
+    }
+    // What was so before each act: the act may have done nothing.
+    let idle = "press quality\n  then see connect\nkey a\n  then see connect\n"
+    assert_eq(one(idle), (27, "untested", 2))
+    let rows = store.read(tx => tx.query("SELECT flow FROM flows_passed", []))
+    assert_eq(rows.length(), 0)
+    // A look that finds it so at once adds nothing to it.
+    assert_eq(one(idle + "wait-until see connect\n"), (27, "untested", 2))
+    // One check that turned true is enough, and the others are counted.
+    assert_eq(one(idle + "press connect\n  then see Up\n"), (0, "passed", 2))
+    // A flow that only looks has no act that could have done nothing.
+    assert_eq(one("wait-until see connect\n"), (0, "passed", 0))
+  })
+}
+
+///|
+async test "each control is listed with what it is and the acts it takes" {
+  on_benches((root, store) => {
+    let bench = a_mac(root, "a", store, windows=[
+      sample(more=[
+        control(3, "AXTextField", "", subrole="AXSearchField"),
+        control(4, "AXTextField", "password", subrole="AXSecureTextField"),
+      ]),
+    ])
+    let side = bench.side()
+    let taken = take([(side.device, side.cua)], side.app, 1, "\{root}/taken")
+    guard taken[0].json() is Object({ "controls": controls, .. }) else {
+      fail("no controls")
+    }
+    let expected : Json = [
+      { "name": "connect", "kind": "button", "acts": ["press"] },
+      { "name": "quality", "kind": "pop-up list", "acts": ["press", "pick"] },
+      {
+        "name": "search field",
+        "kind": "search field",
+        "acts": ["set", "type", "key"],
+      },
+      {
+        "name": "password",
+        "kind": "password field",
+        "acts": ["type-secret", "key"],
+      },
+    ]
+    assert_eq(controls, expected)
+  })
+}

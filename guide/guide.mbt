@@ -78,7 +78,7 @@ fn Guide::text(self : Guide) -> String {
         #|
         #|No command opens the app for you: open it as its user would, or with `open -g -a <App>`, which leaves the front to the person.
         #|
-        #|Make a flow of each main case once you have done it by hand: `controls` in what `roadtest evidence take` answers has the names, and `roadtest flow record` keeps only steps that passed. The first full run has no release to compare its figures with; it is held to the floors alone.
+        #|Make a flow of each main case once you have done it by hand: `controls` in what `roadtest evidence take` answers has the names and the acts each takes, and `roadtest flow record` keeps only steps that passed. The first full run has no release to compare its figures with; it is held to the floors alone.
         #|
         #|Read [what never to do without asking](help:ask-first) before you touch a device.
       )
@@ -195,6 +195,7 @@ fn Guide::text(self : Guide) -> String {
         #|
         #|Read `likelier` and `because` of the failed step, and `seen`, which has what is nearest to what was wanted; then look at every picture of the series. `likelier` is `script` until something speaks for the app, so a flow that never passed is doubted first. The usual mistakes:
         #|
+        #|- The name is another control's: `Search` is often the button in the search field, and takes no text. `controls` of `roadtest evidence take` says what each is.
         #|- The press was never taken: a dialog lay over the control, it was disabled, or two controls have that name.
         #|- The app was on another page, left there by the test before. A flow begins by going to its own place.
         #|- The clock was started before the thing was done, or the state read while it was still changing.
@@ -206,7 +207,7 @@ fn Guide::text(self : Guide) -> String {
         #|
         #|Then do it once by hand, from a clean start, and read the result from a second place: the window against the status, this side against the far side. Seen again, it is the app's: [write the finding](help:write-finding). Not seen again, play it ten times or more and count.
         #|
-        #|Doubt a success the same way. A flow that has never failed may be unable to: break what it checks once, and see it fail.
+        #|Doubt a success the same way. A step whose check was so before its act proves little, and a flow of only such steps is `untested`. A flow that has never failed may be unable to: break what it checks once, and see it fail.
         #|
         #|When it was the script, mend the flow and play it again. Never loosen what is expected to make it pass. When you had called it a finding already, take it back with `roadtest finding withdraw`, and correct what you told anybody.
       )

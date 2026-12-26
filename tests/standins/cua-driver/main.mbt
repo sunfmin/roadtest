@@ -35,6 +35,8 @@
 //     is no JSON
 //   - a choice in an open menu is "sent" whether or not the menu took it; a
 //     rule with `stuck` leaves it open
+//   - a value set on what takes none, as a button, fails with a plain line
+//     and no JSON; a rule's `answer` that is a string is such a line
 //   - a picture is under `screenshot_png_b64` whatever its format
 
 ///|

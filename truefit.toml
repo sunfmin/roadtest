@@ -196,9 +196,17 @@ source = "docs/adr/0005-a-step-passes-by-its-result.md:8"
 check = ["test a flow with an act and no expected result is refused before it is played, every fault at once"]
 
 [[promise]]
+name = "proves-nothing-is-untested"
+says = "A flow in which no check proves anything is untested, never passed"
+source = "docs/adr/0005-a-step-passes-by-its-result.md:9"
+check = ["test a flow in which no check proves anything is untested, never passed"]
+why = "one flow is played by one command, a step after the other"
+why_forever = true
+
+[[promise]]
 name = "evidence-at-once"
 says = "On a failure the evidence is taken at once, a series and not one picture"
-source = "docs/adr/0005-a-step-passes-by-its-result.md:9"
+source = "docs/adr/0005-a-step-passes-by-its-result.md:10"
 check = ["test on a failure the evidence is taken at once, a series and not one picture"]
 why = "one flow is played by one command, a step after the other"
 why_forever = true
@@ -206,7 +214,7 @@ why_forever = true
 [[promise]]
 name = "likelier-cause-first"
 says = "A failure says first whether the script or the app is the likelier cause."
-source = "docs/adr/0005-a-step-passes-by-its-result.md:10"
+source = "docs/adr/0005-a-step-passes-by-its-result.md:11"
 check = ["test a failure says whether the script or the app is the likelier cause"]
 
 [[promise]]

@@ -12,6 +12,8 @@ priv struct Side {
   /// device to be idle, in milliseconds, and whether it took the front.
   mut waited : Int32
   mut fronted : Bool
+  /// How long the driver took to carry its act out, in milliseconds.
+  mut acted : Int32
 }
 
 ///|
@@ -56,8 +58,15 @@ priv struct Played {
   cause : (@flow.Cause, String)?
   /// What was already so before the act, which then proves little.
   already : Bool
-  /// How much of `ms` it waited for the devices to be left alone.
+  /// It showed that something came to be so: a check that was not so before
+  /// the act or, of a step that only waits, at the first look.
+  proves : Bool
+  /// How much of `ms` the driver took for the act, it waited for the devices
+  /// to be left alone, and it waited for the result; the rest it looked for
+  /// the control.
+  acted : Int32
   waited : Int32
+  resulted : Int32
   /// It took the front of a device.
   fronted : Bool
 }
@@ -72,6 +81,16 @@ priv suberror Stop {
 /// Milliseconds since `start`.
 fn since(start : Int64) -> Int32 {
   (@async.now() - start).to_int()
+}
+
+///|
+/// Runs `call`, its time counted as the driver's for the act.
+async fn[T] Side::acting(self : Side, call : async () -> T) -> T {
+  let start = @async.now()
+  defer {
+    self.acted += since(start)
+  }
+  call()
 }
 
 ///|
@@ -125,8 +144,10 @@ async fn Side::to_front(self : Side) -> Unit {
     )
   }
   self.fronted = true
-  self.cua.to_front(pid, window)
-  @async.sleep(settle)
+  self.acting(() => {
+    self.cua.to_front(pid, window)
+    @async.sleep(settle)
+  })
 }
 
 ///|
@@ -162,7 +183,7 @@ async fn Side::status_item(
   let icon = look(screen => screen.status_item())
   let pid = self.pid()
   self.fronted = true
-  let sent = self.cua.open(pid, icon)
+  let sent = self.acting(() => self.cua.open(pid, icon))
   // An open menu holds the app and the person's screen: never left behind.
   let close : async () -> Bool = () => {
     let screen = self.cua.screen(pid)
@@ -199,9 +220,9 @@ async fn Side::status_item(
         at
       })
       if depth + 1 == titles.length() {
-        self.cua.choose(pid, item)
+        self.acting(() => self.cua.choose(pid, item))
       } else {
-        self.cua.open(pid, item) |> ignore
+        self.acting(() => self.cua.open(pid, item)) |> ignore
       }
     }
   } catch {
@@ -286,8 +307,8 @@ fn wanted(act : @flow.Act) -> (String, @flow.Need)? {
     Press(name) => Some((name, ToPress))
     Pick(name, _) => Some((name, ToPick))
     Set(name, _) => Some((name, ToSet))
-    Type(name, _) | TypeSecret(name) | Key(_, _, Some(name)) =>
-      Some((name, ToType))
+    Type(name, _) | TypeSecret(name) => Some((name, ToType))
+    Key(_, _, Some(name)) => Some((name, ToKey))
     PressFirst(_) | Key(_, _, None) | Menu(_) | StatusItem(_) | Wait => None
   }
 }
@@ -322,7 +343,7 @@ async fn Side::act(self : Side, step : @flow.Step) -> Unit {
               ),
             )
           Some(window) =>
-            match self.cua.menu(pid, window, path) {
+            match self.acting(() => self.cua.menu(pid, window, path)) {
               None => return
               Some(failure) => Err(failure)
             }
@@ -341,7 +362,9 @@ async fn Side::act(self : Side, step : @flow.Step) -> Unit {
     }
     let (failure, why) = match found {
       Ok(control) =>
-        try self.send(pid, screen, step.act, control, delivery) catch {
+        try
+          self.acting(() => self.send(pid, screen, step.act, control, delivery))
+        catch {
           NotSent(code~, front=true, ..) if delivery is Behind &&
             code != "stale_element_token" => {
             self.may_front()
@@ -471,7 +494,14 @@ async fn play_step(
   for side in sides {
     side.waited = 0
     side.fronted = false
+    side.acted = 0
   }
+  let spent = (of : (Side) -> Int32) => {
+    sides.fold(init=0, (sum, side) => sum + of(side))
+  }
+  // What of the time went to the act and to idle by when the act was sent.
+  let mut sent_at : (Int64, Int32)? = None
+  let mut turned = false
   let mut line = step.line
   let mut there = true
   let mut close = false
@@ -485,6 +515,7 @@ async fn play_step(
     }
     here.act(step)
     let sent = @async.now()
+    sent_at = Some((sent, spent(side => side.acted + side.waited)))
     for expect in step.expects {
       line = expect.line
       let side = read_on(expect, here, far)
@@ -515,6 +546,7 @@ async fn play_step(
           }
           raise Stop(Failed(failure, seen.seen))
         }
+        turned = true
         @async.sleep(pause)
       }
     }
@@ -528,7 +560,13 @@ async fn play_step(
     error => raise error
   }
   let ms = since(start)
-  let waited = sides.fold(init=0, (sum, side) => sum + side.waited)
+  let waited = spent(side => side.waited)
+  let acted = spent(side => side.acted)
+  let resulted = match sent_at {
+    Some((sent, before)) =>
+      ms - (sent - start).to_int() - (acted + waited - before)
+    None => 0
+  }
   let fronted = sides.any(side => side.fronted)
   let cause = match came {
     Failed(failure, _) => {
@@ -577,7 +615,10 @@ async fn play_step(
     line,
     cause,
     already: was && came is Passed,
+    proves: came is Passed && (if step.act is Wait { turned } else { !was }),
+    acted,
     waited,
+    resulted,
     fronted,
   }
 }
@@ -603,7 +644,10 @@ async fn play(
         line: step.line,
         cause: None,
         already: false,
+        proves: false,
+        acted: 0,
         waited: 0,
+        resulted: 0,
         fronted: false,
       })
       continue

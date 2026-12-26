@@ -191,7 +191,7 @@ test "each control is listed by the one name a flow calls it by" {
       element(4, "AXButton", ""),
     ]),
   ])
-  assert_eq(screen.control_names(), ["body", "Save"])
+  assert_eq(screen.usables().map(one => one.name), ["body", "Save"])
 }
 
 ///|
@@ -398,7 +398,7 @@ test "a value in a control's identifier is read as that control's value, and as 
   assert_true(so(screen, See("7 +")))
   // `gone` is never so of a value that is still held.
   assert_false(so(screen, Gone("7+")))
-  assert_true(screen.control_names().contains("Display"))
+  assert_true(screen.usables().iter().any(one => one.name == "Display"))
   // An identifier of other fields is one name, whole.
   assert_true(so(screen, Usable("Mode: basic; units: false")))
 }
@@ -566,4 +566,59 @@ test "what rests on a disabled control says so, since the app may only be behind
   assert_false(greyed(Unusable("Go")))
   assert_false(greyed(Usable("Go")))
   assert_false(greyed(Usable("Nowhere")))
+}
+
+///|
+/// A search field as a toolbar has one: no identifier, its value for its
+/// label, none when it is empty, and a button inside it.
+fn searching(value : String) -> @flow.Screen {
+  let field = if value == "" {
+    element(3, "AXTextField", "", parent=0, subrole="AXSearchField")
+  } else {
+    element(
+      3,
+      "AXTextField",
+      value,
+      parent=0,
+      subrole="AXSearchField",
+      value=Json(value),
+    )
+  }
+  @flow.Screen::read([
+    window([field, element(4, "AXButton", "Search", parent=3)]),
+  ])
+}
+
+///|
+test "a field with no name of its own goes by its kind, whatever it holds" {
+  for value in ["", "pear"] {
+    let screen = searching(value)
+    guard screen.find("search field", ToSet) is One(control) else {
+      fail("not found with \"\{value}\"")
+    }
+    assert_eq(control.role, "AXTextField")
+    assert_true(
+      @flow.Check::Value("search field", value).judge(screen, Unread("")).so,
+    )
+  }
+  // One that has a name is not called by its kind.
+  let named = @flow.Screen::read([
+    window([element(3, "AXTextField", "Address", parent=0)]),
+  ])
+  assert_true(named.find("text field", ToSet) is NotOne(NotFound, _))
+}
+
+///|
+test "text is never sent to a control that takes none, and the failure names the one that does" {
+  let screen = searching("")
+  for need in [@flow.Need::ToSet, ToType] {
+    guard screen.find("Search", need) is NotOne(failure, why) else {
+      fail("text for a button")
+    }
+    assert_eq(failure.code(), "wrong_kind")
+    assert_true(why.contains("is a button"), msg=why)
+    assert_true(why.contains("\"search field\""), msg=why)
+  }
+  // Pressed, it is the button.
+  assert_true(screen.find("Search", ToPress) is One(_))
 }

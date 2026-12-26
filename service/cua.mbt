@@ -41,6 +41,46 @@ priv enum Delivery {
 }
 
 ///|
+/// What the driver said of a call it did not carry out, on one line: the
+/// fields of its answer that say it or, where it has none, all it printed.
+fn driver_words(answer : Json, ran : Ran) -> String {
+  let said : Array[String] = []
+  if answer is Object(answer) {
+    let inner = match answer.get("refusal") {
+      Some(Object(refusal)) => refusal
+      _ => Map([])
+    }
+    for key in ["code", "error", "message", "reason", "hint"] {
+      for from in [inner, answer] {
+        if from.get(key) is Some(String(text)) &&
+          text != "" &&
+          !said.contains(text) {
+          said.push(text)
+        }
+      }
+    }
+  }
+  let all = if said.length() > 0 {
+    said.join("; ")
+  } else {
+    [ran.out, ran.err].filter(text => text.trim() != "").join("; ")
+  }
+  let line = all
+    .split("\n")
+    .map(part => part.trim().to_owned())
+    .filter(part => part != "")
+    .join(" ")
+  let chars = line.to_array()
+  if chars.length() == 0 {
+    "it said nothing"
+  } else if chars.length() > 600 {
+    String::from_array(chars[:600]) + "…"
+  } else {
+    line
+  }
+}
+
+///|
 /// Calls the driver's `tool`. Its exit code is not enough: a refusal is also
 /// told by `status` or `effect` in what it answers.
 async fn Cua::call(
@@ -70,11 +110,20 @@ async fn Cua::call(
     }
   }
   let answer = @json.parse(ran.out) catch { _ => Json::null() }
+  // Its own words are always told, but for a secret's: they may repeat it.
+  let words = if secret is None {
+    driver_words(answer, ran)
+  } else {
+    "what it said is not told, since it may repeat the password"
+  }
   guard answer is Object(answer) else {
-    // What it printed may repeat the arguments, so none of it is told.
     raise NotSent(
       code="driver_failed",
-      why="`cua-driver call \{tool}` exited \{ran.code} and answered no JSON",
+      why=if ran.code == 124 {
+        "the driver did not answer `\{tool}` in \{cua_limit} s: \{words}"
+      } else {
+        "the driver's `\{tool}` failed, exit \{ran.code}: \{words}"
+      },
       front=false,
       said="",
     )
@@ -95,7 +144,11 @@ async fn Cua::call(
   }
   raise NotSent(
     code~,
-    why="the driver refused `\{tool}`: \{code}",
+    why=if code == "target_focus_unconfirmed" {
+      "the control did not take the keyboard, so nothing was typed; the driver refused `\{tool}`: \{words}"
+    } else {
+      "the driver refused `\{tool}`: \{words}"
+    },
     front=answer.get("escalation") is Some(Object(escalation)) &&
       escalation.get("recommended") is Some(String("foreground")),
     said=if secret is None && inner.get("message") is Some(String(message)) {

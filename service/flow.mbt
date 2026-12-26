@@ -148,16 +148,14 @@ async fn World::play_flow(
     .read(tx => flow_passed(tx, app=app.bundle_id, flow=name, steps=essence))
     .map(on_build)
   let (played, json, build) = self.play_on_run(name, steps, app, passed?)
-  if played.iter().all(one => one.came is Passed) {
+  let fault = short_of_passing(name, played)
+  if fault is None {
     self.store.write(dry_run=false, tx => {
       add_flow_passed(tx, app=app.bundle_id, flow=name, steps=essence, build~)
     })
     |> ignore
   }
-  FlowPlayed(
-    played=Json(json).stringify(),
-    fault=short_of_passing(name, played),
-  )
+  FlowPlayed(played=Json(json).stringify(), fault~)
 }
 
 ///|
@@ -175,6 +173,7 @@ fn World::side(
     patience,
     waited: 0,
     fronted: false,
+    acted: 0,
   }
 }
 
@@ -201,6 +200,7 @@ fn short_of_passing(name : String, played : Array[Played]) -> @core.Fault? {
           fix: match one.cause {
             Some((App, why)) =>
               "likelier the app: \{why}. See it once more by hand, then `\{@core.binary} finding --help`"
+            _ if failure is Refused => next_try(one.step.act)
             Some((Script, why)) =>
               "likelier the script: \{why}. `\{@core.binary} help doubt` has the usual mistakes"
             _ =>
@@ -216,7 +216,33 @@ fn short_of_passing(name : String, played : Array[Played]) -> @core.Fault? {
       Passed | NotPlayed => ()
     }
   }
+  let acts = played.filter(one => !(one.step.act is Wait)).length()
+  if acts > 0 && !played.iter().any(one => one.proves) {
+    return Some({
+      code: FlowUntested,
+      message: "the flow `\{name}` is untested: all it checks was so before its acts, so they may have done nothing",
+      fix: "give a step a check that is not so before its act and is so after it, such as a text only the result shows; or an act that is missing, such as `key return` after a text",
+    })
+  }
   None
+}
+
+///|
+/// What to try when the driver did not carry `act` out: another way to the
+/// same thing, since the same one again fails the same.
+fn next_try(act : @flow.Act) -> String {
+  let other = match act {
+    Set(_, _) =>
+      "try `type`, which sends keys instead, or the app's own shortcut for the field by `key`, then one `key` for each letter"
+    Type(_, _) | TypeSecret(_) =>
+      "try `set`, which writes into the field without the keyboard, or `press` the field first"
+    Press(_) | PressFirst(_) | Pick(_, _) =>
+      "try the same by the app's menus with `menu`, or by its shortcut with `key`"
+    Key(_, _, _) => "try the same by the app's menus with `menu`"
+    Menu(_) | StatusItem(_) | Wait =>
+      "try the control of the window that does the same"
+  }
+  "the driver did not carry the act out, which says nothing of the app: \{other}. `controls` of `\{@core.binary} evidence take` has what each control takes"
 }
 
 ///|
@@ -307,12 +333,10 @@ async fn World::play_on_run(
   let run = self.store.write(dry_run=false, tx => {
       settle_build(tx, run_row(tx, run.id).unwrap_or(run), build)
     }).0
-  let outcome = if played.iter().any(one => one.came is Failed(_, _)) {
-    @run.Outcome::Failed
-  } else if played.iter().any(one => one.came is Untested(_)) {
-    Untested
-  } else {
-    Passed
+  let outcome = match short_of_passing(name, played) {
+    Some({ code: FlowFailed, .. }) => @run.Outcome::Failed
+    Some(_) => Untested
+    None => Passed
   }
   (
     played,
@@ -320,6 +344,7 @@ async fn World::play_on_run(
       "flow": Json(name),
       "run": Json(run.id),
       "outcome": ToJson::to_json(outcome),
+      "proves_little": Json(played.filter(one => one.already).length()),
       "steps": Json(played.map(Played::json)),
       "evidence": Json(evidence.val),
       "build": Json(build),
@@ -362,8 +387,11 @@ fn Played::json(self : Played) -> Json {
     }
     NotPlayed => out["outcome"] = "not_played"
   }
-  if self.waited > 0 {
+  if !(self.came is NotPlayed) {
+    out["looking_ms"] = Json(self.ms - self.acted - self.waited - self.resulted)
+    out["act_ms"] = Json(self.acted)
     out["waited_for_idle_ms"] = Json(self.waited)
+    out["result_ms"] = Json(self.resulted)
   }
   if self.fronted {
     out["took_front"] = Json(true)

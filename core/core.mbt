@@ -64,7 +64,7 @@ pub(all) enum Refusal {
   OtherBuild
   /// A flow was played, and a step of it failed. Its answer has the steps.
   FlowFailed
-  /// A flow was played to a step that could not be tried.
+  /// A flow was played to a step that could not be tried, or proved nothing.
   FlowUntested
 }
 
@@ -179,7 +179,7 @@ pub impl @help.Table for Refusal with fn help(self) {
     FlowFailed =>
       "`flow play` or `flow record` played the flow, and a step of it failed. No refusal: the answer has every step beside `error` and `faults`."
     FlowUntested =>
-      "The same, where no step failed and one could not be tried: nothing is known of the app by it."
+      "The same, where no step failed and one could not be tried, or no check proves anything: nothing is known of the app by it."
   }
 }
 

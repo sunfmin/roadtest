@@ -12,6 +12,8 @@ pub(all) enum Failure {
   Covered
   /// A secret was to be typed into a field that shows it.
   NotSecure
+  /// It is there, and is no control the act can be for: text for a button.
+  WrongKind
   /// The driver would not send the act.
   Refused
   /// The act was sent, and what must then be true was not in its time.
@@ -34,6 +36,7 @@ pub fn Failure::code(self : Failure) -> String {
     Disabled => "disabled"
     Covered => "covered"
     NotSecure => "not_secure"
+    WrongKind => "wrong_kind"
     Refused => "refused"
     NotSo => "not_so"
     NotRunning => "not_running"
@@ -59,6 +62,8 @@ pub(all) enum Need {
   ToPick
   ToSet
   ToType
+  /// A key alone, which a button takes too.
+  ToKey
   /// To read its value.
   ToRead
   /// To see whether it can be used.
@@ -81,7 +86,7 @@ fn Need::fits(self : Need, control : Control) -> Bool {
       | "AXIncrementor"
       | "AXStepper"
       | "AXDateTimeArea")
-    ToType =>
+    ToType | ToKey =>
       control.secure ||
       role is ("AXTextField" | "AXTextArea" | "AXComboBox" | "AXWebArea")
     ToRead => control.value is Some(_)
@@ -90,9 +95,53 @@ fn Need::fits(self : Need, control : Control) -> Bool {
 }
 
 ///|
+/// Whether a control can never take the act: the driver would send text to a
+/// button all the same, and fail in words that do not say so.
+fn Need::never(self : Need, control : Control) -> Bool {
+  let shown = control.role
+    is ("AXButton" | "AXStaticText" | "AXHeading" | "AXImage" | "AXLink")
+  match self {
+    ToPick => shown || control.role is ("AXCheckBox" | "AXTextField")
+    ToSet => shown || control.role is "AXMenuButton"
+    ToType =>
+      shown ||
+      control.role
+      is ("AXMenuButton"
+      | "AXPopUpButton"
+      | "AXCheckBox"
+      | "AXRadioButton"
+      | "AXSlider")
+    ToPress | ToKey | ToRead | ToUse => false
+  }
+}
+
+///|
+/// The acts a control takes, as a flow writes them.
+fn acts_of(control : Control) -> FixedArray[String] {
+  let acts : Array[String] = []
+  if control.token != "" {
+    let hides = control.secure
+    for
+      act in [
+        ("press", Need::ToPress.fits(control)),
+        ("pick", Need::ToPick.fits(control)),
+        ("set", Need::ToSet.fits(control) && !hides),
+        ("type", Need::ToType.fits(control) && !hides),
+        ("type-secret", hides),
+        ("key", Need::ToKey.fits(control)),
+      ] {
+      if act.1 {
+        acts.push(act.0)
+      }
+    }
+  }
+  FixedArray::from_array(acts)
+}
+
+///|
 /// The controls `name` is, by the first way that finds any: the identifier,
-/// a whole name, then a name up to its first comma, as an app that joins a
-/// label and its value writes it.
+/// a whole name, a name up to its first comma, as an app that joins a label
+/// and its value writes it, then its kind, for a field that has no name.
 fn named(screen : Screen, name : String, texts : Bool) -> Array[Control] {
   let all = screen.controls
     .iter()
@@ -110,7 +159,7 @@ fn named(screen : Screen, name : String, texts : Bool) -> Array[Control] {
   if whole.length() > 0 {
     return whole
   }
-  all.filter(control => {
+  let joined = all.filter(control => {
     control.names
     .iter()
     .any(full => {
@@ -120,6 +169,10 @@ fn named(screen : Screen, name : String, texts : Bool) -> Array[Control] {
       }
     })
   })
+  if joined.length() > 0 {
+    return joined
+  }
+  all.filter(control => control.by_kind() == Some(name))
 }
 
 ///|
@@ -220,7 +273,7 @@ fn callable(screen : Screen) -> Array[String] {
   let out : Array[String] = []
   for control in screen.controls {
     if control.token != "" && !(control.role is ("AXWindow" | "AXSheet")) {
-      for name in [control.id, ..control.names] {
+      for name in [control.id, ..control.names, control.by_kind().unwrap_or("")] {
         if name != "" && !out.contains(name) {
           out.push(name)
         }
@@ -276,6 +329,29 @@ pub fn Screen::find(self : Screen, name : String, need : Need) -> Found {
         NotOne(
           Covered,
           "the dialog \"\{dialog}\" lies over \"\{name}\" and waits for an answer",
+        )
+      } else if need.never(control) {
+        let takes : Array[String] = []
+        for other in self.usables() {
+          let act = match need {
+            ToPick => "pick"
+            ToSet => "set"
+            _ => "type"
+          }
+          let named = "\"\{other.name}\""
+          if other.acts.contains(act) && !takes.contains(named) {
+            takes.push(named)
+          }
+        }
+        let takes = if takes.length() == 0 {
+          "no control of the windows does"
+        } else {
+          "what does: \{takes.join(", ")}"
+        }
+        let given = if need is ToPick { "choice" } else { "text" }
+        NotOne(
+          WrongKind,
+          "\"\{name}\" is a \{control.kind} and takes no \{given}; \{takes}",
         )
       } else if !control.enabled {
         NotOne(Disabled, "\"\{name}\" is disabled")
@@ -746,6 +822,11 @@ pub fn Known::cause(self : Known) -> (Cause, String) {
       (
         Script,
         "a control of that name is not in the app's windows: it has another name, or another view is shown",
+      )
+    WrongKind =>
+      (
+        Script,
+        "the name is that of another kind of control than the act is for",
       )
     FoundTwice => (Script, "the name is not one control's: use its identifier")
     Covered => (Script, "the flow answers no dialog here")
