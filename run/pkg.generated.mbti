@@ -12,6 +12,8 @@ pub fn judge(Kind, cases~ : FixedArray[Outcome], problems~ : FixedArray[Problem]
 
 pub fn reasons(Kind, cases~ : FixedArray[Outcome], problems~ : FixedArray[Problem], figures~ : FixedArray[Judged]) -> Array[Reason]
 
+pub fn turn(halfway~ : Int32, retests~ : Int32, untried~ : Int32, unrecorded~ : Int32, aside~ : Int32, unflowed~ : Int32, ended~ : Bool, reported~ : Bool) -> Turn
+
 // Errors
 
 // Types and methods
@@ -62,6 +64,19 @@ pub(all) enum Reason {
 }
 pub fn Reason::code(Self) -> (String, Int32)
 pub impl @json.ToJson for Reason
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Turn {
+  Restore
+  Retest
+  Try
+  Record
+  PutBack
+  End
+  Report
+  MakeFlow
+  Rest
+}
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Verdict {

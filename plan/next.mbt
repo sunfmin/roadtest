@@ -1,0 +1,183 @@
+///|
+/// An undo that is open.
+#derive(Eq, Debug)
+pub(all) struct Way {
+  device : String
+  what : String
+  /// Left on purpose, such as data aside, and not halfway.
+  kept : Bool
+}
+
+///|
+/// A finding by what `next` needs of it.
+#derive(Eq, Debug)
+pub(all) struct Known {
+  id : Int32
+  title : String
+  case_id : String
+  device : String
+}
+
+///|
+/// All `next` reads. It keeps nothing: a new session goes on from here.
+#derive(Debug)
+pub(all) struct Now {
+  kind : @run.Kind
+  needs : Array[Need]
+  /// The open undos, the next to be done first.
+  ways : Array[Way]
+  /// Findings said to be fixed in the version under test, on its devices.
+  retests : Array[Known]
+  /// Closed grave findings whose case is no flow of the project yet.
+  unflowed : Array[Known]
+  /// The project's flows, by name: a case with a flow of its name is played
+  /// by it.
+  flows : Array[String]
+  ended : Bool
+  reported : Bool
+}
+
+///|
+/// The one thing to do now.
+#derive(Eq, Debug, ToJson, @json.FromJson)
+pub(all) struct Next {
+  /// What to do, in a sentence.
+  what : String
+  /// The command that does it, or records it once it is done; none when
+  /// there is nothing to do.
+  command : String?
+  /// The page of the manual to read first, as a command; none when the
+  /// command says it all.
+  read : String?
+}
+
+///|
+/// What to do now. Commands are written for `binary`.
+pub fn Now::next(self : Now, binary : String) -> Next {
+  let halfway = self.ways.filter(it => !it.kept)
+  let aside = self.ways.filter(it => it.kept)
+  let untried = self.needs.filter(it => !it.tried)
+  let unrecorded = self.needs.filter(it => {
+    it.outcome is Failed && it.finding is None
+  })
+  let answer = (what, command, read) => {
+    what,
+    command: Some("\{binary} \{command}"),
+    read,
+  }
+  let page = command => Some("\{binary} \{command} --help")
+  let put_back = (way : Way) => {
+    answer(
+      "Put `\{way.device}` back as it was: \{way.what}.",
+      "undo all --device \{way.device}",
+      None,
+    )
+  }
+  match
+    @run.turn(
+      halfway=halfway.length(),
+      retests=self.retests.length(),
+      untried=untried.length(),
+      unrecorded=unrecorded.length(),
+      aside=aside.length(),
+      unflowed=self.unflowed.length(),
+      ended=self.ended,
+      reported=self.reported,
+    ) {
+    Restore => put_back(halfway[0])
+    PutBack => put_back(aside[0])
+    Retest => {
+      let known = self.retests[0]
+      let how = if self.flows.contains(known.case_id) {
+        "play its flow, `\{binary} flow play \{known.case_id}`"
+      } else {
+        "follow the steps `\{binary} finding show \{known.id}` answers"
+      }
+      answer(
+        "Test finding \{known.id} again on `\{known.device}`, \{known.title}: \{how}. Then record what became of it.",
+        "finding retest \{known.id} --outcome <passed|failed>",
+        page("finding"),
+      )
+    }
+    Try => self.try_case(untried[0], binary)
+    Record => {
+      let need = unrecorded[0]
+      let id = need.case_id.unwrap_or("")
+      answer(
+        "The case `\{id}` failed and has no finding. Doubt the script before the app; when it is the app, record a finding with `\{binary} finding add`, then name it on the case.",
+        "result \{id} --outcome failed --finding <ID>",
+        page("finding"),
+      )
+    }
+    End => {
+      let what = match self.kind {
+        Full =>
+          "Every required case was tried. End the run, which writes its verdict into the project."
+        Quick =>
+          "Try whatever else this version changed, recording each case with `\{binary} result`. Then end the run."
+      }
+      answer(what, "run end", None)
+    }
+    Report =>
+      answer(
+        "Write the page for the person, in their language, and show it to them.",
+        "report --language <en|zh-Hans>",
+        None,
+      )
+    MakeFlow => {
+      let known = self.unflowed[0]
+      answer(
+        "Finding \{known.id} was grave and is closed: make its case `\{known.case_id}` a flow of the project, so that it is never missed again.",
+        "flow record \{known.case_id}",
+        page("flow"),
+      )
+    }
+    Rest =>
+      {
+        what: "Nothing is left to do. A new run is started by a person's word, or by an agent told to release.",
+        command: None,
+        read: page("run"),
+      }
+  }
+}
+
+///|
+fn Now::try_case(self : Now, need : Need, binary : String) -> Next {
+  let area = @help.Table::code(need.area)
+  guard need.case_id is Some(id) else {
+    return {
+      what: "The project has no case for the area `\{area}`: \{need.situation} Write one into `\{@project.path}`, or one that says in `does_not_apply` why this app needs none.",
+      command: Some("\{binary} project check"),
+      read: Some("\{binary} project --help"),
+    }
+  }
+  let first = "Case `\{id}` (`\{area}`). \{sentence(need.situation)} What should be seen: \{sentence(need.expected)}"
+  if self.flows.contains(id) {
+    { what: first, command: Some("\{binary} flow play \{id}"), read: None, }
+  } else if need.area is Figures {
+    {
+      what: "\{first} Measure, then record it with `\{binary} result \{id}`.",
+      command: Some("\{binary} measure take"),
+      read: Some("\{binary} measure --help"),
+    }
+  } else {
+    {
+      what: "\{first} Try it in the app as its user would, then record what became of it.",
+      command: Some(
+        "\{binary} result \{id} --outcome <passed|failed|untested> --why <TEXT>",
+      ),
+      read: Some("\{binary} result --help"),
+    }
+  }
+}
+
+///|
+/// `text` with a full stop at its end, when it has none.
+fn sentence(text : String) -> String {
+  let text = text.trim().to_owned()
+  if text.has_suffix(".") || text.has_suffix("。") || text.has_suffix("!") {
+    text
+  } else {
+    "\{text}."
+  }
+}

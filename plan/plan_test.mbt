@@ -1,0 +1,176 @@
+///|
+/// An app that works between two devices, with a case in each area but
+/// trouble, and one area that does not apply.
+fn app(far_side~ : Bool = true) -> @project.App raise {
+  let cases : Array[Json] = [
+    case_("first", "first_use"),
+    case_("upgrade", "upgrade"),
+    case_("open", "main"),
+    case_("save", "main"),
+    case_("speed", "figures"),
+  ]
+  if far_side {
+    cases.push(case_("older", "mixed_versions"))
+    cases.push({
+      "id": "alone",
+      "area": "far_without_app",
+      "does_not_apply": "it needs itself on both sides",
+    })
+  }
+  let file : Json = {
+    "kind": "roadtest.app",
+    "version": 1,
+    "name": "Lantern",
+    "platform": "mac",
+    "bundle_id": "com.example.lantern",
+    "installed": "/Applications/Lantern.app",
+    "far_side": far_side,
+    "cases": cases,
+  }
+  match @project.App::read(file.stringify()) {
+    Ok(app) => app
+    Err(faults) => fail(faults.join("; "))
+  }
+}
+
+///|
+fn case_(id : String, area : String) -> Json {
+  { "id": id, "area": area, "situation": "Do \{id}", "expected": "It is done" }
+}
+
+///|
+fn result(case_id : String, outcome : @run.Outcome) -> @plan.Result {
+  { case_id, outcome, why: Some("so"), finding: None, }
+}
+
+///|
+/// Each need as `area/case/outcome`.
+fn shown(needs : Array[@plan.Need]) -> Array[String] {
+  needs.map(it => {
+    "\{@help.Table::code(it.area)}/\{it.case_id.unwrap_or("-")}/\{@help.Table::code(it.outcome)}"
+  })
+}
+
+///|
+test "a full run covers every area, and one without a case is untested" {
+  let needs = @plan.plan(Full, app(), [result("first", Passed)], waiting=[])
+  assert_eq(shown(needs), [
+    "first_use/first/passed", "upgrade/upgrade/untested", "main/open/untested", "main/save/untested",
+    "trouble/-/untested", "figures/speed/untested", "mixed_versions/older/untested",
+  ])
+}
+
+///|
+test "an app on one device needs no far side" {
+  assert_eq(
+    shown(@plan.plan(Full, app(far_side=false), [], waiting=[])).last(),
+    Some("figures/speed/untested"),
+  )
+}
+
+///|
+test "a quick run covers one main case, the retests waiting and what was recorded" {
+  assert_eq(shown(@plan.plan(Quick, app(), [], waiting=["upgrade"])), [
+    "upgrade/upgrade/untested", "main/open/untested",
+  ])
+  assert_eq(
+    shown(
+      @plan.plan(
+        Quick,
+        app(),
+        [result("save", Passed), result("first", Failed)],
+        waiting=[],
+      ),
+    ),
+    ["first_use/first/failed", "main/save/passed"],
+  )
+}
+
+///|
+test "next answers open undos first, then retests, then the cases not tried, then the end, the report and the flow owed" {
+  let known : @plan.Known = {
+    id: 7,
+    title: "It stays black",
+    case_id: "open",
+    device: "spare",
+  }
+  let half : @plan.Way = {
+    device: "spare",
+    what: "the network off",
+    kept: false,
+  }
+  let aside : @plan.Way = { device: "spare", what: "data aside", kept: true, }
+  let need : @plan.Need = {
+    area: Main,
+    case_id: Some("open"),
+    situation: "Open a file",
+    expected: "It shows",
+    outcome: Untested,
+    why: None,
+    finding: None,
+    tried: false,
+  }
+  let failed = { ..need, outcome: Failed, tried: true, }
+  let passed = { ..need, outcome: Passed, tried: true, }
+  let all : @plan.Now = {
+    kind: Full,
+    needs: [need],
+    ways: [aside, half],
+    retests: [known],
+    unflowed: [known],
+    flows: [],
+    ended: false,
+    reported: false,
+  }
+  let command = (now : @plan.Now) => now.next("roadtest").command
+  assert_eq(command(all), Some("roadtest undo all --device spare"))
+  let now = { ..all, ways: [aside], }
+  assert_eq(
+    command(now),
+    Some("roadtest finding retest 7 --outcome <passed|failed>"),
+  )
+  let now = { ..now, retests: [], }
+  assert_eq(
+    command(now),
+    Some("roadtest result open --outcome <passed|failed|untested> --why <TEXT>"),
+  )
+  assert_eq(
+    command({ ..now, flows: ["open"], }),
+    Some("roadtest flow play open"),
+  )
+  assert_eq(
+    command({ ..now, needs: [failed], }),
+    Some("roadtest result open --outcome failed --finding <ID>"),
+  )
+  let now = { ..now, needs: [passed], }
+  assert_eq(command(now), Some("roadtest undo all --device spare"))
+  let now = { ..now, ways: [], }
+  assert_eq(command(now), Some("roadtest run end"))
+  let now = { ..now, ended: true, }
+  assert_eq(command(now), Some("roadtest report --language <en|zh-Hans>"))
+  let now = { ..now, reported: true, }
+  assert_eq(command(now), Some("roadtest flow record open"))
+  assert_eq(command({ ..now, unflowed: [], }), None)
+}
+
+///|
+test "a case recorded untested with its reason is not asked for again, one without a case is" {
+  let now : @plan.Now = {
+    kind: Full,
+    needs: @plan.plan(
+      Full,
+      app(),
+      ["first", "upgrade", "open", "save"].map(id => result(id, Untested)),
+      waiting=[],
+    ),
+    ways: [],
+    retests: [],
+    unflowed: [],
+    flows: [],
+    ended: false,
+    reported: false,
+  }
+  let next = now.next("roadtest")
+  assert_true(next.what.contains("no case for the area `trouble`"))
+  assert_eq(next.command, Some("roadtest project check"))
+}

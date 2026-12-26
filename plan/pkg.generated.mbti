@@ -1,0 +1,74 @@
+// Generated file, DON'T EDIT IT
+package "roadtest/plan"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "roadtest/project",
+  "roadtest/run",
+}
+
+// Values
+pub fn plan(@run.Kind, @project.App, Array[Result], waiting~ : Array[String]) -> Array[Need]
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Known {
+  id : Int32
+  title : String
+  case_id : String
+  device : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Need {
+  area : @project.Area
+  case_id : String?
+  situation : String
+  expected : String
+  outcome : @run.Outcome
+  why : String?
+  finding : Int32?
+  tried : Bool
+}
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct Next {
+  what : String
+  command : String?
+  read : String?
+}
+
+#derive(@debug.Debug)
+pub(all) struct Now {
+  kind : @run.Kind
+  needs : Array[Need]
+  ways : Array[Way]
+  retests : Array[Known]
+  unflowed : Array[Known]
+  flows : Array[String]
+  ended : Bool
+  reported : Bool
+}
+pub fn Now::next(Self, String) -> Next
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Result {
+  case_id : String
+  outcome : @run.Outcome
+  why : String?
+  finding : Int32?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Way {
+  device : String
+  what : String
+  kept : Bool
+}
+
+// Type aliases
+
+// Traits

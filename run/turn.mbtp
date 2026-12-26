@@ -1,0 +1,29 @@
+///|
+predicate is_restore(t : Turn) {
+  match t { Restore => true; _ => false }
+}
+
+///|
+predicate is_retest(t : Turn) {
+  match t { Retest => true; _ => false }
+}
+
+///|
+predicate is_try(t : Turn) {
+  match t { Try => true; _ => false }
+}
+
+///|
+predicate is_end(t : Turn) {
+  match t { End => true; _ => false }
+}
+
+///|
+predicate is_report(t : Turn) {
+  match t { Report => true; _ => false }
+}
+
+///|
+predicate after_report(t : Turn) {
+  match t { MakeFlow => true; Rest => true; _ => false }
+}

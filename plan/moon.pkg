@@ -1,0 +1,9 @@
+// What a run must cover, what is still to do, and the one thing to do now:
+// pure. Whose turn it is, `run` decides and proves; this package reads the
+// project too, whose JSON reader `moon prove` cannot read.
+import {
+  "roadtest/help",
+  "roadtest/project",
+  "roadtest/run",
+  "moonbitlang/core/json",
+}
