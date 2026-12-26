@@ -697,9 +697,11 @@ async fn World::asked(
   verb : String,
   rest : Array[String],
   what~ : String,
-  limit~ : Int32 = 60,
+  limit? : Int32,
+  code? : @core.Refusal,
+  fix? : String,
 ) -> Json {
-  @json.parse(self.by_hand(device, verb, rest, what~, limit~))
+  @json.parse(self.by_hand(device, verb, rest, what~, limit?, code?, fix?))
 }
 
 ///|

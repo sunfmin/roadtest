@@ -155,8 +155,8 @@ fn to_move(
     "manual": Json(device.tier is Own),
     "away": Json(away),
     "replacement": Json(replacement),
-    "paths": Json(paths.map(path => Json(path))),
-    "domains": Json(domains.map(domain => Json(domain))),
+    "paths": Json(paths),
+    "domains": Json(domains),
   }
   want.stringify()
 }
@@ -232,16 +232,14 @@ async fn World::install(
     let here = this_mac()
     let refused = "give the package that will be released, a `.app`, `.zip` or `.dmg` of the project's app; `\{@core.binary} project check` shows what the project says of it"
     let found = Look::read(
-      @json.parse(
-        self.by_hand(
-          here,
-          "unpack",
-          [@fs.realpath(path) catch { _ => path }, dir, app.bundle_id],
-          what="reading the package `\{path}`",
-          limit=undo_limit,
-          code=BadPackage,
-          fix=refused,
-        ),
+      self.asked(
+        here,
+        "unpack",
+        [@fs.realpath(path) catch { _ => path }, dir, app.bundle_id],
+        what="reading the package `\{path}`",
+        limit=undo_limit,
+        code=BadPackage,
+        fix=refused,
       ),
     )
     if not_the_projects(app, found) is Some(why) {

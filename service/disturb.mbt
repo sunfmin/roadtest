@@ -63,7 +63,7 @@ priv struct Trouble {
 fn Trouble::told(
   self : Trouble,
   read : String,
-  changed~ : Bool,
+  changed~ : Bool = true,
 ) -> @core.Answer raise {
   let left = changed && self.seconds is None
   Written(
@@ -82,19 +82,30 @@ fn Trouble::told(
 }
 
 ///|
-/// Makes the change by `verb` of [hand] and holds it: what it read of the
-/// device then is the answer's. One with a time is put back when it is over.
+/// The ordinary disturbances wait here and leave an undo only when
+/// no time was given. Network and sleep carry their own return.
 async fn Trouble::make(
   self : Trouble,
-  change : Change,
   verb : (String, Array[String]),
-  read : String,
+  answer : String,
+  what~ : String,
+  read~ : (String, Array[String]),
+  back~ : (String, Array[String]),
   expected~ : String,
+  password~ : Bool = false,
   fix? : String,
 ) -> @core.Answer {
   if self.dry_run {
-    return self.told(read, changed=true)
+    return self.told(answer)
   }
+  let change = by_hand_change(
+    self.id,
+    what~,
+    read~,
+    back~,
+    password~,
+    left=self.seconds is None,
+  )
   self.world.change(
     self.device,
     Disturb(self.condition),
@@ -116,7 +127,7 @@ async fn Trouble::make(
       }
     },
   )
-  self.told(read, changed=true)
+  self.told(answer)
 }
 
 ///|
@@ -129,17 +140,12 @@ async fn Trouble::kill(self : Trouble) -> @core.Answer {
       "open it there, or play a flow, then the command again",
     )
   }
-  let change = by_hand_change(
-    self.id,
+  self.make(
+    ("kill", self.which),
+    "its processes ended",
     what="the app was open, and was killed",
     read=("running", self.which),
     back=("open", self.which),
-    left=self.seconds is None,
-  )
-  self.make(
-    change,
-    ("kill", self.which),
-    "its processes ended",
     expected="open\n",
   )
 }
@@ -160,17 +166,12 @@ async fn Trouble::input_method(self : Trouble) -> @core.Answer {
       "ask its person to add another, such as Pinyin: System Settings, Keyboard, Input Sources, Edit; until then record the case `untested`",
     )
   }
-  let change = by_hand_change(
-    self.id,
+  self.make(
+    ("input-other", [other, now]),
+    "the input method is `\{other}`",
     what="the input method was `\{now}`, and is `\{other}`",
     read=("input", []),
     back=("input-back", [now, other]),
-    left=self.seconds is None,
-  )
-  self.make(
-    change,
-    ("input-other", [other, now]),
-    "the input method is `\{other}`",
     expected="\{now}\n",
   )
 }
@@ -183,25 +184,20 @@ async fn Trouble::permission_off(
   permission : @device.Permission?,
 ) -> @core.Answer {
   let by_hand = "ask its person to switch it off for `\{app.name}` in System Settings, Privacy & Security, and on again after; `macpermit doctor` there says what it lacks to do it itself"
-  let found = @json.parse(
-    self.world.by_hand(
-      self.device,
-      "permit-look",
-      self.which,
-      what="reading the app's permissions",
-      limit=undo_limit,
-      fix=by_hand,
-    ),
+  let found = self.world.asked(
+    self.device,
+    "permit-look",
+    self.which,
+    what="reading the app's permissions",
+    limit=undo_limit,
+    fix=by_hand,
   )
   let state = (permission : @device.Permission) => {
-    match found {
-      Object(holds) =>
-        match holds.get(permission.macpermit()) {
-          Some(String(state)) => state
-          _ => "absent"
-        }
-      _ => "absent"
+    guard found is Object(holds) &&
+      holds.get(permission.macpermit()) is Some(String(state)) else {
+      return "absent"
     }
+    state
   }
   let wanted = match permission {
     Some(permission) => [permission]
@@ -226,64 +222,63 @@ async fn Trouble::permission_off(
     )
   }
   let names = on.join(" and ")
-  let change = by_hand_change(
-    self.id,
-    what="the app's permission \{names} was on, and is off",
-    read=("permits", [..self.which, ..on]),
-    back=("permit-on", [..self.which, ..on]),
-    left=self.seconds is None,
-  )
+  let which = [..self.which, ..on]
   self.make(
-    change,
-    ("permit-off", [..self.which, ..on]),
+    ("permit-off", which),
     "\{names} off; the app sees it once it is opened again",
+    what="the app's permission \{names} was on, and is off",
+    read=("permits", which),
+    back=("permit-on", which),
     expected=on.map(name => "\{name} on\n").join(""),
     fix=by_hand,
   )
 }
 
 ///|
-/// The device's password, once it is seen that it unlocks the screen there
-/// with nobody at it: what cannot be unlocked again is not locked.
-async fn Trouble::unlocks(self : Trouble) -> Secret {
-  let secret = self.world.password(self.device)
+/// Check that the screen can be unlocked with nobody there.
+async fn Trouble::unlocks(self : Trouble) -> Unit {
   self.world.by_hand(
     self.device,
     "can-unlock",
     [],
     what="seeing that the screen could be unlocked again",
-    secret~,
+    secret=self.world.password(self.device),
     code=NoPassword,
     fix="ask its person to turn on Screen Sharing there (System Settings, General, Sharing) for their own user, and to install Cua Driver: the password is typed through both; until then record the case `untested`",
   )
   |> ignore
-  secret
 }
 
 ///|
-/// The screen locked; its way back types the password.
-async fn Trouble::lock(self : Trouble) -> @core.Answer {
-  let screen = self.world.by_hand(
+async fn Trouble::screen(self : Trouble) -> String {
+  self.world
+  .by_hand(
     self.device,
     "screen",
     [self.id],
     what="reading whether the screen is locked",
   )
-  if screen.trim() == "locked" {
+  .trim()
+  .to_owned()
+}
+
+///|
+async fn Trouble::lock(self : Trouble) -> @core.Answer {
+  if self.screen() == "locked" {
     return self.told("the screen was locked already", changed=false)
   }
   if !self.dry_run {
-    self.unlocks() |> ignore
+    self.unlocks()
   }
-  let change = by_hand_change(
-    self.id,
+  self.make(
+    ("lock", []),
+    "the screen is locked",
     what="the screen was unlocked, and is locked",
     read=("screen", []),
     back=("unlock", []),
     password=true,
-    left=self.seconds is None,
+    expected="unlocked\n",
   )
-  self.make(change, ("lock", []), "the screen is locked", expected="unlocked\n")
 }
 
 ///|
@@ -361,7 +356,7 @@ async fn Trouble::network_off(self : Trouble) -> @core.Answer {
     .join(", ")
   let read = "\{names} off for \{seconds} s, then on again"
   if self.dry_run {
-    return self.told(read, changed=true)
+    return self.told(read)
   }
   // Wi-Fi's power is its user's; another service is an administrator's.
   let secret = if things.iter().all(thing => thing.has_prefix("wifi:")) {
@@ -400,7 +395,7 @@ async fn Trouble::network_off(self : Trouble) -> @core.Answer {
       )
     }
   })
-  self.told(read, changed=true)
+  self.told(read)
 }
 
 ///|
@@ -426,18 +421,10 @@ async fn Trouble::sleep(self : Trouble) -> @core.Answer {
   let seconds = self.seconds.unwrap_or(0)
   let read = "asleep, and awake again after \{seconds} s"
   if self.dry_run {
-    return self.told(read, changed=true)
+    return self.told(read)
   }
   let secret = self.administers()
-  let locked = self.world
-    .by_hand(
-      self.device,
-      "screen",
-      [self.id],
-      what="reading whether the screen is locked",
-    )
-    .trim()
-    .to_owned()
+  let locked = self.screen()
   let asks = self.world.asked(
     self.device,
     "asks-after-sleep",
@@ -445,7 +432,7 @@ async fn Trouble::sleep(self : Trouble) -> @core.Answer {
     what="reading whether it asks for a password after sleep",
   )
   if locked == "unlocked" && asks is True {
-    self.unlocks() |> ignore
+    self.unlocks()
   }
   let change = by_hand_change(
     self.id,
@@ -478,5 +465,5 @@ async fn Trouble::sleep(self : Trouble) -> @core.Answer {
       )
     }
   })
-  self.told(read, changed=true)
+  self.told(read)
 }
