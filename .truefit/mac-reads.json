@@ -4,11 +4,19 @@
     "address": "agree",
     "address-of-no-such": "agree",
     "asks-after-sleep": "agree",
+    "driver-there": "agree",
     "inputs": "agree",
+    "log-before-server": "agree",
+    "log-not-private": "agree",
     "no-app-to-open": "agree",
     "no-domain": "agree",
     "no-domain-to-delete": "agree",
+    "no-gui": "agree",
+    "no-job": "agree",
+    "no-server": "agree",
+    "not-an-administrator": "agree",
     "permits": "agree",
+    "port-closed": "agree",
     "screen": "agree",
     "service-without-admin": "agree",
     "services": "agree",
@@ -18,12 +26,12 @@
     "wifi-power": "agree"
   },
   "date": "2026-12-26",
-  "digest": "02d635d69993bd9b11235aaaebf2f210a9441957898bbbaf737522dc6001241c",
+  "digest": "3e5ee7d8e1e96ac3633e4558f95fe5130dc8049058e9971af281c1fa25a23a25",
   "inputs": {
-    "service/hand.mbt": "461d7440937c723df370414bdf13c6f3a8c2603c7e3de469e370b89e35b19c5b",
-    "tests/contract/mac": "c7751830f31f98de1cfb4d084d93693abce1792e7448062cfc909f20787c145a",
-    "tests/standins/mac": "27b0c60b047b8d08ff10a2550d2489bd1b803c0f993c9fb61e539ad34e3cbad3",
-    "truefit.toml [[standin]]": "04823bf2961ec487fa29ce080d6422257849530ecebe3c98afd1d52701f1785e"
+    "service/hand.mbt": "4bd71bf3d374b9512d27bde0087c04a4b0b2649b9e8fae4df6ef5c1d17db33f3",
+    "tests/contract/mac": "715de62bcf0b64b7fd0c94811137f0fd76baaffa397a53eef7d8b60cb7137d87",
+    "tests/standins/mac": "76cb91765302dc09c065234924b726cd35d606c663fda446c2f03ea11affff6f",
+    "truefit.toml [[standin]]": "8881082cdac138d6220212aab16bc757068a042f5cc227f89d2956170b1dfe73"
   },
   "target": null,
   "version": "27.3.1"

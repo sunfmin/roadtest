@@ -567,10 +567,10 @@ fault = "down"
 name = "mac-reads"
 run = ["tests/contract/mac", "tests/standins/mac"]
 real = ["tests/contract/mac", "env"]
-needs = "a Mac with Wi-Fi on, jq and macpermit"
+needs = "a Mac with Wi-Fi on and its user at the screen, jq, macpermit and Cua Driver"
 version = ["sw_vers", "-productVersion"]
 inputs = ["service/hand.mbt"]
-faults = ["no-wifi", "no-admin", "no-interface", "no-domain", "no-app"]
+faults = ["no-wifi", "no-admin", "no-interface", "no-domain", "no-app", "log-not-private", "no-server", "no-job", "no-gui"]
 
 [[standin.case]]
 name = "services"
@@ -637,17 +637,53 @@ name = "no-app-to-open"
 args = ["no-app-to-open"]
 fault = "no-app"
 
+[[standin.case]]
+name = "driver-there"
+args = ["driver-there"]
+
+[[standin.case]]
+name = "log-before-server"
+args = ["log-before-server"]
+
+[[standin.case]]
+name = "port-closed"
+args = ["port-closed"]
+
+[[standin.case]]
+name = "not-an-administrator"
+args = ["not-an-administrator"]
+
+[[standin.case]]
+name = "log-not-private"
+args = ["log-not-private"]
+fault = "log-not-private"
+
+[[standin.case]]
+name = "no-server"
+args = ["no-server"]
+fault = "no-server"
+
+[[standin.case]]
+name = "no-job"
+args = ["no-job"]
+fault = "no-job"
+
+[[standin.case]]
+name = "no-gui"
+args = ["no-gui"]
+fault = "no-gui"
+
 # What changes a Mac: on a spare one alone, by the label `spare-mac` in the
 # targets file of whoever has one.
 [[standin]]
 name = "mac-changes"
 run = ["tests/contract/mac", "tests/standins/mac"]
 real = ["tests/contract/mac", "env"]
-needs = "a spare Mac reached by SSH, its user an administrator with the password in ROADTEST_CONTRACT_PASSWORD"
+needs = "a spare Mac reached by SSH, unlocked, with Screen Sharing on, jq and Cua Driver, its user an administrator with the password in ROADTEST_CONTRACT_PASSWORD"
 target = "spare-mac"
 ready = ["sh", "-c", "test -n \"$ROADTEST_CONTRACT_PASSWORD\""]
 version = ["sw_vers", "-productVersion"]
-faults = ["wrong-password"]
+faults = ["wrong-password", "lock-outside-gui"]
 
 [[standin.case]]
 name = "wake"
@@ -665,6 +701,19 @@ args = ["domain"]
 name = "wrong-password"
 args = ["wrong-password"]
 fault = "wrong-password"
+
+[[standin.case]]
+name = "gui-job"
+args = ["gui-job"]
+
+[[standin.case]]
+name = "lock-and-unlock"
+args = ["lock-and-unlock"]
+
+[[standin.case]]
+name = "lock-outside-gui"
+args = ["lock-outside-gui"]
+fault = "lock-outside-gui"
 
 [[standin]]
 name = "cua-driver"
