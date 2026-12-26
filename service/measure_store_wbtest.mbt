@@ -48,7 +48,7 @@ async test "even with every case passed the verdict cannot be ready on observed 
     assert_eq(host.verdict(), "cannot_say")
     let page = host.page(language="en")
     assert_true(
-      page.contains("An observer may have affected the measurements."),
+      page.contains("Something else that was running may have changed this."),
     )
     host.done(Run(End(dry_run=false))) |> ignore
     host.start("2.0")
