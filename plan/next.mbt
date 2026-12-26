@@ -88,8 +88,8 @@ pub fn Now::next(self : Now, binary : String) -> Next {
     PutBack => put_back(aside[0])
     Retest => {
       let known = self.retests[0]
-      let how = if self.flows.contains(known.case_id) {
-        "play its flow, `\{binary} flow play \{known.case_id}`"
+      let how = if self.flows.contains(flow_name(known.case_id)) {
+        "play its flow, `\{binary} flow play \{flow_name(known.case_id)}`"
       } else {
         "follow the steps `\{binary} finding show \{known.id}` answers"
       }
@@ -128,7 +128,7 @@ pub fn Now::next(self : Now, binary : String) -> Next {
       let known = self.unflowed[0]
       answer(
         "Finding \{known.id} was grave and is closed: make its case `\{known.case_id}` a flow of the project, so that it is never missed again.",
-        "flow record \{known.case_id}",
+        "flow record \{flow_name(known.case_id)}",
         page("flow"),
       )
     }
@@ -152,8 +152,12 @@ fn Now::try_case(self : Now, need : Need, binary : String) -> Next {
     }
   }
   let first = "Case `\{id}` (`\{area}`). \{sentence(need.situation)} What should be seen: \{sentence(need.expected)}"
-  if self.flows.contains(id) {
-    { what: first, command: Some("\{binary} flow play \{id}"), read: None, }
+  if self.flows.contains(flow_name(id)) {
+    {
+      what: first,
+      command: Some("\{binary} flow play \{flow_name(id)}"),
+      read: None,
+    }
   } else if need.area is Figures {
     {
       what: "\{first} Measure, then record it with `\{binary} result \{id}`.",
@@ -180,4 +184,11 @@ fn sentence(text : String) -> String {
   } else {
     "\{text}."
   }
+}
+
+///|
+/// The name of the flow that plays the case `id`: the same, with a `-` for
+/// each `.`, which a flow's name has none of.
+pub fn flow_name(id : String) -> String {
+  id.replace_all(old=".", new="-")
 }

@@ -70,12 +70,31 @@ pub(all) struct Picture {
 /// A figure beside the last release's, each value with its unit.
 #derive(Debug)
 pub(all) struct Figure {
+  /// As the project or `measure` names it.
   name : String
-  now : String
-  before : String?
+  /// None when it was not measured.
+  now : (Int32, String)?
+  before : (Int32, String)?
   judged : @run.Judged
-  /// Why it was judged so.
-  why : String?
+  why : Why?
+}
+
+///|
+/// Why a figure was judged as it was.
+#derive(Eq, Debug)
+pub(all) enum Why {
+  /// It moves by so much between two measurements of one version.
+  Moves((Int32, String))
+  /// It was measured too few times.
+  TooFew
+  /// The last release did not measure it.
+  NotBefore
+  /// The last release was measured on other devices.
+  OtherDevices
+  /// The network was not the same.
+  OtherLine
+  /// It was not measured.
+  NotMeasured
 }
 
 ///|
@@ -241,14 +260,23 @@ fn Page::write_figures(self : Page, out : StringBuilder, t : Words) -> Unit {
       NotComparable => ("unsure", t.not_comparable)
     }
     let why = match figure.why {
-      Some(why) => "<span class=\"why\">\{escape(why)}</span>"
+      Some(why) => "<span class=\"why\">\{(t.why)(why)}</span>"
       None => ""
     }
     out.write_string(
-      "<tr><th scope=\"row\">\{escape(figure.name)}<span class=\"mark \{mark}\">\{says}</span>\{why}</th><td>\{escape(figure.now)}</td><td>\{escape(figure.before.unwrap_or("–"))}</td></tr>\n",
+      "<tr><th scope=\"row\">\{escape((t.name)(figure.name))}<span class=\"mark \{mark}\">\{says}</span>\{why}</th><td>\{shown(figure.now)}</td><td>\{shown(figure.before)}</td></tr>\n",
     )
   }
   out.write_string("</tbody>\n</table>\n")
+}
+
+///|
+/// A value with its unit, as HTML.
+fn shown(value : (Int32, String)?) -> String {
+  match value {
+    Some(value) => escape(amount(value))
+    None => "–"
+  }
 }
 
 ///|

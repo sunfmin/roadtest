@@ -31,6 +31,12 @@ pub fn Language::tag(self : Language) -> String {
 }
 
 ///|
+/// The limit of a run whose app has no command that answers its status.
+pub fn Language::no_status(self : Language) -> String {
+  words(self).no_status
+}
+
+///|
 /// The page's own words in one language.
 priv struct Words {
   verdict : (@run.Verdict, @run.Kind) -> String
@@ -49,6 +55,8 @@ priv struct Words {
   number : (Int32, String) -> String
   figures : String
   figure : String
+  name : (String) -> String
+  why : (Why) -> String
   before : String
   not_worse : String
   first : String
@@ -64,6 +72,7 @@ priv struct Words {
   passed : String
   excused : String
   limits : String
+  no_status : String
 }
 
 ///|
@@ -81,6 +90,40 @@ fn count(n : Int32, one : String, many : String) -> String {
     "1 \{one}"
   } else {
     "\{n} \{many}"
+  }
+}
+
+///|
+/// A figure's name in a language: those `measure` gives, on the far side
+/// too, and any other as the project wrote it.
+fn named(
+  name : String,
+  launch~ : String,
+  cpu~ : String,
+  memory~ : String,
+  far~ : (String) -> String,
+) -> String {
+  let own = name => {
+    match name {
+      "launch" => launch
+      "cpu" => cpu
+      "memory" => memory
+      other => other
+    }
+  }
+  match name {
+    [.. "far.", .. rest] => far(own(rest.to_owned()))
+    _ => own(name)
+  }
+}
+
+///|
+/// A value with its unit, one a person reads: memory in MB.
+fn amount(value : (Int32, String)) -> String {
+  match value {
+    (kib, "KiB") if kib >= 1024 => "\{(kib + 512) / 1024} MB"
+    (n, "%") => "\{n}%"
+    (n, unit) => "\{n} \{unit}"
   }
 }
 
@@ -141,6 +184,22 @@ let english : Words = {
   number: (id, version) => "Problem \{id}, seen in \{version}",
   figures: "Measurements",
   figure: "Measured",
+  name: name => {
+    named(name, launch="Time to start", cpu="Processor use", memory="Memory", far=name => {
+      "\{name}, other device"
+    })
+  },
+  why: why => {
+    match why {
+      Moves(margin) =>
+        "It differs by up to \{escape(amount(margin))} from one measurement to the next."
+      TooFew => "It was measured too few times."
+      NotBefore => "The last release did not measure it."
+      OtherDevices => "The last release was measured on other devices."
+      OtherLine => "The network was not the same as for the last release."
+      NotMeasured => "It was not measured."
+    }
+  },
   before: "Last release",
   not_worse: "Not worse",
   first: "Nothing to compare with yet",
@@ -156,6 +215,7 @@ let english : Words = {
   passed: "Passed tests",
   excused: "Does not apply to this app",
   limits: "What this test could not see",
+  no_status: "The app cannot be asked how it is, so it was judged only by what its windows show.",
 }
 
 ///|
@@ -211,6 +271,26 @@ let chinese : Words = {
   number: (id, version) => "问题 \{id}，在 \{version} 中发现",
   figures: "测量结果",
   figure: "项目",
+  name: name => {
+    named(
+      name,
+      launch="启动时间",
+      cpu="处理器占用",
+      memory="内存占用",
+      far=name => "\{name}（另一台设备）",
+    )
+  },
+  why: why => {
+    match why {
+      Moves(margin) =>
+        "多次测量之间本来就会相差 \{escape(amount(margin))} 以内。"
+      TooFew => "测量次数太少。"
+      NotBefore => "上一版没有测量这一项。"
+      OtherDevices => "上一版是在别的设备上测量的。"
+      OtherLine => "网络情况和上一版测量时不同。"
+      NotMeasured => "这一项没有测量。"
+    }
+  },
   before: "上一版",
   not_worse: "没有变差",
   first: "还没有可比较的数据",
@@ -226,4 +306,5 @@ let chinese : Words = {
   passed: "通过的测试",
   excused: "不适用于这个应用",
   limits: "这次测试看不到的地方",
+  no_status: "这个应用不能直接查询状态，只能根据窗口显示的内容判断。",
 }

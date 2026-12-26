@@ -31,6 +31,18 @@ pub(all) struct Need {
 }
 
 ///|
+/// The need as an answer shows it.
+pub impl ToJson for Need with fn to_json(self) {
+  {
+    "case": @help.nullable(self.case_id),
+    "area": ToJson::to_json(self.area),
+    "outcome": ToJson::to_json(self.outcome),
+    "why": @help.nullable(self.why),
+    "finding": @help.nullable(self.finding),
+  }
+}
+
+///|
 /// Everything the verdict of a run counts, in the order a run takes it. A
 /// full run needs each case of each area the app has, and an area with no
 /// case is a need nobody can have met. A quick one needs one main case, the

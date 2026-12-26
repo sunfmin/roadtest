@@ -91,37 +91,29 @@ fn sample(
     previous: Some("2.3"),
     figures: [
       {
-        name: pick("Launch time", "启动时间"),
-        now: "0.9 s",
-        before: Some("0.9 s"),
+        name: "launch",
+        now: Some((910, "ms")),
+        before: Some((900, "ms")),
         judged: Held,
-        why: None,
+        why: Some(Moves((40, "ms"))),
       },
       {
-        name: pick("Memory", "内存"),
-        now: "412 MB",
-        before: Some("260 MB"),
+        name: "far.memory",
+        now: Some((412 * 1024, "KiB")),
+        before: Some((260 * 1024, "KiB")),
         judged: Worse,
-        why: Some(
-          pick(
-            "It moves by 20 MB between runs.", "多次测量之间相差约 20 MB。",
-          ),
-        ),
+        why: Some(Moves((20 * 1024, "KiB"))),
       },
       {
-        name: pick("Frames a second", "每秒帧数"),
-        now: "41",
-        before: Some("58"),
+        name: "frames",
+        now: Some((41, "frames/s")),
+        before: Some((58, "frames/s")),
         judged: NotComparable,
-        why: Some(
-          pick(
-            "The network was slower this time.", "这次的网络比较慢。",
-          ),
-        ),
+        why: Some(OtherLine),
       },
       {
-        name: pick("Delay", "延迟"),
-        now: "31 ms",
+        name: "cpu",
+        now: Some((12, "%")),
         before: None,
         judged: Held,
         why: None,
@@ -231,10 +223,10 @@ test "every text of a report is escaped" {
     figures: [
       {
         name: hostile,
-        now: hostile,
-        before: Some(hostile),
+        now: Some((1, hostile)),
+        before: Some((1, hostile)),
         judged: Worse,
-        why: Some(hostile),
+        why: Some(Moves((1, hostile))),
       },
     ],
     cases: [

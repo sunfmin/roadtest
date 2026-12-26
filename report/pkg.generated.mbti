@@ -33,6 +33,7 @@ pub(all) enum Language {
   Chinese
 }
 pub fn Language::from_tag(String) -> Self?
+pub fn Language::no_status(Self) -> String
 pub fn Language::tag(Self) -> String
 
 #derive(@debug.Debug)

@@ -8,13 +8,19 @@ import {
 }
 
 // Values
-pub let fields : Array[(String, String)]
+pub let fields : Array[Field]
 
 pub fn newer(String, than~ : String) -> Bool
 
 // Errors
 
 // Types and methods
+pub struct Field {
+  name : String
+  wants : String
+}
+pub impl @help.Table for Field
+
 #derive(Eq, @debug.Debug)
 pub struct Record {
   title : String
@@ -30,6 +36,7 @@ pub struct Record {
   fixed_means : String
 }
 pub fn Record::read(@json.Json) -> Result[Self, Array[String]]
+pub fn Record::with_evidence(Self, Array[String]) -> Self
 pub impl @json.ToJson for Record
 
 #derive(Eq, @debug.Debug)

@@ -29,20 +29,43 @@ pub struct Record {
 }
 
 ///|
+/// A field of a record, and what to write in it.
+pub struct Field {
+  name : String
+  wants : String
+}
+
+///|
+pub impl @help.Table for Field with fn code(self) {
+  self.name
+}
+
+///|
+pub impl @help.Table for Field with fn help(self) {
+  self.wants
+}
+
+///|
 /// The fields of a record, each with what to write in it, in the order they
 /// are asked for and printed.
-pub let fields : Array[(String, String)] = [
-  ("title", "what is wrong, in one line"),
-  ("grave", "`true` when it stops a release, else `false`"),
-  ("case", "the case it was seen in, by its id"),
-  ("device", "the device it was seen on"),
-  ("version", "the version of the app it was seen in"),
-  ("situation", "how the app, the device and the network were before"),
-  ("steps", "a list: what to do to see it again, one step each"),
-  ("seen", "what was seen"),
-  ("expected", "what should be seen"),
-  ("evidence", "a list: the paths `roadtest evidence take` answered"),
-  ("fixed_means", "what must be true for it to be fixed"),
+pub let fields : Array[Field] = [
+  { name: "title", wants: "what is wrong, in one line", },
+  { name: "grave", wants: "`true` when it stops a release, else `false`", },
+  { name: "case", wants: "the case it was seen in, by its id", },
+  { name: "device", wants: "the device it was seen on", },
+  { name: "version", wants: "the version of the app it was seen in", },
+  {
+    name: "situation",
+    wants: "how the app, the device and the network were before",
+  },
+  { name: "steps", wants: "a list: what to do to see it again, one step each", },
+  { name: "seen", wants: "what was seen", },
+  { name: "expected", wants: "what should be seen", },
+  {
+    name: "evidence",
+    wants: "a list: the paths `roadtest evidence take` answered",
+  },
+  { name: "fixed_means", wants: "what must be true for it to be fixed", },
 ]
 
 ///|
@@ -101,7 +124,7 @@ pub fn Record::read(json : Json) -> Result[Record, Array[String]] {
     fixed_means: text("fixed_means"),
   }
   for name, _ in object {
-    if !fields.iter().any(field => field.0 == name) {
+    if !fields.iter().any(field => field.name == name) {
       faults.push("a finding has no field `\{name}`")
     }
   }
@@ -117,8 +140,8 @@ pub fn Record::read(json : Json) -> Result[Record, Array[String]] {
 fn wanted(name : String) -> String {
   let what = fields
     .iter()
-    .find_first(field => field.0 == name)
-    .map_or("", field => field.1)
+    .find_first(field => field.name == name)
+    .map_or("", field => field.wants)
   "`\{name}` is missing: \{what}"
 }
 
@@ -143,4 +166,13 @@ pub impl ToJson for Record with fn to_json(self) {
 ///|
 fn blank(text : String) -> Bool {
   text.trim().is_empty()
+}
+
+///|
+/// The record with what was taken when the problem was seen again, the
+/// newest first.
+pub fn Record::with_evidence(self : Record, evidence : Array[String]) -> Record {
+  let all = evidence.copy()
+  all.append(self.evidence.iter().to_array())
+  { ..self, evidence: FixedArray::from_array(all), }
 }
