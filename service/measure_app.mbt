@@ -47,7 +47,7 @@ priv struct Sampler {
   app : @project.App
   which : Array[String]
   far : Bool
-  status : Array[@project.StatusFigure]
+  status : Map[String, @project.StatusFigure]
   series : Map[String, Series]
   windows : Array[Json]
   without : Map[String, String]
@@ -68,24 +68,26 @@ fn sampler(
   which : Array[String],
   far~ : Bool,
 ) -> Sampler {
-  let status = app.figures.filter(f => {
-    match f.on {
-      Device => !far
-      Far => far
-      Both => true
-    }
-  })
-  {
+  let side : Sampler = {
     world,
     device,
     app,
     which,
     far,
-    status,
+    status: Map([]),
     series: Map([]),
     windows: [],
     without: Map([]),
   }
+  for f in app.figures {
+    match f.on {
+      Device if far => continue
+      Far if !far => continue
+      Both => side.status[side.name(f.name)] = f
+      _ => side.status[f.name] = f
+    }
+  }
+  side
 }
 
 ///|
@@ -94,15 +96,6 @@ fn Sampler::name(self : Sampler, name : String) -> String {
     "far." + name
   } else {
     name
-  }
-}
-
-///|
-fn Sampler::status_name(self : Sampler, f : @project.StatusFigure) -> String {
-  if f.on is Both {
-    self.name(f.name)
-  } else {
-    f.name
   }
 }
 
@@ -119,10 +112,8 @@ fn Sampler::record(
     self.without[name] = why
     return
   }
-  match self.series.get(name) {
-    None => self.series[name] = { unit, better, values: [n], }
-    Some(series) => series.values.push(n)
-  }
+  let series = self.series.get_or_init(name, () => { unit, better, values: [], })
+  series.values.push(n)
 }
 
 ///|
@@ -207,21 +198,14 @@ fn Sampler::process_window(
     "the memory of every process was not available at the end of the window",
   )
   if window is Some(w) {
-    let processes : Array[Json] = []
-    for process in w.processes {
-      processes.push({
-        "pid": Json(process.pid),
-        "executable": Json(process.executable),
-        "cpu_percent": @help.nullable(process.cpu_percent),
-        "memory_kib": @help.nullable(process.memory_kib),
-      })
-    }
+    let processes = w.processes.map(process => {
+      "pid": Json(process.pid),
+      "executable": Json(process.executable),
+      "cpu_percent": @help.nullable(process.cpu_percent),
+      "memory_kib": @help.nullable(process.memory_kib),
+    })
     self.windows.push({
-      "side": if self.far {
-        "far"
-      } else {
-        "device"
-      },
+      "side": Json(if self.far { "far" } else { "device" }),
       "elapsed_ms": Json(ms),
       "processes": Json(processes),
     })
@@ -232,7 +216,7 @@ fn Sampler::process_window(
 /// Counters need two readings. A gauge needs just the last one.
 /// Time each pair from its own start so neither gets a guessed rate.
 async fn Sampler::sample(self : Sampler, ms : Int32) -> Unit {
-  let counters = self.status.iter().any(f => f.per_second)
+  let counters = self.status.values().any(f => f.per_second)
   let first = if counters { self.numbers() } else { Json::null() }
   let counters_start = @async.now()
   let (bundle, a) = self.snapshot()
@@ -251,7 +235,7 @@ async fn Sampler::sample(self : Sampler, ms : Int32) -> Unit {
   }
   let last = self.numbers()
   let elapsed_ms = since_ms(counters_start)
-  for f in self.status {
+  for name, f in self.status {
     let end = @measure.status_number(last, f.path)
     let value = if f.per_second {
       @measure.counter_rate(
@@ -263,7 +247,7 @@ async fn Sampler::sample(self : Sampler, ms : Int32) -> Unit {
       end
     }
     self.record(
-      self.status_name(f),
+      name,
       f.unit,
       if f.better == "higher" {
         Higher
@@ -272,11 +256,9 @@ async fn Sampler::sample(self : Sampler, ms : Int32) -> Unit {
       },
       value,
       if f.per_second {
-        "no pair of increasing counter readings at " +
-        f.path +
-        " in the app's status"
+        "no pair of increasing counter readings at \{f.path} in the app's status"
       } else {
-        "no whole number at " + f.path + " in the app's status"
+        "no whole number at \{f.path} in the app's status"
       },
     )
   }
@@ -287,8 +269,8 @@ fn Sampler::miss(self : Sampler, why : String) -> Unit {
   for name in ["launch", "cpu", "memory"] {
     self.without[self.name(name)] = why
   }
-  for f in self.status {
-    self.without[self.status_name(f)] = why
+  for name in self.status.keys() {
+    self.without[name] = why
   }
 }
 

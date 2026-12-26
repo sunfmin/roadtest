@@ -291,14 +291,8 @@ async fn World::measure_app(
   let (line, reason) : (@measure.BareLine, String?) = match probe {
     None => (Local, None)
     Some(Err(why)) => (Missing, Some(why))
-    Some(Ok(p)) => {
-      let line = @measure.bare_line(
-        kind=p.kind,
-        p50_us=p.p50_us,
-        p95_us=p.p95_us,
-        kib_s=p.kib_s,
-        elapsed_ms~,
-      )
+    Some(Ok(finish)) => {
+      let line = finish(elapsed_ms)
       if line is Missing {
         (
           Missing,
@@ -337,17 +331,14 @@ async fn World::measure_app(
         readings[name] = series.values
       }
     }
-    for name, why in side.without {
-      without[name] = why
-    }
+    without.merge_in_place(side.without)
     windows.append(side.windows)
   }
-  let observed = values.iter().any(f => f.observed) ||
-    without.keys().any(observes)
   let figures = @measure.Figures::{
     conditions: { devices, line, },
     values: FixedArray::from_array(values),
   }
+  let observed = figures.observed() || without.keys().any(observes)
   guard figures.release() is Object(record) &&
     record.get("values") is Some(Object(fields)) else {
     refuse(Failed, "no key for the devices", "check the device registrations")

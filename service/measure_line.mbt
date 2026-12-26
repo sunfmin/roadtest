@@ -11,14 +11,8 @@ fn since_ms(start : Int64) -> Int32 {
 }
 
 ///|
-/// Recheck the minute after measuring the app. A slow run can leave a
-/// valid probe outside its minute.
-priv struct Probe {
-  kind : String
-  p50_us : Int32
-  p95_us : Int32
-  kib_s : Int32
-}
+/// Finish the probe with the whole elapsed time after measuring the app.
+type Probe = (Int32) -> @measure.BareLine
 
 ///|
 /// Read the address the far end of this very SSH reach accepted. The
@@ -75,7 +69,9 @@ async fn World::probe(
     kib_s > 0 else {
     return Err("the bounded transfer over SSH did not finish in time")
   }
-  Ok({ kind, p50_us, p95_us, kib_s, })
+  Ok(elapsed_ms => {
+    @measure.bare_line(kind~, p50_us~, p95_us~, kib_s~, elapsed_ms~)
+  })
 }
 
 ///|
