@@ -43,7 +43,7 @@ pub(all) struct Release {
   /// The day the run ended.
   day : String
   verdict : Verdict
-  reasons : Array[Reason]
+  reasons : FixedArray[Reason]
   /// The figures of the run and the line they were measured on, as
   /// `measure` writes them for a repository; one JSON
   /// value as text; `null` when none were taken.

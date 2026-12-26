@@ -75,7 +75,7 @@ pub(all) struct Release {
   version : String
   day : String
   verdict : Verdict
-  reasons : Array[Reason]
+  reasons : FixedArray[Reason]
   figures : String
 }
 pub fn Release::text(Self) -> String raise
