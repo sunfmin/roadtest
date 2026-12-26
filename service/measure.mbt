@@ -142,12 +142,24 @@ async fn World::compare_figures(
       }
     }
   }
+  let found = match row.figures {
+    { "observers": Array(found), .. } => found
+    _ => []
+  }
   let answer : Json = {
     "run": Json(run.id),
     "against": @help.nullable(last.map(it => it.0)),
     "line": Json(now.line),
     "previous_line": @help.nullable(last.map(it => it.1.conditions.line)),
     "observed": Json(now.observed),
+    "observers": Json(found),
+    "fix": if now.observed {
+      Json(observer_fix)
+    } else if last is Some((_, old)) && old.conditions.observed {
+      "Use an earlier release measured without an observer, or measure that release again."
+    } else {
+      Json::null()
+    },
     "previous_observed": @help.nullable(
       last.map(it => it.1.conditions.observed),
     ),
@@ -211,6 +223,7 @@ async fn World::measure_app(
     registration_changed()
   }
   let start = @async.now()
+  let first = watch_sides(sides, "before")
   let probe = if sides.length() == 2 {
     Some(self.probe_line(device, sides[1].device))
   } else {
@@ -223,6 +236,7 @@ async fn World::measure_app(
     }),
     max_concurrency=2,
   )
+  let after = watch_sides(sides, "after")
   for result in results {
     if result is Err(error) {
       raise error
@@ -267,8 +281,16 @@ async fn World::measure_app(
     }
     windows.append(side.windows)
   }
+  let watched = observers(
+    [..first, ..after],
+    match line {
+      Measured(line) => Some(line.kib_s)
+      _ => None
+    },
+  )
+  let observed = !watched.found.is_empty()
   let figures = @measure.Figures::{
-    conditions: { devices, line, observed: false, },
+    conditions: { devices, line, observed, },
     values: FixedArray::from_array(values),
   }
   guard figures.release() is Object(record) &&
@@ -289,6 +311,8 @@ async fn World::measure_app(
   record["without"] = Json(without)
   record["windows"] = Json(windows)
   record["line_reason"] = @help.nullable(reason)
+  record["observers"] = Json(watched.found)
+  record["observer_check"] = watched.check
   let (row, _) = self.settle(dry_run=false, tx => {
     guard open_run(tx) is Some(now) && now.id == run.id else {
       refuse(
@@ -312,6 +336,14 @@ async fn World::measure_app(
     "id": Json(row.id),
     "line": Json(line),
     "line_reason": @help.nullable(reason),
+    "observed": Json(observed),
+    "observers": Json(watched.found),
+    "observer_check": watched.check,
+    "fix": if observed {
+      Json(observer_fix)
+    } else {
+      Json::null()
+    },
     "figures": Json(fields),
     "windows": Json(windows),
     "without": Json(without),

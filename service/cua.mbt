@@ -61,6 +61,7 @@ async fn Cua::call(
         argv,
         limit=cua_limit,
         input=Json(args).stringify(),
+        evidence=args.contains("screenshot_format"),
       )
     Some(Secret(bytes)) => {
       args["text"] = Json(@utf8.decode_lossy(bytes).trim_end(chars="\r\n"))

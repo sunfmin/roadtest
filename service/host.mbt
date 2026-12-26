@@ -46,9 +46,25 @@ async fn World::run(
   input? : String,
   secret? : Secret,
   uncompressed~ : Bool = false,
+  evidence~ : Bool = false,
   file? : String,
 ) -> Ran {
-  let wrapped = ["/usr/bin/perl", "-e", limited, limit.to_string(), ..argv]
+  // A concurrent take can recognise our work, on either end of SSH,
+  // without asking for the arguments or input of another command.
+  let tag = if evidence {
+    "# \{@core.binary}-evidence\n"
+  } else if uncompressed || file is Some(_) {
+    "# \{@core.binary}-transfer\n"
+  } else {
+    ""
+  }
+  let wrapped = [
+    "/usr/bin/perl",
+    "-e",
+    tag + limited,
+    limit.to_string(),
+    ..argv,
+  ]
   let (argv, seconds) = match (device.reach, device.address) {
     (Local, _) => (wrapped, limit)
     (Ssh, Some(address)) =>

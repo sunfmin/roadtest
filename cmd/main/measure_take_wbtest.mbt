@@ -74,15 +74,56 @@ let readings_script : String =
   #|#!/bin/sh
   #|set -eu
   #|cd "$HOME"
+  #|scene=none
+  #|if test -f scene; then read -r scene <scene; fi
+  #|if test "$scene" = late; then
+  #|  read -r n <tick || test -n "$n"
+  #|  if test "$n" -gt 0; then scene=recording; fi
+  #|fi
   #|case "${0##*/}" in
   #|  plutil) test "$2" = CFBundleIdentifier; read -r id <"$6"; echo "$id" ;;
-  #|  pgrep) test -f running || exit 1; printf '9999991\n9999992\n' ;;
-  #|  ps) test "$5" = pid=,time=,rss=,comm=
+  #|  pgrep) if test "$1" = -f; then
+  #|        case "$scene/$2" in
+  #|          jobs/*-evidence*) echo 85 ;;
+  #|          jobs/*-transfer*) echo 86 ;;
+  #|          *) exit 1 ;;
+  #|        esac
+  #|        exit 0
+  #|      fi
+  #|      test -f running || exit 1; printf '9999991\n9999992\n' ;;
+  #|  nettop) test "$*" = "-P -n -x -t external -L 2 -s 1 -J bytes_in,bytes_out"
+  #|      read -r i <tick || test -n "$i"; echo "scan $i" >> scans
+  #|      test "$scene" != blind || exit 1
+  #|      echo 'time,,bytes_in,bytes_out,'
+  #|      for i in 0 1; do
+  #|        echo "10:00:0$i.000000,Quiet.80,$((i*256)),0,"
+  #|        case "$scene" in
+  #|          client) echo "10:00:0$i.000000,Screen Sharing.81,$((i*8192)),0," ;;
+  #|          busy) echo "10:00:0$i.000000,Other.82,0,$((i*1073741824))," ;;
+  #|          own) echo "10:00:0$i.000000,Main.9999991,0,$((i*1073741824)),"
+  #|               echo "10:00:0$i.000000,Worker.9999992,$((i*1073741824)),0," ;;
+  #|        esac
+  #|      done ;;
+  #|  lsof) test "$scene" = server || exit 1; printf 'p83\ncscreensharingd\n' ;;
+  #|  pmset) if test "$scene" = recording; then echo 'pid 84(Recorder): Screen recording'; fi ;;
+  #|  ps) if test "$1" = -axww; then
+  #|        echo "9999991 $HOME/Applications/Fixture.app/Contents/MacOS/Main"
+  #|        echo "9999992 $HOME/Applications/Fixture.app/Contents/Helpers/Worker"
+  #|        echo '80 /bin/Quiet'
+  #|        echo '82 /bin/Other'
+  #|        echo '83 /bin/screensharingd'
+  #|        echo '84 /bin/Recorder'
+  #|        echo '85 /bin/roadtest'
+  #|        echo '86 /bin/ssh'
+  #|        if test "$scene" = client; then echo '81 /bin/Screen Sharing'; fi
+  #|        exit 0
+  #|      fi
+  #|      test "$5" = pid=,time=,rss=,comm=
   #|      read -r i <tick || test -n "$i"; echo $((i+1)) > tick
   #|      echo "9999991 0:$i.00 80 $HOME/Applications/Fixture.app/Contents/MacOS/Main"
   #|      echo "9999992 0:00.10 20 $HOME/Applications/Fixture.app/Contents/Helpers/Worker" ;;
   #|  open) test "$1" = -g; test ! -e running; : >running; echo open >> changes ;;
-  #|  kill) test "$*" = "-TERM 9999991 9999992"; mv running closed; echo close >> changes ;;
+  #|  kill) echo "$*" >> signals; test "$*" = "-TERM 9999991 9999992"; mv running closed; echo close >> changes ;;
   #|  cua-driver) read -r args || test -n "$args"
   #|      case "$2" in
   #|        list_windows) echo '{"windows":[{"is_on_screen":true,"layer":0,"window_id":12}]}' ;;
@@ -120,7 +161,7 @@ async fn measuring(
     for
       name in [
         "pgrep", "ps", "open", "kill", "cua-driver", "fixture-status", "route", "networksetup",
-        "ping", "plutil",
+        "ping", "plutil", "nettop", "lsof", "pmset",
       ] {
       let file = "\{root}/bin/\{name}"
       @fs.write_text(file, readings_script + "\n", permission=0o755)

@@ -12,6 +12,40 @@ async fn registered_key(db : String) -> String {
 }
 
 ///|
+async test "even with every case passed the verdict cannot be ready on observed figures" {
+  with_host(async fn(host) {
+    host.start("1.0")
+    host.pass()
+    let figures = started(900)
+    guard figures is Object(fields) else { fail("no figures") }
+    fields["observed"] = true
+    host.write(tx => {
+      guard open_run(tx) is Some(run) else { fail("no run") }
+      add_figures(tx, run=run.id, figures~, line=None)
+    })
+    |> ignore
+    assert_eq(host.verdict(), "cannot_say")
+    guard host.done(Report(language=Some("en"), project=None, dry_run=false))
+      is { "report": String(path), .. } else {
+      fail("no report")
+    }
+    let page = @fs.read_text(path)
+    assert_true(
+      page.contains("An observer may have affected the measurements."),
+    )
+    host.done(Run(End(dry_run=false))) |> ignore
+    host.start("2.0")
+    host.pass()
+    host.write(tx => {
+      guard open_run(tx) is Some(run) else { fail("no run") }
+      add_figures(tx, run=run.id, figures=started(900), line=None)
+    })
+    |> ignore
+    assert_eq(host.verdict(), "cannot_say")
+  })
+}
+
+///|
 async test "figures follow one device registration, never a name used again" {
   @scratch.with_dir("registrations", async fn(root) {
     let db = "\{root}/store.db"

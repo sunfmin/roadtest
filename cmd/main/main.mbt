@@ -624,7 +624,11 @@ impl @help.Command for Command with fn help(self) {
           #|
           #|A project's `figures` in `roadtest/app.json` may also name numbers in its status, for example `[{"name":"rate","path":"links.0.frames","unit":"frames/s","better":"higher","per_second":true}]`. Names and indexes from zero are joined by dots. Use `lower` or `higher`, and `on` of `device` (the default), `far` or `both`. A figure read on just one side keeps its name. For `both` the second starts with `far.`. Leave out `per_second` for a reading as it stands. Floors give a `figure` and its `at_most` or `at_least` in the same whole units.
           #|
-          #|With one Mac here and the other reached over SSH, `take` first measures the bare line. It gives the kind of line, `p50_us` and `p95_us` from 20 ping replies in microseconds, and `kib_s` from 8 MiB over that SSH reach, including startup. A missing line has a `line_reason`.
+          #|With one Mac here and the other reached over SSH, `take` measures the bare line just before the app. It gives the kind of line, `p50_us` and `p95_us` from 20 ping replies in microseconds, and `kib_s` from 8 MiB over that SSH reach, including startup. A missing line has a `line_reason`.
+          #|
+          #|Before and after, `take` looks on each device for observers. It names screen sharing and recording, this tool's evidence and transfers, and other processes moving at least a twentieth of the line's speed. That is a quarter of the difference allowed between like lines. Without a measured speed the threshold is 1 MiB/s. The app's own traffic is excluded. `observer_check` says what could not be seen. An observer's `kib_s` is null when its rate was not visible.
+          #|
+          #|The tool never ends a session. Close only what you started for this test and let your transfers finish. Ask the owner about anything else. Figures taken beside an observer stay marked `observed`, compare as `not_comparable` and cannot give a verdict of `ready`. The release keeps that mark alone. The observers' names stay on the host.
           #|
           #|`take` answers the `figures` with their samples, median, spread and margin. `windows` holds the processes. `without` says what could not be measured and why. When `too_short` is true, see each figure's `margin_reason`. Repeat the take with enough time for at least three readings together.
           #|

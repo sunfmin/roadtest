@@ -26,6 +26,21 @@ async fn World::compared(
     for value in taken.values {
       figures.push(beside(value, taken.conditions, last, app))
     }
+    if taken.conditions.observed &&
+      taken.values.length() == 0 &&
+      row is Some(row) &&
+      row.figures is { "without": Object(without), .. } {
+      for name, _ in without {
+        figures.push({
+          name,
+          title: None,
+          now: None,
+          before: None,
+          judged: NotComparable,
+          why: Some(Observed),
+        })
+      }
+    }
   }
   // A reading lost this time must not disappear from the verdict.
   // One missed repeat alone does not mean the figure was lost.
