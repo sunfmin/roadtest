@@ -36,8 +36,9 @@ async fn answer_app(
           irreversible=None,
         )
       }
-      world.close_app(device, RemoveApp, app, agreed~)
       let id = world.new_id()
+      world.close_app(device, RemoveApp, app, id, agreed~)
+      errdefer @async.protect_from_cancel(() => world.reopen(device, id))
       let plan = to_move(device, app, paths=[at])
       let change = move_change(
         id,
@@ -148,7 +149,7 @@ fn to_move(
 ) -> String raise {
   let want : Json = {
     "app": ToJson::to_json(target(app)),
-    "manual": Json(device.tier is Own && away == ""),
+    "manual": Json(device.tier is Own),
     "away": Json(away),
     "replacement": Json(replacement),
     "paths": Json(paths.map(path => Json(path))),
@@ -274,8 +275,9 @@ async fn World::install(
       limit=undo_limit,
     )
     |> ignore
-    self.close_app(device, Install, app, agreed=false)
     let id = self.new_id()
+    self.close_app(device, Install, app, id, agreed=false)
+    errdefer @async.protect_from_cancel(() => self.reopen(device, id))
     let plan = to_move(device, app, paths=[at], replacement=found.sum)
     let change = move_change(
       id,

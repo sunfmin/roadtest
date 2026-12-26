@@ -30,8 +30,9 @@ async fn answer_state(
         world.aside_undo(device, app),
       )
       if !there && !dry_run {
-        world.close_app(device, MoveData, app, agreed~)
         let id = world.new_id()
+        world.close_app(device, MoveData, app, id, agreed~)
+        errdefer @async.protect_from_cancel(() => world.reopen(device, id))
         let plan = data_plan(device, app)
         let change = move_change(id, plan, what=data_aside(app))
         world.change_from(device, MoveData, change, agreed~, before => {
@@ -62,6 +63,9 @@ async fn answer_state(
             "the data is not all back: \{problem}",
             "see to it on the device, then the command again; `\{@core.binary} undo list` keeps it until it is done",
           )
+        }
+        if undo.read is [.., "placed", id, _] {
+          world.reopen(device, id)
         }
       }
       world.state_written(device, app, aside=false, changed=true)

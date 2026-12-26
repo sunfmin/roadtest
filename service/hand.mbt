@@ -650,6 +650,7 @@ async fn World::close_app(
   device : @device.Device,
   act : @device.Act,
   app : @project.App,
+  move : String,
   agreed~ : Bool,
 ) -> Unit {
   let id = self.new_id()
@@ -675,13 +676,44 @@ async fn World::close_app(
     id,
     what="the app was open, and is closed",
     read=("running", which),
-    back=("open", which),
+    back=("open", [..which, move]),
     left=true,
   )
   self.change(device, act, change, agreed~, () => {
     self.by_hand(device, "quit", [id, ..which], what="closing the app")
     |> ignore
   })
+}
+
+///|
+/// The move for which this undo would reopen an app. The undo of a
+/// deliberate kill has no such dependency.
+fn closed_for(undo : @journal.Undo) -> String? {
+  match undo.back {
+    [.., "open", _, _, _, _, move] => Some(move)
+    _ => None
+  }
+}
+
+///|
+/// Finish the pair when a move failed or a walk ended, without undoing
+/// any other change. A move still owed must come back first.
+async fn World::reopen(
+  self : World,
+  device : @device.Device,
+  move : String,
+) -> Unit {
+  let pending = self.store.read(tx => open_undos(tx, Some(device.name)))
+  if pending.iter().find_first(undo => closed_for(undo) == Some(move))
+    is Some(undo) &&
+    self.claim(undo, self.me(), dry_run=false, latest=undo.id) &&
+    self.put_back(undo) is Some(problem) {
+    refuse(
+      UndoOpen,
+      "the app is still closed: \{problem}",
+      "run `\{@core.binary} undo all --device \{device.name}`",
+    )
+  }
 }
 
 ///|
