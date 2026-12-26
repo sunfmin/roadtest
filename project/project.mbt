@@ -423,9 +423,12 @@ pub fn App::read(text : String) -> Result[App, Array[String]] {
   }
   let defaults = file.texts("defaults")
   for i, at in defaults {
-    if !domain(at) ||
+    if at.to_lower().has_prefix("com.apple.") {
+      file.fault(
+        "`defaults` holds `\{at}`, the settings of an app of Apple's or of macOS, which a test never moves: leave `defaults` empty, and where a case needs them gone, say in its `does_not_apply` that they stay",
+      )
+    } else if !domain(at) ||
       !at.contains(".") ||
-      at.to_lower().has_prefix("com.apple.") ||
       (valid_bundle && at != bundle_id) ||
       defaults[:i].contains(at) {
       file.fault(

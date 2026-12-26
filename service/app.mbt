@@ -5,6 +5,7 @@ async fn answer_app(
   verb : @core.AppVerb,
   device~ : String,
   project~ : String?,
+  asks~ : Ref[String?],
 ) -> @core.Answer {
   match verb {
     Version => {
@@ -19,7 +20,7 @@ async fn answer_app(
       world.install(device, dir, app, path, dry_run~)
     }
     Remove(agreed~, dry_run~) => {
-      let device = world.device(device, RemoveApp, agreed~)
+      let device = world.device(device, RemoveApp, agreed~, dry=(dry_run, asks))
       let (_, app) = world.project(project)
       let at = replaced_at(app)
       world.unblocked(device.name)

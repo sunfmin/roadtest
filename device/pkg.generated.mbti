@@ -50,6 +50,7 @@ pub struct Device {
   password_command : String?
 }
 pub fn Device::add_command(Self, String) -> String
+pub fn Device::needs_yes(Self, Act) -> (String, String)?
 pub fn Device::new(name~ : String, platform~ : Platform, tier~ : Tier, reach~ : Reach, address~ : String?, password_command~ : String?) -> Result[Self, Array[(String, String)]]
 pub fn Device::refusal(Self, Act, agreed~ : Bool) -> (String, String)?
 pub impl @json.FromJson for Device

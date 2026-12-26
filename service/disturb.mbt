@@ -9,8 +9,14 @@ async fn answer_disturb(
   project~ : String?,
   agreed~ : Bool,
   dry_run~ : Bool,
+  asks~ : Ref[String?],
 ) -> @core.Answer {
-  let device = world.device(device, Disturb(condition), agreed~)
+  let device = world.device(
+    device,
+    Disturb(condition),
+    agreed~,
+    dry=(dry_run, asks),
+  )
   let (_, app) = world.project(project)
   if condition.wrong_time(seconds) is Some(why) {
     return @core.Answer::usage(why, command="disturb")

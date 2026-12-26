@@ -25,7 +25,7 @@ pub(all) enum Answer {
   Doctor(findings~ : FixedArray[Lack])
   Changes(changes~ : FixedArray[String], cursor~ : String)
   Exported(store~ : String)
-  DryRun(would~ : String)
+  DryRun(would~ : String, needs_yes~ : String?)
   Refused(error~ : String, faults~ : FixedArray[Fault])
   DeviceSet(device~ : @device.Device, changed~ : Bool, undo~ : FixedArray[String])
   Devices(devices~ : FixedArray[@device.Device], cursor~ : String)

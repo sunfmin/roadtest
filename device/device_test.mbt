@@ -82,6 +82,24 @@ test "without the person's yes the refusal tells the agent what to ask them" {
 }
 
 ///|
+test "a dry run asks no yes first and answers the question instead, and what a tier never allows stays refused" {
+  for act in acts() {
+    let own = made(Own)
+    // What is asked for in earnest and what a dry run answers are one text.
+    assert_eq(
+      own.needs_yes(act),
+      if own.tier.permits(act, agreed=true) is Never {
+        None
+      } else {
+        own.refusal(act, agreed=false)
+      },
+    )
+    assert_eq(made(Free).needs_yes(act), None)
+    assert_eq(made(Connect).needs_yes(act), None)
+  }
+}
+
+///|
 test "a free device allows anything that can be put back" {
   assert_true(
     acts().iter().all(act => made(Free).tier.permits(act, agreed=false) is Now),

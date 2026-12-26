@@ -168,6 +168,20 @@ test "an app that is a part of macOS is taken, and told apart" {
 }
 
 ///|
+test "the settings of an app of Apple's are never moved: the refusal says so, and what to write instead" {
+  let apple : Map[String, Json] = {
+    "bundle_id": "com.apple.Example",
+    "data": [],
+    "defaults": ["com.apple.Example"],
+  }
+  guard faults(apple) is [fault] else { fail("not one fault") }
+  assert_true(fault.contains("an app of Apple's"), msg=fault)
+  assert_true(fault.contains("leave `defaults` empty"), msg=fault)
+  apple["defaults"] = []
+  assert_eq(faults(apple), [])
+}
+
+///|
 test "defaults of the system and an app outside Applications are refused" {
   for domain in ["NSGlobalDomain", "com.apple.finder", "-g"] {
     assert_eq(faults({ "defaults": [Json::string(domain)] }).length(), 1)

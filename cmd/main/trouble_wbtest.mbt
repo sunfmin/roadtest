@@ -491,6 +491,41 @@ async test "on its person's own Mac their yes is asked for each time, and covers
 }
 
 ///|
+async test "on its person's own Mac a dry run without their yes answers what would be done and what to ask them, and changes nothing" {
+  with_bench(tier="own", async fn(bench) {
+    bench.start_app()
+    let before = bench.home()
+    let kill = ["disturb", "kill", "--device", "spare"]
+    for args in [aside, ["app", "remove", "--device", "spare"], kill] {
+      let dry = bench.did([..args, "--dry-run"])
+      guard dry
+        is {
+          "written": False,
+          "would": { "changed": True, .. },
+          "needs_yes": String(asks),
+          ..
+        } else {
+        fail(dry.stringify())
+      }
+      assert_true(asks.contains("ask the person"), msg=asks)
+      assert_true(asks.contains("--agreed"), msg=asks)
+      // The dry run lent no yes to the command itself.
+      assert_eq(bench.refused(args).0, "tier_forbids")
+      let agreed = bench.did([..args, "--dry-run", "--agreed"])
+      assert_true(agreed is { "needs_yes": Null, .. }, msg=agreed.stringify())
+    }
+    for condition in ["network-off", "lock", "sleep", "input-method"] {
+      let (code, _) = bench.refused([
+        "disturb", condition, "--device", "spare", "--dry-run",
+      ])
+      assert_eq((condition, code), (condition, "tier_forbids"))
+    }
+    assert_eq(bench.home(), before)
+    assert_true(bench.did(["undo", "list"]) is { "undos": [], .. })
+  })
+}
+
+///|
 async test "a killed app is opened again, and one that was open is closed before its data moves" {
   with_bench(async fn(bench) {
     let kill = ["disturb", "kill", "--device", "spare"]

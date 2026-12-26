@@ -5,6 +5,7 @@ async fn answer_state(
   verb : @core.StateVerb,
   device~ : String,
   project~ : String?,
+  asks~ : Ref[String?] = { val: None, },
 ) -> @core.Answer {
   match verb {
     Status => {
@@ -13,7 +14,7 @@ async fn answer_state(
       StateShown(state=world.state_of(device, app, None).stringify())
     }
     Aside(agreed~, dry_run~) => {
-      let device = world.device(device, MoveData, agreed~)
+      let device = world.device(device, MoveData, agreed~, dry=(dry_run, asks))
       let (_, app) = world.project(project)
       installed_at(app) |> ignore
       if app.data.is_empty() && app.defaults.is_empty() {

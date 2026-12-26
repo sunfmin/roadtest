@@ -98,6 +98,12 @@ source = "docs/adr/0003-a-device-is-touched-by-its-tier.md:11"
 check = ["test on its person's own Mac their yes is asked for each time, and covers one call", "test without the person's yes the refusal tells the agent what to ask them"]
 
 [[promise]]
+name = "dry-run-asks"
+says = "A dry run changes nothing, so it needs no yes: it answers what would be done and what to ask first."
+source = "docs/adr/0003-a-device-is-touched-by-its-tier.md:11"
+check = ["test on its person's own Mac a dry run without their yes answers what would be done and what to ask them, and changes nothing", "test a dry run asks no yes first and answers the question instead, and what a tier never allows stays refused"]
+
+[[promise]]
 name = "only-the-app-and-put-back"
 says = "Only the app under test is touched, and it is put back as soon as the walk ends."
 source = "docs/adr/0003-a-device-is-touched-by-its-tier.md:11"

@@ -25,20 +25,23 @@ async fn handle_in(
   request : @core.Request,
   db~ : String,
 ) -> @core.Answer {
-  match (ToJson::to_json(request), answer_in(env, request, db~)) {
+  let asks : Ref[String?] = { val: None, }
+  match (ToJson::to_json(request), answer_in(env, request, db~, asks~)) {
     (_, Refused(..) as refused) => refused
     ({ "dry_run": True, .. }, answer) =>
-      DryRun(would=ToJson::to_json(answer).stringify())
+      DryRun(would=ToJson::to_json(answer).stringify(), needs_yes=asks.val)
     (_, answer) => answer
   }
 }
 
 ///|
-/// What `request` is answered, a dry run as the write would be.
+/// What `request` is answered, a dry run as the write would be; `asks` is
+/// then what its person is to be asked before the write.
 async fn answer_in(
   env : Map[String, String],
   request : @core.Request,
   db~ : String,
+  asks~ : Ref[String?],
 ) -> @core.Answer {
   try {
     let store = @db.open(db, migrations=@core.migrations)
@@ -50,9 +53,10 @@ async fn answer_in(
       Next(project~) => answer_next(world, project~)
       Result(case~, outcome~, why~, finding~, dry_run~) =>
         answer_result(world, case~, outcome~, why~, finding~, dry_run~)
-      App(verb, device~, project~) => answer_app(world, verb, device~, project~)
+      App(verb, device~, project~) =>
+        answer_app(world, verb, device~, project~, asks~)
       State(verb, device~, project~) =>
-        answer_state(world, verb, device~, project~)
+        answer_state(world, verb, device~, project~, asks~)
       Disturb(
         condition~,
         device~,
@@ -71,6 +75,7 @@ async fn answer_in(
           project~,
           agreed~,
           dry_run~,
+          asks~,
         )
       Flow(verb, name~, project~) => answer_flow(world, verb, name~, project~)
       Evidence(verb, device~, far~, count~, project~) =>

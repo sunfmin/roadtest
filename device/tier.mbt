@@ -98,6 +98,31 @@ pub struct Device {
 }
 
 ///|
+/// What `act` waits for on this device, and what to ask, where the yes of
+/// its person would allow it and nothing else does; `None` where it is
+/// allowed as it is, or never.
+pub fn Device::needs_yes(self : Device, act : Act) -> (String, String)? {
+  guard self.tier.permits(act, agreed=false) is Never &&
+    !(self.tier.permits(act, agreed=true) is Never) else {
+    return None
+  }
+  let ask = match act {
+    MoveData =>
+      "May I close the app on this Mac and put its data aside, so that it starts as for a new user? You cannot use it as yours meanwhile; your data comes back, checked, when I am done."
+    RemoveApp =>
+      "May I close the app on this Mac and remove it for a test? You cannot use it meanwhile; a checked copy is kept and put back when I am done."
+    _ =>
+      "May I kill the app on this Mac now, as a crash would? What you have not saved in it is lost; I open it again after."
+  }
+  Some(
+    (
+      "`\{self.name}` is the Mac its person works at (`\{@help.Table::code(self.tier)}`): \{act.words()} needs their yes, each time",
+      "ask the person, in their language: \"\{ask}\" Only when they answer yes in this conversation, say so with this one command's `--agreed`; on a no, or no answer, record the case `untested` with that as its reason",
+    ),
+  )
+}
+
+///|
 /// The refusal's message and fix where the device's tier does not allow
 /// `act`, its person having `agreed` to this call or not; `None` where it
 /// does. The fix is a person's word, never a command: where their yes would
@@ -108,26 +133,12 @@ pub fn Device::refusal(
   agreed~ : Bool,
 ) -> (String, String)? {
   guard self.tier.permits(act, agreed~) is Never else { return None }
-  let tier = @help.Table::code(self.tier)
-  if !(self.tier.permits(act, agreed=true) is Never) {
-    let ask = match act {
-      MoveData =>
-        "May I close the app on this Mac and put its data aside, so that it starts as for a new user? You cannot use it as yours meanwhile; your data comes back, checked, when I am done."
-      RemoveApp =>
-        "May I close the app on this Mac and remove it for a test? You cannot use it meanwhile; a checked copy is kept and put back when I am done."
-      _ =>
-        "May I kill the app on this Mac now, as a crash would? What you have not saved in it is lost; I open it again after."
-    }
-    return Some(
-      (
-        "`\{self.name}` is the Mac its person works at (`\{tier}`): \{act.words()} needs their yes, each time",
-        "ask the person, in their language: \"\{ask}\" Only when they answer yes in this conversation, say so with this one command's `--agreed`; on a no, or no answer, record the case `untested` with that as its reason",
-      ),
-    )
+  if self.needs_yes(act) is Some(needed) {
+    return Some(needed)
   }
   Some(
     (
-      "`\{self.name}` is registered `\{tier}`, which does not allow \{act.words()}",
+      "`\{self.name}` is registered `\{@help.Table::code(self.tier)}`, which does not allow \{act.words()}",
       "use a device whose tier allows it, or record the case `untested` with this as its reason; only the person whose device it is may raise its tier",
     ),
   )

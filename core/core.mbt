@@ -209,7 +209,8 @@ pub(all) enum Answer {
   Exported(store~ : String)
   /// What a command given `--dry-run` answers, whichever it is: `would` is
   /// its answer had it been done, one JSON object as text. Nothing was.
-  DryRun(would~ : String)
+  /// `needs_yes` is what to ask the person whose Mac it is before it is.
+  DryRun(would~ : String, needs_yes~ : String?)
   /// A refusal, naming every fault at once.
   Refused(error~ : String, faults~ : FixedArray[Fault])
   /// `device add` and `remove`: the device, whether the store changed, and

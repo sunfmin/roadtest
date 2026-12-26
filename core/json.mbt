@@ -66,8 +66,13 @@ pub impl ToJson for Answer with fn to_json(self) {
         "cursor": ToJson::to_json(cursor),
       }
     Exported(store~) => parsed(store)
-    DryRun(would~) =>
-      { "dry_run": true, "written": false, "would": parsed(would) }
+    DryRun(would~, needs_yes~) =>
+      {
+        "dry_run": true,
+        "written": false,
+        "needs_yes": @help.nullable(needs_yes),
+        "would": parsed(would),
+      }
     DeviceSet(device~, changed~, undo~) => {
       let object : Map[String, Json] = {
         "device": ToJson::to_json(device),
@@ -151,7 +156,14 @@ pub impl @json.FromJson for Answer with fn from_json(json, path) {
     raise path.error("an answer is an object")
   }
   if object.get("dry_run") is Some(True) && object.get("would") is Some(would) {
-    DryRun(would=would.stringify())
+    DryRun(
+      would=would.stringify(),
+      needs_yes=if object.get("needs_yes") is Some(String(ask)) {
+        Some(ask)
+      } else {
+        None
+      },
+    )
   } else if object.get("findings") is Some(findings) {
     Doctor(findings=@json.from_json(findings, path~))
   } else if object.get("changes") is Some(Array(changes)) &&

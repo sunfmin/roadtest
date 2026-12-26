@@ -3,14 +3,20 @@
 /// that touches a device gets it here and nowhere else. One not registered
 /// is refused `unknown_device`, one whose tier forbids `act`
 /// `tier_forbids`, unless its person `agreed` to this call and that is
-/// enough.
+/// enough. A `dry` run, which changes nothing, goes on without their yes and
+/// leaves in its `Ref` what to ask them.
 fn World::device(
   self : World,
   name : String,
   act : @device.Act,
   agreed~ : Bool = false,
+  dry~ : (Bool, Ref[String?]) = (false, { val: None, }),
 ) -> @device.Device raise {
   let device = self.registered(name)
+  if dry.0 && !agreed && device.needs_yes(act) is Some((why, ask)) {
+    dry.1.val = Some("\{why}; \{ask}")
+    return device
+  }
   if device.refusal(act, agreed~) is Some((message, fix)) {
     refuse(TierForbids, message, fix)
   }
