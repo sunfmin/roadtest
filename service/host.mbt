@@ -108,6 +108,10 @@ async fn World::run(
     piped(argv, stdin, self.env, file?)
   })
   let ran = match ran {
+    // A diagnostic can contain part of the input, or escape it differently.
+    // Discard it before even an SSH failure can reach the undo's problem.
+    Some(ran) if secret is Some(_) && ran.code != 0 =>
+      { code: ran.code, out: "", err: "the command exited \{ran.code}", }
     Some(ran) => ran
     None => { code: 124, out: "", err: "", }
   }
@@ -237,16 +241,20 @@ async fn World::password(self : World, device : @device.Device) -> Secret {
   let ran = @async.with_timeout_opt(30000, () => {
     piped(["/bin/sh", "-c", command], b"", self.env)
   })
-  match ran {
-    Some({ code: 0, out, .. }) if out.trim() != "" =>
-      Secret(@utf8.encode(out.trim_end(chars="\r\n").to_owned() + "\n"))
-    _ =>
-      refuse(
-        NoPassword,
-        "the password command of `\{device.name}` printed no password",
-        "run it by hand to see why; it may be waiting for its person to unlock where the password is kept",
-      )
+  if ran is Some({ code: 0, out, .. }) {
+    let line = out.trim_end(chars="\r\n")
+    if line.trim() != "" &&
+      !line.contains("\n") &&
+      !line.contains("\r") &&
+      !line.contains("\u{0}") {
+      return Secret(@utf8.encode(line.to_owned() + "\n"))
+    }
   }
+  refuse(
+    NoPassword,
+    "the password command of `\{device.name}` must print one password on one line",
+    "run it by hand to see why; it may be waiting for its person to unlock where the password is kept",
+  )
 }
 
 ///|

@@ -88,8 +88,9 @@ async fn Cua::call(
     Some(Object(refusal)) => refusal
     _ => answer
   }
-  let code = match (inner.get("code"), answer.get("error")) {
-    (Some(String(code)), _) | (_, Some(String(code))) => code
+  // A driver can repeat the text in any of these fields, even its code.
+  let code = match (secret, inner.get("code"), answer.get("error")) {
+    (None, Some(String(code)), _) | (None, _, Some(String(code))) => code
     _ => "driver_failed"
   }
   raise NotSent(
@@ -97,7 +98,7 @@ async fn Cua::call(
     why="the driver refused `\{tool}`: \{code}",
     front=answer.get("escalation") is Some(Object(escalation)) &&
       escalation.get("recommended") is Some(String("foreground")),
-    said=if inner.get("message") is Some(String(message)) {
+    said=if secret is None && inner.get("message") is Some(String(message)) {
       message
     } else {
       ""
