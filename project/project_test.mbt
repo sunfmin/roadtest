@@ -122,6 +122,13 @@ test "a directory or defaults of another app cannot be put aside" {
 }
 
 ///|
+test "a matching app name cannot claim the person's Trash" {
+  for at in ["~/.Trash", "~/.trash", "~/.Trash/items"] {
+    assert_eq(faults({ "name": "Trash", "data": [Json(at)] }).length(), 1)
+  }
+}
+
+///|
 test "the same tree is never moved twice, even under another spelling" {
   for at in ["~/.example", "~/.Example", "~/.example/settings"] {
     for

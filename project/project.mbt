@@ -580,7 +580,7 @@ fn app_path(path : String) -> Bool {
 let shared : Array[String] = [
   "Applications", "Desktop", "Documents", "Downloads", "Library", "Movies", "Music",
   "Pictures", "Public", ".config", ".local", ".local/share", ".local/state", ".cache",
-  ".ssh",
+  ".ssh", ".Trash",
 ]
 
 ///|
