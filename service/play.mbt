@@ -1,0 +1,415 @@
+///|
+/// One device a flow is played on or read on.
+priv struct Side {
+  device : @device.Device
+  cua : Cua
+  app : @project.App
+  /// How long an `own` device must have been idle before a step takes its
+  /// front, and how long to wait for that, in milliseconds.
+  quiet : Int32
+  patience : Int32
+}
+
+///|
+/// How long an `own` device has to be left alone before its front is taken.
+let quiet : Int32 = 10000
+
+///|
+/// How long a step waits for that before it is untested.
+let patience : Int32 = 120000
+
+///|
+/// How long to sleep between two looks at the app.
+let every : Int32 = 150
+
+///|
+/// What became of one step.
+priv enum Came {
+  Passed
+  /// Its failure, and what was read instead.
+  Failed(@flow.Failure, String)
+  /// It could not be tried, and why.
+  Untested(String)
+  /// A step before it did not pass.
+  NotPlayed
+}
+
+///|
+/// One step as it was played.
+priv struct Played {
+  step : @flow.Step
+  came : Came
+  /// From the first look for its control until its result was read.
+  ms : Int32
+  /// The check that was not so, by its line.
+  line : Int32
+  /// The likelier cause of its failure, and why.
+  cause : (@flow.Cause, String)?
+  /// What was already so before the act, which then proves little.
+  already : Bool
+}
+
+///|
+/// Raised where a step ends without passing.
+priv suberror Stop {
+  Stop(Came)
+}
+
+///|
+/// Milliseconds since `start`.
+fn since(start : Int64) -> Int32 {
+  (@async.now() - start).to_int()
+}
+
+///|
+/// The app's process on this side; the step fails when it is not running.
+async fn Side::pid(self : Side) -> Int32 {
+  match self.cua.pid(self.app.bundle_id) {
+    Some(pid) => pid
+    None =>
+      raise Stop(Failed(NotRunning, "the app is not running on this device"))
+  }
+}
+
+///|
+/// Waits until this side's front may be taken: at once on a `free` device; on
+/// an `own` one once its person has left it alone.
+async fn Side::may_front(self : Side) -> Unit {
+  match self.device.tier.permits(Play) {
+    Now => ()
+    Never =>
+      raise Stop(Untested("a `connect` device is only read, never pressed"))
+    WhenIdle => {
+      let start = @async.now()
+      while self.cua.world.idle(self.device) < self.quiet {
+        guard since(start) < self.patience else {
+          raise Stop(
+            Untested(
+              "the step needs the front, and the keyboard and mouse were in use for \{self.patience / 1000} s",
+            ),
+          )
+        }
+        @async.sleep(if self.patience < 1000 { self.patience } else { 1000 })
+      }
+    }
+  }
+}
+
+///|
+/// Sends the step's act to `control` or, for a key with none, to a window.
+async fn Side::send(
+  self : Side,
+  pid : Int32,
+  screen : @flow.Screen,
+  act : @flow.Act,
+  control : @flow.Control?,
+  delivery : Delivery,
+) -> Unit {
+  match (act, control) {
+    (Press(_), Some(control)) => self.cua.press(pid, control, delivery)
+    (Pick(_, value) | Set(_, value), Some(control)) =>
+      self.cua.set(pid, control, value, delivery)
+    (Type(_, text), Some(control)) =>
+      self.cua.type_(pid, control, text, delivery)
+    (TypeSecret(name), Some(control)) => {
+      guard control.secure else {
+        raise Stop(Failed(NotSecure, "\"\{name}\" shows what is typed into it"))
+      }
+      let secret = self.cua.world.password(self.device)
+      self.cua.type_secret(pid, control, secret, delivery)
+    }
+    (Key(held, key, _), control) => {
+      let window = match control {
+        Some(control) => control.window
+        None =>
+          if screen.windows.length() > 0 {
+            screen.windows[0]
+          } else {
+            raise Stop(
+              Failed(NotFound, "the app shows no window to send a key to"),
+            )
+          }
+      }
+      let held = held
+        .split("+")
+        .filter(held => held != "")
+        .map(held => held.to_owned())
+        .collect()
+      self.cua.key(pid, window, control, held, key, delivery)
+    }
+    (_, _) => ()
+  }
+}
+
+///|
+/// The control an act is for, and what it must be able to do.
+fn wanted(act : @flow.Act) -> (String, @flow.Need)? {
+  match act {
+    Press(name) => Some((name, ToPress))
+    Pick(name, _) => Some((name, ToPick))
+    Set(name, _) => Some((name, ToSet))
+    Type(name, _) | TypeSecret(name) | Key(_, _, Some(name)) =>
+      Some((name, ToType))
+    Key(_, _, None) | Wait => None
+  }
+}
+
+///|
+/// Does the step's act once: looks until its control is there and can be
+/// used, then sends it. A refusal sends nothing, so trying again after one
+/// never acts twice.
+async fn Side::act(self : Side, step : @flow.Step) -> Unit {
+  if step.act is Wait {
+    return
+  }
+  let start = @async.now()
+  let mut delivery = Behind
+  let mut busy = false
+  for ;; {
+    let pid = self.pid()
+    let screen = self.cua.screen(pid)
+    let found = match wanted(step.act) {
+      None => Ok(None)
+      Some((name, need)) =>
+        match screen.find(name, need) {
+          One(control) => Ok(Some(control))
+          NotOne(failure, why) => Err((failure, why))
+        }
+    }
+    let (failure, why) = match found {
+      Ok(control) =>
+        try self.send(pid, screen, step.act, control, delivery) catch {
+          NotSent(code~, front=true, ..) if delivery is Behind &&
+            code != "stale_element_token" => {
+            self.may_front()
+            delivery = Front
+            continue
+          }
+          // It may have been sent all the same: never sent twice.
+          NotSent(code="driver_failed", why~, ..) =>
+            raise Stop(Failed(Refused, why))
+          NotSent(code~, why~, ..) => {
+            busy = code == "user_busy"
+            (@flow.Failure::Refused, why)
+          }
+          error => raise error
+        } noraise {
+          _ => return
+        }
+      Err(failure) => failure
+    }
+    let pause = step.limit.pause(since(start), every)
+    if pause == 0 {
+      raise Stop(
+        if busy && failure is Refused {
+          Untested("the keyboard and mouse were in use the whole time")
+        } else {
+          Failed(failure, why)
+        },
+      )
+    }
+    @async.sleep(pause)
+  }
+}
+
+///|
+/// What one check reads now, on this side.
+async fn Side::judge(self : Side, check : @flow.Check) -> @flow.Seen {
+  if check is Status(_, _) {
+    check.judge(
+      @flow.Screen::read([]),
+      self.cua.world.status(self.device, self.app),
+    )
+  } else {
+    let screen = self.cua.screen(self.pid())
+    check.judge(screen, Unread("the status was not asked for"))
+  }
+}
+
+///|
+/// The side a check is read on.
+fn read_on(expect : @flow.Expect, here : Side, far : Side?) -> Side raise {
+  if expect.far {
+    match far {
+      Some(far) => far
+      None =>
+        raise Stop(Untested("the check is on the far side, and there is none"))
+    }
+  } else {
+    here
+  }
+}
+
+///|
+/// Whether everything the step wants is so already. What cannot be read is
+/// not.
+async fn already(step : @flow.Step, here : Side, far : Side?) -> Bool {
+  for expect in step.expects {
+    let seen = read_on(expect, here, far).judge(expect.check) catch {
+      Stop(_) | NotSent(..) => return false
+      error => raise error
+    }
+    if !seen.so {
+      return false
+    }
+  }
+  true
+}
+
+///|
+/// Plays one step to its result: `trouble` is called once when it fails, at
+/// once, and takes the evidence.
+async fn play_step(
+  step : @flow.Step,
+  first : Bool,
+  here : Side,
+  far : Side?,
+  trouble : async () -> Unit,
+) -> Played {
+  let start = @async.now()
+  let mut line = step.line
+  let mut there = true
+  let mut pending : @flow.Expect? = None
+  let mut before : @flow.Screen? = None
+  let mut was = false
+  let came : Came = try {
+    if !(step.act is Wait) {
+      was = already(step, here, far)
+      before = Some(here.cua.screen(here.pid()))
+    }
+    here.act(step)
+    let sent = @async.now()
+    for expect in step.expects {
+      line = expect.line
+      let side = read_on(expect, here, far)
+      for ;; {
+        let seen = side.judge(expect.check)
+        if seen.so {
+          break
+        }
+        let pause = expect.limit.pause(since(sent), every)
+        if pause == 0 {
+          there = seen.there
+          pending = Some(expect)
+          let failure : @flow.Failure = if expect.check is Status(_, _) &&
+            side.cua.world.status(side.device, side.app) is Unread(_) {
+            NoStatus
+          } else {
+            NotSo
+          }
+          raise Stop(Failed(failure, seen.seen))
+        }
+        @async.sleep(pause)
+      }
+    }
+    Passed
+  } catch {
+    Stop(came) => came
+    NotSent(why~, ..) => Failed(Refused, why)
+    // The device cannot be reached, or no password can be had: that says
+    // nothing of the app.
+    Refuse(Refused(error~, ..)) => Untested(error)
+    error => raise error
+  }
+  let ms = since(start)
+  let cause = match came {
+    Failed(failure, _) => {
+      trouble()
+      // Read again after the evidence: a result that came late is told apart
+      // from one that never came.
+      let late = match pending {
+        Some(expect) =>
+          read_on(expect, here, far).judge(expect.check).so catch {
+            Stop(_) | NotSent(..) => false
+            error => raise error
+          }
+        None => false
+      }
+      let moved = match before {
+        Some(before) =>
+          before.differs(here.cua.screen(here.pid())) catch {
+            Stop(_) | NotSent(..) => true
+            error => raise error
+          }
+        // A wait sends no act that could have been lost.
+        None => true
+      }
+      let known : @flow.Known = { failure, first, there, moved, late, }
+      Some(known.cause())
+    }
+    _ => None
+  }
+  { step, came, ms, line, cause, already: was && came is Passed, }
+}
+
+///|
+/// Plays a flow's steps in order, and stops at the first that does not pass:
+/// what comes after it would be tried from a place the flow does not know.
+async fn play(
+  steps : FixedArray[@flow.Step],
+  here : Side,
+  far : Side?,
+  trouble : async () -> Unit,
+) -> Array[Played] {
+  let out : Array[Played] = []
+  let mut stopped = false
+  for i, step in steps {
+    if stopped {
+      out.push({
+        step,
+        came: NotPlayed,
+        ms: 0,
+        line: step.line,
+        cause: None,
+        already: false,
+      })
+      continue
+    }
+    let played = play_step(step, i == 0, here, far, trouble)
+    stopped = !(played.came is Passed)
+    out.push(played)
+  }
+  out
+}
+
+///|
+/// How long ago the device's keyboard or mouse was used, in milliseconds; 0,
+/// as if just now, when it cannot be told.
+async fn World::idle(self : World, device : @device.Device) -> Int32 {
+  let ran = self.run(
+    device,
+    ["/bin/sh", "-c", "ioreg -c IOHIDSystem -r -d 1"],
+    limit=10,
+  )
+  for line in ran.out.split("\n") {
+    if line.contains("\"HIDIdleTime\" = ") && line.find(" = ") is Some(at) {
+      let nanoseconds = @string.parse_int64(line[at + 3:].trim()) catch {
+        _ => 0
+      }
+      let ms = nanoseconds / 1000000
+      return if ms > 86400000 { 86400000 } else { ms.to_int() }
+    }
+  }
+  0
+}
+
+///|
+/// The app's status on `device`, by the project's own command there.
+async fn World::status(
+  self : World,
+  device : @device.Device,
+  app : @project.App,
+) -> @flow.Status {
+  if app.status.is_empty() {
+    return Unread("the project names no status command")
+  }
+  let ran = self.run(device, app.status, limit=10)
+  if ran.code != 0 {
+    return Unread("the status command exited \{ran.code}")
+  }
+  if @json.valid(ran.out) {
+    Read(ran.out)
+  } else {
+    Unread("the status command answered no JSON")
+  }
+}

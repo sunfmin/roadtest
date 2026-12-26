@@ -33,6 +33,13 @@ pub(all) enum Act {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum Cause {
+  Script
+  App
+}
+pub fn Cause::code(Self) -> String
+
+#derive(Eq, @debug.Debug)
 pub(all) enum Check {
   Value(String, String)
   See(String)
@@ -40,6 +47,21 @@ pub(all) enum Check {
   Usable(String)
   Unusable(String)
   Status(String, String)
+}
+pub fn Check::judge(Self, Screen, Status) -> Seen
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Control {
+  token : String
+  window : Int32
+  role : String
+  id : String
+  names : FixedArray[String]
+  value : String?
+  enabled : Bool
+  presses : Bool
+  secure : Bool
+  under : String?
 }
 
 #derive(Eq, @debug.Debug)
@@ -52,10 +74,40 @@ pub(all) struct Expect {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum Failure {
+  NotFound
+  FoundTwice
+  Disabled
+  Covered
+  NotSecure
+  Refused
+  NotSo
+  NotRunning
+  NoStatus
+}
+pub fn Failure::code(Self) -> String
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Fault {
   line : Int32
   message : String
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Found {
+  One(Control)
+  NotOne(Failure, String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Known {
+  failure : Failure
+  first : Bool
+  there : Bool
+  moved : Bool
+  late : Bool
+}
+pub fn Known::cause(Self) -> (Cause, String)
 
 #derive(Eq, @debug.Debug)
 pub struct Limit {
@@ -66,9 +118,50 @@ pub fn Limit::new(Int32) -> Self
 pub fn Limit::pause(Self, Int32, Int32) -> Int32
 
 #derive(Eq, @debug.Debug)
+pub(all) enum Need {
+  ToPress
+  ToPick
+  ToSet
+  ToType
+  ToRead
+  ToUse
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum Parsed {
   Steps(FixedArray[Step])
   Faults(FixedArray[Fault])
+}
+
+pub(all) struct Reading {
+  window : Int32
+  modal : Bool
+  json : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Screen {
+  controls : FixedArray[Control]
+  windows : FixedArray[Int32]
+  dialog : String?
+  whole : Bool
+}
+pub fn Screen::differs(Self, Self) -> Bool
+pub fn Screen::find(Self, String, Need) -> Found
+pub fn Screen::may_be_pictured(Self) -> Bool
+pub fn Screen::read(Array[Reading]) -> Self
+pub fn Screen::texts(Self) -> Array[String]
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Seen {
+  so : Bool
+  seen : String
+  there : Bool
+}
+
+pub(all) enum Status {
+  Read(String)
+  Unread(String)
 }
 
 #derive(Eq, @debug.Debug)

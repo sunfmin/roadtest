@@ -281,3 +281,16 @@ test "a failure says whether the script or the app is the likelier cause" {
   assert_eq({ ..known, failure: NotFound, }.cause().0, Script)
   assert_eq({ ..known, failure: NotRunning, }.cause().0, App)
 }
+
+///|
+test "two readings of the same windows do not differ, whatever their tokens" {
+  let one = window([element(1, "AXButton", "Go", parent=0)])
+  let again = {
+    ..one,
+    json: one.json.replace_all(old="s0000002a", new="s0000002b"),
+  }
+  let other = window([element(1, "AXButton", "Go", parent=0, enabled=false)])
+  let read = one => @flow.Screen::read([one])
+  assert_false(read(one).differs(read(again)))
+  assert_true(read(one).differs(read(other)))
+}

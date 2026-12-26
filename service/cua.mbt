@@ -1,0 +1,309 @@
+///|
+/// Cua Driver on one device: the only place that builds its command line.
+/// Every call's arguments go through its stdin, so that what is typed, a
+/// secret among it, is never an argument another process can read.
+priv struct Cua {
+  world : World
+  device : @device.Device
+  /// The driver retires a session's name when it ends: each has its own.
+  session : String
+}
+
+///|
+/// How long one call may take, in seconds.
+let cua_limit : Int32 = 40
+
+///|
+/// Finds the driver where a login shell would: over SSH the `PATH` is the
+/// system's alone.
+let cua_script : String =
+  #|PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/homebrew/bin:$HOME/.local/bin" exec cua-driver "$@"
+
+///|
+/// The driver on `device`, under a session name nobody had before.
+fn World::cua(self : World, device : @device.Device) -> Cua {
+  { world: self, device, session: "roadtest-\{@async.now()}-\{device.name}", }
+}
+
+///|
+/// A call the driver did not carry out: its own code, what it said, and
+/// whether it says the app must be in front for it.
+priv suberror NotSent {
+  NotSent(code~ : String, why~ : String, front~ : Bool)
+}
+
+///|
+/// How an act is delivered: `Behind`, the app staying where it is, or
+/// `Front`, which takes the screen from whoever is using it.
+#derive(Eq)
+priv enum Delivery {
+  Behind
+  Front
+}
+
+///|
+/// Calls the driver's `tool`. Its exit code is not enough: a refusal is also
+/// told by `status` or `effect` in what it answers.
+async fn Cua::call(
+  self : Cua,
+  tool : String,
+  args : Map[String, Json],
+  secret? : Secret,
+) -> Map[String, Json] {
+  // `list_apps` refuses a field it does not know, a session among them.
+  if tool != "list_apps" {
+    args["session"] = Json(self.session)
+  }
+  let argv = ["/bin/sh", "-c", cua_script, "sh", "call", tool]
+  let ran = match secret {
+    None =>
+      self.world.run(
+        self.device,
+        argv,
+        limit=cua_limit,
+        input=Json(args).stringify(),
+      )
+    Some(Secret(bytes)) => {
+      args["text"] = Json(@utf8.decode_lossy(bytes).trim_end(chars="\r\n"))
+      let input = @utf8.encode(Json(args).stringify())
+      self.world.run(self.device, argv, limit=cua_limit, secret=Secret(input))
+    }
+  }
+  let answer = @json.parse(ran.out) catch { _ => Json::null() }
+  guard answer is Object(answer) else {
+    // What it printed may repeat the arguments, so none of it is told.
+    raise NotSent(
+      code="driver_failed",
+      why="`cua-driver call \{tool}` exited \{ran.code} and answered no JSON",
+      front=false,
+    )
+  }
+  let refused = answer.get("status") is Some(String("refused")) ||
+    answer.get("effect") is Some(String("refused"))
+  if ran.code == 0 && !refused {
+    return answer
+  }
+  let inner = match answer.get("refusal") {
+    Some(Object(refusal)) => refusal
+    _ => answer
+  }
+  let code = match (inner.get("code"), answer.get("error")) {
+    (Some(String(code)), _) | (_, Some(String(code))) => code
+    _ => "driver_failed"
+  }
+  raise NotSent(
+    code~,
+    why="the driver refused `\{tool}`: \{code}",
+    front=answer.get("escalation") is Some(Object(escalation)) &&
+      escalation.get("recommended") is Some(String("foreground")),
+  )
+}
+
+///|
+/// The process of the app `bundle`, `None` when it is not running.
+async fn Cua::pid(self : Cua, bundle : String) -> Int32? {
+  guard self.call("list_apps", Map([])).get("apps") is Some(Array(apps)) else {
+    return None
+  }
+  for app in apps {
+    if app is Object(app) &&
+      app.get("bundle_id") is Some(String(id)) &&
+      id == bundle &&
+      app.get("running") is Some(True) &&
+      app.get("pid") is Some(Number(pid, ..)) &&
+      pid > 0 {
+      return Some(pid.to_int())
+    }
+  }
+  None
+}
+
+///|
+/// The windows of `pid` on the screen, and whether each is a modal panel
+/// over the app's others. The driver also lists windows never shown.
+async fn Cua::windows(self : Cua, pid : Int32) -> Array[(Int32, Bool)] {
+  let answer = self.call("list_windows", { "pid": Json(pid) })
+  guard answer.get("windows") is Some(Array(windows)) else { return [] }
+  let out = []
+  for window in windows {
+    if window is Object(window) &&
+      window.get("is_on_screen") is Some(True) &&
+      window.get("window_id") is Some(Number(id, ..)) &&
+      window.get("layer") is Some(Number(layer, ..)) &&
+      // An ordinary window, or a modal panel; not a menu or a tooltip.
+      (layer == 0 || layer == 8) &&
+      !(window.get("kind")
+      is Some(String("window_sharing_indicator" | "passive_popup"))) {
+      out.push((id.to_int(), layer == 8))
+    }
+  }
+  out
+}
+
+///|
+/// What the app shows now, in all its windows.
+///
+/// It reads the driver's `elements`, not its text tree: the tree leaves out
+/// a switch's value, and a value of two lines breaks its lines.
+async fn Cua::screen(self : Cua, pid : Int32) -> @flow.Screen {
+  let readings : Array[@flow.Reading] = []
+  for entry in self.windows(pid) {
+    let (window, modal) = entry
+    let json = self.call("get_window_state", {
+      "pid": Json(pid),
+      "window_id": Json(window),
+      "include_screenshot": false,
+      "full_output": true,
+      "timeout_ms": 3000,
+    }) catch {
+      // A window closed since it was listed is simply not there.
+      NotSent(code="window_id_not_found", ..) => continue
+      NotSent(code~, ..) => Map([("code", Json(code))])
+      error => raise error
+    }
+    readings.push({ window, modal, json: Json(json).stringify(), })
+  }
+  @flow.Screen::read(readings)
+}
+
+///|
+/// The field that asks for the front, for a tool that has one.
+fn delivered(
+  args : Map[String, Json],
+  delivery : Delivery,
+  pid : Int32,
+  window : Int32,
+) -> Map[String, Json] {
+  if delivery is Front {
+    args["delivery_mode"] = "foreground"
+    args["pid"] = Json(pid)
+    args["window_id"] = Json(window)
+  }
+  args
+}
+
+///|
+/// Presses a control. In front, the driver gives the screen back after.
+async fn Cua::press(
+  self : Cua,
+  pid : Int32,
+  control : @flow.Control,
+  delivery : Delivery,
+) -> Unit {
+  let args = { "element_token": Json(control.token) }
+  self.call("click", delivered(args, delivery, pid, control.window)) |> ignore
+}
+
+///|
+/// Gives a control a value: a field's text, or a list's choice by its title.
+/// The driver has no front for it alone, so the app stays in front after.
+async fn Cua::set(
+  self : Cua,
+  pid : Int32,
+  control : @flow.Control,
+  value : String,
+  delivery : Delivery,
+) -> Unit {
+  if delivery is Front {
+    self.call("bring_to_front", {
+      "pid": Json(pid),
+      "window_id": Json(control.window),
+    })
+    |> ignore
+  }
+  self.call("set_value", {
+    "element_token": Json(control.token),
+    "value": Json(value),
+  })
+  |> ignore
+}
+
+///|
+/// Types into a control, `text` exactly as it is.
+async fn Cua::type_(
+  self : Cua,
+  pid : Int32,
+  control : @flow.Control,
+  text : String,
+  delivery : Delivery,
+) -> Unit {
+  let args = {
+    "element_token": Json(control.token),
+    "text": Json(text),
+    "literal": true,
+  }
+  self.call("type_text", delivered(args, delivery, pid, control.window))
+  |> ignore
+}
+
+///|
+/// Types the device's password into a control that hides it.
+async fn Cua::type_secret(
+  self : Cua,
+  pid : Int32,
+  control : @flow.Control,
+  secret : Secret,
+  delivery : Delivery,
+) -> Unit {
+  let args = { "element_token": Json(control.token), "literal": true }
+  self.call(
+    "type_text",
+    delivered(args, delivery, pid, control.window),
+    secret~,
+  )
+  |> ignore
+}
+
+///|
+/// Presses a key, `held` its modifiers, for one control or for a window.
+async fn Cua::key(
+  self : Cua,
+  pid : Int32,
+  window : Int32,
+  control : @flow.Control?,
+  held : Array[String],
+  key : String,
+  delivery : Delivery,
+) -> Unit {
+  let args = {
+    "pid": Json(pid),
+    "window_id": Json(window),
+    "key": Json(key),
+    "modifiers": Json(held.map(held => Json(held))),
+  }
+  if control is Some(control) {
+    args["element_token"] = Json(control.token)
+  }
+  self.call("press_key", delivered(args, delivery, pid, window)) |> ignore
+}
+
+///|
+/// A picture of one window, a JPEG. It comes in the answer and not as a file,
+/// which a device reached over SSH would keep.
+async fn Cua::picture(self : Cua, pid : Int32, window : Int32) -> Bytes {
+  let answer = self.call("get_window_state", {
+    "pid": Json(pid),
+    "window_id": Json(window),
+    "include_accessibility_tree": false,
+    "screenshot_format": "jpeg",
+    "screenshot_quality": 70,
+  })
+  // The field keeps that name for a JPEG too.
+  guard answer.get("screenshot_png_b64") is Some(String(text)) else {
+    raise NotSent(
+      code="no_picture",
+      why="the driver answered no picture of the window",
+      front=false,
+    )
+  }
+  @base64.decode(text)
+}
+
+///|
+/// Ends the session, whatever came of it.
+async fn Cua::end(self : Cua) -> Unit {
+  (self.call("end_session", Map([])) |> ignore) catch {
+    NotSent(..) => ()
+    error => raise error
+  }
+}

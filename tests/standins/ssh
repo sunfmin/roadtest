@@ -1,0 +1,42 @@
+#!/usr/bin/perl
+# Stands in for `ssh` to a Mac: the "remote" one is this Mac, its login shell
+# the one named, its home another directory. What it knows is the JSON file
+# ROADTEST_SSH names: {"home", "shell", "down", "log"}. Each call is written
+# down in `log` as its arguments. As awkward as the real one: it joins the
+# command's words with spaces and gives the line to the login shell, and
+# answers 255 with a word on stderr when it is not let in.
+use strict;
+use warnings;
+use Fcntl qw(:flock);
+use JSON::PP;
+
+my $json = JSON::PP->new->utf8->canonical;
+my $file = $ENV{ROADTEST_SSH} or die "ROADTEST_SSH is not set\n";
+open(my $lock, '>', "$file.lock") or die "lock: $!\n";
+flock($lock, LOCK_EX);
+open(my $in, '<', $file) or die "state: $!\n";
+my $s = $json->decode(do { local $/; <$in> });
+close $in;
+push @{ $s->{log} }, [@ARGV];
+open(my $out, '>', "$file.new") or die "state: $!\n";
+print $out $json->encode($s);
+close $out;
+rename "$file.new", $file;
+close $lock;
+
+my %option;
+while (@ARGV) {
+  my $arg = shift;
+  last if $arg eq '--';
+  if ($arg eq '-o') { my ($k, $v) = split /=/, shift, 2; $option{$k} = $v }
+  elsif ($arg ne '-T') { print STDERR "ssh stand-in: option $arg\n"; exit 255 }
+}
+my $host = shift;
+# Without BatchMode the real one may wait for a password for ever.
+if (($option{BatchMode} // '') ne 'yes') { sleep 60; exit 255 }
+if ($s->{down} || ($ENV{TRUEFIT_FAULT} // '') eq 'down') {
+  print STDERR "ssh: connect to host $host port 22: Operation timed out\n";
+  exit 255;
+}
+$ENV{HOME} = $s->{home};
+exec $s->{shell} // '/bin/zsh', '-c', join(' ', @ARGV);

@@ -1,0 +1,13 @@
+// A stand-in for `cua-driver` 0.86.0: what `roadtest` reads of it, answered
+// from one JSON file, as awkwardly as the real one does.
+supported_targets = "+native"
+
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+}
+
+pkgtype(kind: "executable")

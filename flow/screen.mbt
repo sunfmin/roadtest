@@ -270,3 +270,20 @@ fn parsed(text : String) -> Json {
     _ => Json::null()
   }
 }
+
+///|
+/// Whether two readings show something else: the driver's tokens, new at
+/// each reading, are no difference.
+pub fn Screen::differs(self : Screen, other : Screen) -> Bool {
+  if self.controls.length() != other.controls.length() ||
+    self.windows != other.windows ||
+    self.dialog != other.dialog {
+    return true
+  }
+  for i in 0..<self.controls.length() {
+    if { ..self.controls[i], token: "", } != { ..other.controls[i], token: "", } {
+      return true
+    }
+  }
+  false
+}
