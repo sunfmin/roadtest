@@ -90,6 +90,8 @@ pub impl ToJson for Answer with fn to_json(self) {
     FlowsChecked(flows~) => { "flows": parsed(flows) }
     FlowPlayed(played~) => parsed(played)
     EvidenceTaken(evidence~) => { "evidence": parsed(evidence) }
+    Measured(measured~) => parsed(measured)
+    Compared(compared~) => parsed(compared)
     Undos(undos~, cursor~) =>
       { "undos": ToJson::to_json(undos), "cursor": ToJson::to_json(cursor) }
     Undone(done~, left~) =>
@@ -148,6 +150,12 @@ pub impl @json.FromJson for Answer with fn from_json(json, path) {
     FlowPlayed(played=json.stringify())
   } else if object.get("evidence") is Some(evidence) {
     EvidenceTaken(evidence=evidence.stringify())
+  } else if object.contains("comparisons") && object.contains("against") {
+    Compared(compared=json.stringify())
+  } else if object.contains("figures") &&
+    object.contains("line") &&
+    object.contains("run") {
+    Measured(measured=json.stringify())
   } else if object.get("undos") is Some(undos) &&
     object.get("cursor") is Some(String(cursor)) {
     Undos(undos=@json.from_json(undos, path~), cursor~)

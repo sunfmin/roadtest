@@ -190,6 +190,10 @@ pub(all) enum Answer {
   FlowPlayed(played~ : String)
   /// `evidence take`: what was taken of each device, JSON as text.
   EvidenceTaken(evidence~ : String)
+  /// `measure take`: the run's figures and its bare line, JSON as text.
+  Measured(measured~ : String)
+  /// `measure compare`: the figures beside the release's, JSON as text.
+  Compared(compared~ : String)
   /// `undo list`: the open undos, the next to be done first.
   Undos(undos~ : FixedArray[@journal.Undo], cursor~ : String)
   /// `undo all`: the undos it did, and those still open.
