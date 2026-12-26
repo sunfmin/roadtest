@@ -2,10 +2,8 @@
 /// Read what the host itself knows, through the store's export.
 async fn registered_key(db : String) -> String {
   guard handle(Db(Export), db~) is Exported(store~) &&
-    @json.parse(store) is Object(root) &&
-    root.get("tables") is Some(Object(tables)) &&
-    tables.get("devices") is Some(Array([Object(row)])) &&
-    row.get("figure_key") is Some(String(id)) else {
+    @json.parse(store)
+    is { "tables": { "devices": [{ "figure_key": String(id), .. }], .. }, .. } else {
     fail("no registration key for comparisons")
   }
   id
@@ -65,17 +63,7 @@ async test "figures follow one device registration, never a name used again" {
   @scratch.with_dir("registrations", async fn(root) {
     let db = "\{root}/store.db"
     let name = "private-name"
-    let add = @core.Request::Device(
-      Add(
-        name~,
-        platform=Mac,
-        tier=Connect,
-        reach=Local,
-        address=None,
-        password_command=None,
-        dry_run=false,
-      ),
-    )
+    let add = add_desk(name)
     guard handle(add, db~) is DeviceSet(changed=true, ..) else { fail("add") }
     let first = registered_key(db)
     assert_eq(first.length(), 32)
