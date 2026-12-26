@@ -6,7 +6,7 @@ readme = "README.md"
 
 preferred_target = "native"
 
-description = "Tests an installed iOS or macOS app on real devices: installs, disturbs, checks the result on the other side, measures, puts everything back and reports"
+description = "Tests installed Mac and iPhone apps on real devices before a release"
 
 import {
   "moonbitstack/moonsqlite@0.4.3",
