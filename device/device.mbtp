@@ -1,0 +1,34 @@
+///|
+predicate free(tier : Tier) {
+  match tier { Free => true; _ => false }
+}
+
+///|
+predicate connect(tier : Tier) {
+  match tier { Connect => true; _ => false }
+}
+
+///|
+predicate own(tier : Tier) {
+  match tier { Own => true; _ => false }
+}
+
+///|
+predicate never(permit : Permit) {
+  match permit { Never => true; _ => false }
+}
+
+///|
+predicate at_once(permit : Permit) {
+  match permit { Now => true; _ => false }
+}
+
+///|
+predicate harmless(act : Act) {
+  match act { Read => true; Connect => true; _ => false }
+}
+
+///|
+predicate takes_away(act : Act) {
+  match act { RemoveApp => true; MoveData => true; Disturb(_) => true; _ => false }
+}

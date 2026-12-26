@@ -1,0 +1,8 @@
+// What the app's repository says to test, `roadtest/app.json`: read and
+// checked, pure.
+import {
+  "roadtest/codes",
+  "roadtest/device",
+  "roadtest/help",
+  "moonbitlang/core/json",
+}

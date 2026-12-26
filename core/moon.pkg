@@ -3,6 +3,7 @@
 import {
   "roadtest/device",
   "roadtest/help",
+  "roadtest/journal",
   "roadtest/run",
   "moonbitlang/core/json",
 }

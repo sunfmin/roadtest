@@ -1,0 +1,238 @@
+///|
+/// The registered device `name`, once its tier allows `act`: every command
+/// that touches a device gets it here and nowhere else. One not registered
+/// is refused `unknown_device`, one whose tier forbids `act`
+/// `tier_forbids`.
+fn World::device(
+  self : World,
+  name : String,
+  act : @device.Act,
+) -> @device.Device raise {
+  let device = self.registered(name)
+  if device.refusal(act) is Some((message, fix)) {
+    refuse(TierForbids, message, fix)
+  }
+  device
+}
+
+///|
+/// The registered device `name`, whatever is to be done with it.
+fn World::registered(self : World, name : String) -> @device.Device raise {
+  match self.store.read(tx => device_row(tx, name)) {
+    Some(device) => device
+    None =>
+      refuse(
+        UnknownDevice,
+        "no device `\{name}` is registered",
+        "run `\{@core.binary} device list` for those that are; a new one is registered by its person's word",
+      )
+  }
+}
+
+///|
+/// The process at work, as `ps` tells it from any other, even one that has
+/// its number later: `<pid> <when it started>`.
+async fn World::me(self : World) -> String {
+  let ran = piped(
+    ["/bin/sh", "-c", "ps -o pid=,lstart= -p $PPID"],
+    b"",
+    self.env_of_ps(),
+  )
+  ran.out.trim().to_owned()
+}
+
+///|
+/// Whether the process [World::me] named `owner` still runs.
+async fn World::at_work(self : World, owner : String) -> Bool {
+  if owner == "" {
+    return false
+  }
+  let pid = owner.split(" ").next().unwrap_or("")
+  let ran = piped(
+    ["ps", "-o", "pid=,lstart=", "-p", pid.to_owned()],
+    b"",
+    self.env_of_ps(),
+  )
+  ran.out.trim() == owner
+}
+
+///|
+/// The environment `ps` writes one same time in, whoever asks.
+fn World::env_of_ps(self : World) -> Map[String, String] {
+  let env = self.env.copy()
+  env["LC_ALL"] = "C"
+  env["TZ"] = "UTC"
+  env["PATH"] = "/usr/bin:/bin"
+  env
+}
+
+///|
+/// Refuses `undo_open` while `device` has an undo left halfway, by an ended
+/// command or one still at work.
+async fn World::unblocked(self : World, device : String) -> Unit {
+  let open = self.store
+    .read(tx => open_undos(tx, Some(device)))
+    .filter(undo => undo.state.blocks())
+  let working = []
+  for undo in open {
+    if self.at_work(undo.owner) {
+      working.push(undo.id)
+    }
+  }
+  if @journal.refusal(open, device~, binary=@core.binary, at_work=undo => {
+      working.contains(undo.id)
+    })
+    is Some((message, fix)) {
+    refuse(UndoOpen, message, fix)
+  }
+}
+
+///|
+/// One change to a device and its way back: each program is safe to run
+/// twice, and runs on the device by [World::run].
+priv struct Change {
+  /// What is changed, as a person reads it: "the app's data is aside".
+  what : String
+  /// Reads what is changed: the same answer before and after says it is as
+  /// it was.
+  read : Array[String]
+  /// Puts it back.
+  back : Array[String]
+  /// Then deletes the copy kept for `back`; empty when there is none.
+  clean : Array[String]
+  /// Whether `back` reads the device's password on its stdin.
+  password : Bool
+  /// Whether a change that came to its end is left, until `undo all` or the
+  /// command that puts it back; else it is put back at once.
+  left : Bool
+}
+
+///|
+/// How long reading or putting back may take on a device, in seconds.
+let undo_limit : Int32 = 120
+
+///|
+/// Changes `device` by `body`, its way back written first: the device is
+/// read, the undo committed, and only then does `body` run. A `body` that
+/// fails is put back at once; so is one whose change is not `left`. Where
+/// that cannot be done the undo stays open and the refusal says so. This is
+/// the only way a command changes a device.
+async fn[T] World::change(
+  self : World,
+  device : @device.Device,
+  act : @device.Act,
+  change : Change,
+  body : async () -> T,
+) -> T {
+  let device = self.device(device.name, act)
+  self.unblocked(device.name)
+  let before = self.must(
+    device,
+    change.read,
+    what="reading what is to be changed",
+    limit=undo_limit,
+  )
+  let owner = self.me()
+  // Two commands at once: the store lets one of them in.
+  let undo = self.store.write(dry_run=false, tx => {
+      if open_undos(tx, Some(device.name))
+        .iter()
+        .any(undo => undo.state.blocks()) {
+        return None
+      }
+      Some(add_undo(tx, device.name, change, before, owner))
+    }).0
+  guard undo is Some(undo) else {
+    refuse(
+      UndoOpen,
+      "another command began to change `\{device.name}` just now",
+      "wait until it ends, then the command again",
+    )
+  }
+  let answer = body() catch {
+    error => {
+      if self.put_back(undo) is Some(problem) {
+        let (code, why) = match error {
+          Refuse(Refused(faults~, ..)) if faults.length() > 0 =>
+            (faults[0].code, faults[0].message)
+          error => (@core.Refusal::Failed, error.to_string())
+        }
+        refuse(
+          code,
+          "\{why}; and it could not be put back: \{problem}",
+          "run `\{@core.binary} undo all --device \{device.name}`",
+        )
+      }
+      raise error
+    }
+  }
+  if change.left {
+    self.store.write(dry_run=false, tx => {
+      set_undo(tx, undo.id, undo.state.changed(left=true), owner="", problem="")
+    })
+    |> ignore
+  } else if self.put_back(undo) is Some(problem) {
+    refuse(
+      UndoOpen,
+      "it was done, and could not be put back: \{problem}",
+      "run `\{@core.binary} undo all --device \{device.name}`",
+    )
+  }
+  answer
+}
+
+///|
+/// Puts back what `undo` recorded, and closes it once the device is read
+/// again and found as it was: then only is the kept copy deleted. Answers
+/// why it could not be, and the undo stays open. A device already as it was
+/// is left alone.
+async fn World::put_back(self : World, undo : @journal.Undo) -> String? {
+  let problem = self.try_back(undo) catch {
+    Refuse(Refused(error~, ..)) => Some(error)
+    error if @async.is_being_cancelled() => raise error
+    error => Some(error.to_string())
+  }
+  self.store.write(dry_run=false, tx => {
+    set_undo(
+      tx,
+      undo.id,
+      undo.state.read_again(as_it_was=problem is None),
+      owner="",
+      problem=problem.unwrap_or(""),
+    )
+  })
+  |> ignore
+  problem
+}
+
+///|
+async fn World::try_back(self : World, undo : @journal.Undo) -> String? {
+  // Whatever its tier now says, what was changed is owed back.
+  let device = self.registered(undo.device)
+  let as_it_was = async fn() {
+    let now = self.run(device, [..undo.read], limit=undo_limit)
+    now.code == 0 && now.out == undo.before
+  }
+  if !as_it_was() {
+    let secret = if undo.password { Some(self.password(device)) } else { None }
+    let ran = self.run(device, [..undo.back], limit=undo_limit, secret?)
+    if !as_it_was() {
+      return Some(
+        if ran.code == 0 {
+          "it was put back, and is not as it was"
+        } else {
+          "putting it back exited \{ran.code}: \{last_line(ran.err)}"
+        },
+      )
+    }
+  }
+  if undo.clean.length() > 0 {
+    let ran = self.run(device, [..undo.clean], limit=undo_limit)
+    if ran.code != 0 {
+      return Some(
+        "it is back as it was, and its copy could not be deleted: \{last_line(ran.err)}",
+      )
+    }
+  }
+  None
+}

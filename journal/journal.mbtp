@@ -1,0 +1,14 @@
+///|
+predicate closed(state : State) {
+  match state { Closed => true; _ => false }
+}
+
+///|
+predicate kept(state : State) {
+  match state { Kept => true; _ => false }
+}
+
+///|
+predicate halfway(state : State) {
+  match state { Halfway => true; _ => false }
+}

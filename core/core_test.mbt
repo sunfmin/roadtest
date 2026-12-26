@@ -16,10 +16,10 @@ test "a request is its command under `command`" {
 
 ///|
 test "an answer is its fields alone, and reads back" {
-  let found = @core.Answer::Doctor(findings=[{ finding: "f", fix: "x", }])
+  let found = @core.Answer::Doctor(findings=[{ finding: "f", leaves_out: "o", fix: "x", }])
   assert_eq(
     ToJson::to_json(found).stringify(),
-    "{\"findings\":[{\"finding\":\"f\",\"fix\":\"x\"}]}",
+    "{\"findings\":[{\"finding\":\"f\",\"leaves_out\":\"o\",\"fix\":\"x\"}]}",
   )
   assert_eq(round_trip(found), found)
   let refused = @core.Answer::usage("no command `x`")

@@ -1,0 +1,679 @@
+///|
+/// A text column's value: `NULL` for none.
+fn text(value : String?) -> @moondb.Value {
+  match value {
+    Some(value) => Text(value)
+    None => Null
+  }
+}
+
+///|
+/// A whole number column's value: `NULL` for none.
+fn whole(value : Int32?) -> @moondb.Value {
+  match value {
+    Some(value) => Int(value)
+    None => Null
+  }
+}
+
+///|
+/// The value of the closed list whose code or JSON text the column holds.
+fn[T : @json.FromJson] coded(row : @moondb.Row, column : String) -> T raise {
+  @json.from_json(Json::string(row.text_by(column)))
+}
+
+///|
+/// The JSON the column holds.
+fn json_of(row : @moondb.Row, column : String) -> Json raise {
+  @json.parse(row.text_by(column))
+}
+
+///|
+/// Now, as the store writes every time.
+fn now(tx : @db.Tx) -> String raise {
+  tx.query("SELECT strftime('%Y-%m-%dT%H:%M:%SZ', 'now')", [])[0].text(0)
+}
+
+///|
+/// The id of the row this transaction inserted last.
+fn inserted(tx : @db.Tx) -> Int32 raise {
+  tx.query("SELECT last_insert_rowid()", [])[0].int(0)
+}
+
+///|
+fn device_of(row : @moondb.Row) -> @device.Device raise {
+  @json.from_json({
+    "name": Json::string(row.text_by("name")),
+    "platform": Json::string(row.text_by("platform")),
+    "tier": Json::string(row.text_by("tier")),
+    "reach": Json::string(row.text_by("reach")),
+    "address": @help.nullable((row.read_by("address") : String?)),
+    "password_command": @help.nullable(
+      (row.read_by("password_command") : String?),
+    ),
+  })
+}
+
+///|
+/// The registered devices, by name.
+fn device_rows(tx : @db.Tx) -> Array[@device.Device] raise {
+  tx.query("SELECT * FROM devices ORDER BY name", []).map(device_of)
+}
+
+///|
+/// The device registered as `name`.
+fn device_row(tx : @db.Tx, name : String) -> @device.Device? raise {
+  match tx.query("SELECT * FROM devices WHERE name = ?", [Text(name)]) {
+    [row, ..] => Some(device_of(row))
+    _ => None
+  }
+}
+
+///|
+/// Registers `device`, whose name no other has.
+fn add_device(tx : @db.Tx, device : @device.Device) -> Unit raise {
+  tx.execute("INSERT INTO devices VALUES (?, ?, ?, ?, ?, ?)", [
+    Text(device.name),
+    Text(@help.Table::code(device.platform)),
+    Text(@help.Table::code(device.tier)),
+    Text(@help.Table::code(device.reach)),
+    text(device.address),
+    text(device.password_command),
+  ])
+  tx.change(
+    kind="device",
+    id=device.name,
+    from=None,
+    to=Some(ToJson::to_json(device)),
+  )
+}
+
+///|
+/// Forgets `device`.
+fn remove_device(tx : @db.Tx, device : @device.Device) -> Unit raise {
+  tx.execute("DELETE FROM devices WHERE name = ?", [Text(device.name)])
+  tx.change(
+    kind="device",
+    id=device.name,
+    from=Some(ToJson::to_json(device)),
+    to=None,
+  )
+}
+
+///|
+fn undo_of(row : @moondb.Row) -> @journal.Undo raise {
+  let program = column => {
+    let words : Array[String] = @json.from_json(json_of(row, column))
+    FixedArray::from_array(words)
+  }
+  {
+    id: row.int64_by("id"),
+    device: row.text_by("device"),
+    what: row.text_by("what"),
+    state: coded(row, "state"),
+    before: row.text_by("before"),
+    read: program("read"),
+    back: program("back"),
+    clean: program("clean"),
+    password: row.int_by("password") != 0,
+    owner: row.text_by("owner"),
+    problem: row.text_by("problem"),
+    at: row.text_by("at"),
+  }
+}
+
+///|
+/// The open undos, of `device` when one is given.
+fn open_undos(tx : @db.Tx, device : String?) -> Array[@journal.Undo] raise {
+  tx
+  .query(
+    "SELECT * FROM undos WHERE state <> 'closed' AND (?1 IS NULL OR device = ?1) ORDER BY id",
+    [text(device)],
+  )
+  .map(undo_of)
+}
+
+///|
+/// The undo `id`, which the store holds.
+fn undo_row(tx : @db.Tx, id : Int64) -> @journal.Undo raise {
+  undo_of(tx.query("SELECT * FROM undos WHERE id = ?", [Int64(id)])[0])
+}
+
+///|
+/// Records the way back from `change` of `device`, halfway, `owner` at work
+/// on it.
+fn add_undo(
+  tx : @db.Tx,
+  device : String,
+  change : Change,
+  before : String,
+  owner : String,
+) -> @journal.Undo raise {
+  let program = (words : Array[String]) => {
+    @moondb.Value::Text(ToJson::to_json(words).stringify())
+  }
+  tx.execute(
+    "INSERT INTO undos (device, what, state, before, read, back, clean, password, owner, problem, at) VALUES (?, ?, 'halfway', ?, ?, ?, ?, ?, ?, '', ?)",
+    [
+      Text(device),
+      Text(change.what),
+      Text(before),
+      program(change.read),
+      program(change.back),
+      program(change.clean),
+      Int(if change.password { 1 } else { 0 }),
+      Text(owner),
+      Text(now(tx)),
+    ],
+  )
+  let undo = undo_row(tx, inserted(tx).to_int64())
+  tx.change(
+    kind="undo",
+    id=undo.id.to_string(),
+    from=None,
+    to=Some(ToJson::to_json(undo)),
+  )
+  undo
+}
+
+///|
+/// Takes the undo `id` to `state`, `owner` at work on it, `problem` why it
+/// could not be done.
+fn set_undo(
+  tx : @db.Tx,
+  id : Int64,
+  state : @journal.State,
+  owner~ : String,
+  problem~ : String,
+) -> Unit raise {
+  let from = undo_row(tx, id)
+  tx.execute(
+    "UPDATE undos SET state = ?, owner = ?, problem = ? WHERE id = ?",
+    [Text(@help.Table::code(state)), Text(owner), Text(problem), Int64(id)],
+  )
+  tx.change(
+    kind="undo",
+    id=id.to_string(),
+    from=Some(ToJson::to_json(from)),
+    to=Some(ToJson::to_json(undo_row(tx, id))),
+  )
+}
+
+///|
+/// Puts `owner` at work on `undo`, unless it was closed or taken since it
+/// was read: whether it did.
+fn claim_undo(tx : @db.Tx, undo : @journal.Undo, owner : String) -> Bool raise {
+  let now = undo_row(tx, undo.id)
+  if now.state is Closed || now.owner != undo.owner {
+    return false
+  }
+  // Halfway from here on: cut off, it is no longer whole.
+  set_undo(tx, undo.id, Halfway, owner~, problem=now.problem)
+  true
+}
+
+///|
+/// A run, as the store holds it.
+#derive(Eq, Debug)
+priv struct RunRow {
+  id : Int32
+  kind : @run.Kind
+  version : String
+  device : String
+  far : String?
+  project : String
+  started_at : String
+  ended_at : String?
+}
+
+///|
+impl ToJson for RunRow with fn to_json(self) {
+  {
+    "id": ToJson::to_json(self.id),
+    "kind": ToJson::to_json(self.kind),
+    "version": ToJson::to_json(self.version),
+    "device": ToJson::to_json(self.device),
+    "far": @help.nullable(self.far),
+    "project": ToJson::to_json(self.project),
+    "started_at": ToJson::to_json(self.started_at),
+    "ended_at": @help.nullable(self.ended_at),
+  }
+}
+
+///|
+fn run_of(row : @moondb.Row) -> RunRow raise {
+  {
+    id: row.int_by("id"),
+    kind: coded(row, "kind"),
+    version: row.text_by("version"),
+    device: row.text_by("device"),
+    far: row.read_by("far"),
+    project: row.text_by("project"),
+    started_at: row.text_by("started_at"),
+    ended_at: row.read_by("ended_at"),
+  }
+}
+
+///|
+/// The first run `sql` answers.
+fn one_run(
+  tx : @db.Tx,
+  sql : String,
+  params : Array[@moondb.Value],
+) -> RunRow? raise {
+  match tx.query(sql, params) {
+    [row, ..] => Some(run_of(row))
+    _ => None
+  }
+}
+
+///|
+/// The open run: there is one at most.
+fn open_run(tx : @db.Tx) -> RunRow? raise {
+  one_run(tx, "SELECT * FROM runs WHERE ended_at IS NULL", [])
+}
+
+///|
+/// The run `id`.
+fn run_row(tx : @db.Tx, id : Int32) -> RunRow? raise {
+  one_run(tx, "SELECT * FROM runs WHERE id = ?", [Int(id)])
+}
+
+///|
+/// The run started last, open or not.
+fn last_run(tx : @db.Tx) -> RunRow? raise {
+  one_run(tx, "SELECT * FROM runs ORDER BY id DESC LIMIT 1", [])
+}
+
+///|
+/// Starts a run. The store holds one open run at most: its caller has read
+/// that there is none.
+fn add_run(
+  tx : @db.Tx,
+  kind~ : @run.Kind,
+  version~ : String,
+  device~ : String,
+  far~ : String?,
+  project~ : String,
+) -> RunRow raise {
+  tx.execute(
+    "INSERT INTO runs (kind, version, device, far, project, started_at) VALUES (?, ?, ?, ?, ?, ?)",
+    [
+      Text(@help.Table::code(kind)),
+      Text(version),
+      Text(device),
+      text(far),
+      Text(project),
+      Text(now(tx)),
+    ],
+  )
+  let id = inserted(tx)
+  guard run_row(tx, id) is Some(run) else { fail("run \{id} is not there") }
+  tx.change(
+    kind="run",
+    id=id.to_string(),
+    from=None,
+    to=Some(ToJson::to_json(run)),
+  )
+  run
+}
+
+///|
+/// Ends `run`.
+fn end_run(tx : @db.Tx, run : RunRow) -> RunRow raise {
+  let at = now(tx)
+  tx.execute("UPDATE runs SET ended_at = ? WHERE id = ?", [
+    Text(at),
+    Int(run.id),
+  ])
+  let ended = { ..run, ended_at: Some(at), }
+  tx.change(
+    kind="run",
+    id=run.id.to_string(),
+    from=Some(ToJson::to_json(run)),
+    to=Some(ToJson::to_json(ended)),
+  )
+  ended
+}
+
+///|
+/// What became of a case in a run, as the store holds it: the last word on
+/// it, an earlier one kept in `changes`.
+#derive(Eq, Debug)
+priv struct ResultRow {
+  run : Int32
+  case_id : String
+  outcome : @run.Outcome
+  why : String?
+  finding : Int32?
+  at : String
+}
+
+///|
+impl ToJson for ResultRow with fn to_json(self) {
+  {
+    "run": ToJson::to_json(self.run),
+    "case": ToJson::to_json(self.case_id),
+    "outcome": ToJson::to_json(self.outcome),
+    "why": @help.nullable(self.why),
+    "finding": @help.nullable(self.finding),
+    "at": ToJson::to_json(self.at),
+  }
+}
+
+///|
+/// The results of `run`, in the order recorded.
+fn result_rows(tx : @db.Tx, run : Int32) -> Array[ResultRow] raise {
+  tx
+  .query("SELECT * FROM results WHERE run = ? ORDER BY rowid", [Int(run)])
+  .map(row => {
+    run: row.int_by("run"),
+    case_id: row.text_by("case_id"),
+    outcome: coded(row, "outcome"),
+    why: row.read_by("why"),
+    finding: row.read_by("finding"),
+    at: row.text_by("at"),
+  })
+}
+
+///|
+/// Records what became of a case, in place of what was recorded before.
+/// The same said again changes nothing, its time included.
+fn set_result(
+  tx : @db.Tx,
+  run~ : Int32,
+  case_id~ : String,
+  outcome~ : @run.Outcome,
+  why~ : String?,
+  finding~ : Int32?,
+) -> ResultRow raise {
+  let from = result_rows(tx, run)
+    .iter()
+    .find_first(row => row.case_id == case_id)
+  if from is Some(row) &&
+    row.outcome == outcome &&
+    row.why == why &&
+    row.finding == finding {
+    return row
+  }
+  let row = { run, case_id, outcome, why, finding, at: now(tx), }
+  tx.execute("INSERT OR REPLACE INTO results VALUES (?, ?, ?, ?, ?, ?)", [
+    Int(run),
+    Text(case_id),
+    Text(@help.Table::code(outcome)),
+    text(why),
+    whole(finding),
+    Text(row.at),
+  ])
+  tx.change(
+    kind="result",
+    id="\{run}/\{case_id}",
+    from=from.map(row => ToJson::to_json(row)),
+    to=Some(ToJson::to_json(row)),
+  )
+  row
+}
+
+///|
+/// A finding, as the store holds it.
+#derive(Eq, Debug)
+priv struct FindingRow {
+  id : Int32
+  /// The run it was seen in; none outside of one.
+  run : Int32?
+  state : @finding.State
+  record : @finding.Record
+  /// The version that holds the fix, once one is said to.
+  fixed_in : String?
+  /// Why it was withdrawn.
+  why : String?
+  at : String
+}
+
+///|
+/// The finding's record, with where it stands beside it.
+impl ToJson for FindingRow with fn to_json(self) {
+  {
+    "id": ToJson::to_json(self.id),
+    "run": @help.nullable(self.run),
+    "state": ToJson::to_json(self.state),
+    "record": ToJson::to_json(self.record),
+    "fixed_in": @help.nullable(self.fixed_in),
+    "why": @help.nullable(self.why),
+    "at": ToJson::to_json(self.at),
+  }
+}
+
+///|
+fn finding_of(row : @moondb.Row) -> FindingRow raise {
+  let record = match @finding.Record::read(json_of(row, "record")) {
+    Ok(record) => record
+    Err(faults) => fail("a finding in the store: \{faults.join("; ")}")
+  }
+  {
+    id: row.int_by("id"),
+    run: row.read_by("run"),
+    state: coded(row, "state"),
+    record,
+    fixed_in: row.read_by("fixed_in"),
+    why: row.read_by("why"),
+    at: row.text_by("at"),
+  }
+}
+
+///|
+/// Every finding, in the order recorded.
+fn finding_rows(tx : @db.Tx) -> Array[FindingRow] raise {
+  tx.query("SELECT * FROM findings ORDER BY id", []).map(finding_of)
+}
+
+///|
+/// The finding `id`.
+fn finding_row(tx : @db.Tx, id : Int32) -> FindingRow? raise {
+  match tx.query("SELECT * FROM findings WHERE id = ?", [Int(id)]) {
+    [row, ..] => Some(finding_of(row))
+    _ => None
+  }
+}
+
+///|
+/// Records a finding, open.
+fn add_finding(
+  tx : @db.Tx,
+  record : @finding.Record,
+  run~ : Int32?,
+) -> FindingRow raise {
+  tx.execute(
+    "INSERT INTO findings (run, state, record, at) VALUES (?, 'open', ?, ?)",
+    [whole(run), Text(ToJson::to_json(record).stringify()), Text(now(tx))],
+  )
+  let id = inserted(tx)
+  guard finding_row(tx, id) is Some(row) else {
+    fail("finding \{id} is not there")
+  }
+  tx.change(
+    kind="finding",
+    id=id.to_string(),
+    from=None,
+    to=Some(ToJson::to_json(row)),
+  )
+  row
+}
+
+///|
+/// Writes `to`, the finding `from` after a step its state allowed.
+fn set_finding(tx : @db.Tx, from : FindingRow, to : FindingRow) -> Unit raise {
+  tx.execute(
+    "UPDATE findings SET state = ?, record = ?, fixed_in = ?, why = ? WHERE id = ?",
+    [
+      Text(@help.Table::code(to.state)),
+      Text(ToJson::to_json(to.record).stringify()),
+      text(to.fixed_in),
+      text(to.why),
+      Int(from.id),
+    ],
+  )
+  tx.change(
+    kind="finding",
+    id=from.id.to_string(),
+    from=Some(ToJson::to_json(from)),
+    to=Some(ToJson::to_json(to)),
+  )
+}
+
+///|
+/// The figures one `measure take` left, and the bare line of the same
+/// minute, each as JSON.
+#derive(Eq, Debug)
+priv struct FiguresRow {
+  id : Int32
+  run : Int32
+  figures : Json
+  line : Json?
+  at : String
+}
+
+///|
+impl ToJson for FiguresRow with fn to_json(self) {
+  {
+    "id": ToJson::to_json(self.id),
+    "run": ToJson::to_json(self.run),
+    "figures": self.figures,
+    "line": @help.nullable(self.line),
+    "at": ToJson::to_json(self.at),
+  }
+}
+
+///|
+/// The figures of `run`, in the order taken.
+fn figures_rows(tx : @db.Tx, run : Int32) -> Array[FiguresRow] raise {
+  tx
+  .query("SELECT * FROM figures WHERE run = ? ORDER BY id", [Int(run)])
+  .map(row => {
+    id: row.int_by("id"),
+    run: row.int_by("run"),
+    figures: json_of(row, "figures"),
+    line: if row.is_null_by("line") {
+      None
+    } else {
+      Some(json_of(row, "line"))
+    },
+    at: row.text_by("at"),
+  })
+}
+
+///|
+/// Records what one `measure take` measured.
+fn add_figures(
+  tx : @db.Tx,
+  run~ : Int32,
+  figures~ : Json,
+  line~ : Json?,
+) -> FiguresRow raise {
+  let at = now(tx)
+  tx.execute(
+    "INSERT INTO figures (run, figures, line, at) VALUES (?, ?, ?, ?)",
+    [
+      Int(run),
+      Text(figures.stringify()),
+      text(line.map(line => line.stringify())),
+      Text(at),
+    ],
+  )
+  let row = { id: inserted(tx), run, figures, line, at, }
+  tx.change(
+    kind="figures",
+    id=row.id.to_string(),
+    from=None,
+    to=Some(ToJson::to_json(row)),
+  )
+  row
+}
+
+///|
+/// The evidence taken of one device at one moment.
+#derive(Eq, Debug)
+priv struct EvidenceRow {
+  id : Int32
+  run : Int32?
+  finding : Int32?
+  device : String
+  /// The pictures, by their paths on this host.
+  files : Array[String]
+  /// What the app's status command answered.
+  status : String?
+  at : String
+}
+
+///|
+impl ToJson for EvidenceRow with fn to_json(self) {
+  {
+    "id": ToJson::to_json(self.id),
+    "run": @help.nullable(self.run),
+    "finding": @help.nullable(self.finding),
+    "device": ToJson::to_json(self.device),
+    "files": ToJson::to_json(self.files),
+    "status": @help.nullable(self.status),
+    "at": ToJson::to_json(self.at),
+  }
+}
+
+///|
+/// All the evidence kept, the oldest first.
+fn evidence_rows(tx : @db.Tx) -> Array[EvidenceRow] raise {
+  tx
+  .query("SELECT * FROM evidence ORDER BY id", [])
+  .map(row => {
+    id: row.int_by("id"),
+    run: row.read_by("run"),
+    finding: row.read_by("finding"),
+    device: row.text_by("device"),
+    files: @json.from_json(json_of(row, "files")),
+    status: row.read_by("status"),
+    at: row.text_by("at"),
+  })
+}
+
+///|
+/// Records evidence taken of `device`.
+fn add_evidence(
+  tx : @db.Tx,
+  run~ : Int32?,
+  finding~ : Int32?,
+  device~ : String,
+  files~ : Array[String],
+  status~ : String?,
+) -> EvidenceRow raise {
+  let at = now(tx)
+  tx.execute(
+    "INSERT INTO evidence (run, finding, device, files, status, at) VALUES (?, ?, ?, ?, ?, ?)",
+    [
+      whole(run),
+      whole(finding),
+      Text(device),
+      Text(ToJson::to_json(files).stringify()),
+      text(status),
+      Text(at),
+    ],
+  )
+  let row = { id: inserted(tx), run, finding, device, files, status, at, }
+  tx.change(
+    kind="evidence",
+    id=row.id.to_string(),
+    from=None,
+    to=Some(ToJson::to_json(row)),
+  )
+  row
+}
+
+///|
+/// Forgets evidence whose files are deleted.
+fn remove_evidence(tx : @db.Tx, row : EvidenceRow) -> Unit raise {
+  tx.execute("DELETE FROM evidence WHERE id = ?", [Int(row.id)])
+  tx.change(
+    kind="evidence",
+    id=row.id.to_string(),
+    from=Some(ToJson::to_json(row)),
+    to=None,
+  )
+}

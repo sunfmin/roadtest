@@ -1,18 +1,23 @@
-// tide-cli skeleton 54, 004273534509825f: tide-cli upgrade rewrites this file while the hash matches the rest of it; delete this line to keep your edits.
-
 ///|
-pub impl ToJson for Finding with fn to_json(self) {
-  { "finding": ToJson::to_json(self.finding), "fix": ToJson::to_json(self.fix) }
+pub impl ToJson for Lack with fn to_json(self) {
+  {
+    "finding": ToJson::to_json(self.finding),
+    "leaves_out": ToJson::to_json(self.leaves_out),
+    "fix": ToJson::to_json(self.fix),
+  }
 }
 
 ///|
-pub impl @json.FromJson for Finding with fn from_json(json, path) {
+pub impl @json.FromJson for Lack with fn from_json(json, path) {
   guard json is Object(object) &&
     object.get("finding") is Some(String(finding)) &&
+    object.get("leaves_out") is Some(String(leaves_out)) &&
     object.get("fix") is Some(String(fix)) else {
-    raise path.error("a finding is `{\"finding\", \"fix\"}`")
+    raise path.error(
+      "what is lacking is `{\"finding\", \"leaves_out\", \"fix\"}`",
+    )
   }
-  { finding, fix, }
+  { finding, leaves_out, fix, }
 }
 
 ///|
@@ -61,6 +66,31 @@ pub impl ToJson for Answer with fn to_json(self) {
         "cursor": ToJson::to_json(cursor),
       }
     Exported(store~) => parsed(store)
+    DeviceSet(device~, changed~, undo~) => {
+      let object : Map[String, Json] = {
+        "device": ToJson::to_json(device),
+        "changed": ToJson::to_json(changed),
+      }
+      if changed {
+        object["undo"] = ToJson::to_json(undo)
+      }
+      Json::object(object)
+    }
+    Devices(devices~, cursor~) =>
+      { "devices": ToJson::to_json(devices), "cursor": ToJson::to_json(cursor) }
+    DeviceChecked(name~, answers~, system~, why~) =>
+      {
+        "name": ToJson::to_json(name),
+        "answers": ToJson::to_json(answers),
+        "system": @help.nullable(system),
+        "why": @help.nullable(why),
+      }
+    Project(dir~, app~) =>
+      { "project": ToJson::to_json(dir), "app": parsed(app) }
+    Undos(undos~, cursor~) =>
+      { "undos": ToJson::to_json(undos), "cursor": ToJson::to_json(cursor) }
+    Undone(done~, left~) =>
+      { "done": ToJson::to_json(done), "left": ToJson::to_json(left) }
     Refused(error~, faults~) =>
       { "error": ToJson::to_json(error), "faults": ToJson::to_json(faults) }
   }
@@ -85,6 +115,35 @@ pub impl @json.FromJson for Answer with fn from_json(json, path) {
   } else if object.get("error") is Some(String(error)) &&
     object.get("faults") is Some(faults) {
     Refused(error~, faults=@json.from_json(faults, path~))
+  } else if object.get("device") is Some(device) &&
+    object.get("changed") is Some(changed) {
+    DeviceSet(
+      device=@json.from_json(device, path~),
+      changed=@json.from_json(changed, path~),
+      undo=match object.get("undo") {
+        Some(undo) => @json.from_json(undo, path~)
+        None => []
+      },
+    )
+  } else if object.get("devices") is Some(devices) &&
+    object.get("cursor") is Some(String(cursor)) {
+    Devices(devices=@json.from_json(devices, path~), cursor~)
+  } else if object.get("name") is Some(String(name)) &&
+    object.get("answers") is Some(answers) {
+    DeviceChecked(
+      name~,
+      answers=@json.from_json(answers, path~),
+      system=optional_from(object.get("system"), path),
+      why=optional_from(object.get("why"), path),
+    )
+  } else if object.get("project") is Some(String(dir)) &&
+    object.get("app") is Some(app) {
+    Project(dir~, app=app.stringify())
+  } else if object.get("undos") is Some(undos) &&
+    object.get("cursor") is Some(String(cursor)) {
+    Undos(undos=@json.from_json(undos, path~), cursor~)
+  } else if object.get("done") is Some(done) && object.get("left") is Some(left) {
+    Undone(done=@json.from_json(done, path~), left=@json.from_json(left, path~))
   } else {
     raise path.error("no answer has these fields")
   }

@@ -1,0 +1,542 @@
+///|
+/// Where the project says what the app is, under its repository.
+pub let path : String = "roadtest/app.json"
+
+///|
+/// The file's kind, in its `kind`.
+pub let kind : String = "roadtest.app"
+
+///|
+/// The version of the file's shape this `roadtest` reads.
+pub const VERSION : Int32 = 1
+
+///|
+/// One of the things a full run must cover.
+#derive(Eq, Debug)
+pub(all) enum Area {
+  FirstUse
+  Upgrade
+  Main
+  Trouble
+  Figures
+  MixedVersions
+  FarWithoutApp
+}
+
+///|
+/// Every area, in the order a run takes them.
+pub fn Area::all() -> Array[Area] {
+  [FirstUse, Upgrade, Main, Trouble, Figures, MixedVersions, FarWithoutApp]
+}
+
+///|
+/// The areas a full run of an app must cover: the last two only for one
+/// that needs a far side.
+pub fn Area::required(far_side~ : Bool) -> Array[Area] {
+  Area::all().filter(area => {
+    far_side || !(area is (MixedVersions | FarWithoutApp))
+  })
+}
+
+///|
+pub impl @help.Table for Area with fn code(self) {
+  match self {
+    FirstUse => "first_use"
+    Upgrade => "upgrade"
+    Main => "main"
+    Trouble => "trouble"
+    Figures => "figures"
+    MixedVersions => "mixed_versions"
+    FarWithoutApp => "far_without_app"
+  }
+}
+
+///|
+pub impl @help.Table for Area with fn help(self) {
+  match self {
+    FirstUse => "A new user's first use."
+    Upgrade => "An upgrade from each version users have."
+    Main => "Each main function."
+    Trouble =>
+      "The network lost, the app killed, the device asleep, a permission missing."
+    Figures => "The figures against the last release's."
+    MixedVersions => "This version on one side, one users have on the other."
+    FarWithoutApp => "A far side that does not have the app."
+  }
+}
+
+///|
+pub impl ToJson for Area with fn to_json(self) {
+  Json::string(@help.Table::code(self))
+}
+
+///|
+pub impl @json.FromJson for Area with fn from_json(json, path) {
+  @codes.read(Area::all(), json, path, "area")
+}
+
+///|
+/// Where a case is played. The run says which devices these are.
+#derive(Eq, Debug)
+pub(all) enum Side {
+  Device
+  Far
+  Both
+}
+
+///|
+/// Every side, in the order the manual lists them.
+pub fn Side::all() -> Array[Side] {
+  [Device, Far, Both]
+}
+
+///|
+pub impl @help.Table for Side with fn code(self) {
+  match self {
+    Device => "device"
+    Far => "far"
+    Both => "both"
+  }
+}
+
+///|
+pub impl @help.Table for Side with fn help(self) {
+  match self {
+    Device => "The run's device."
+    Far => "The run's far side."
+    Both => "Both: done on the one, read on the other."
+  }
+}
+
+///|
+pub impl ToJson for Side with fn to_json(self) {
+  Json::string(@help.Table::code(self))
+}
+
+///|
+/// One situation in an area, with what should be seen.
+#derive(Eq, Debug)
+pub struct Case {
+  id : String
+  area : Area
+  on : Side
+  situation : String
+  expected : String
+  /// Why it does not apply to this app; none when it does.
+  does_not_apply : String?
+}
+
+///|
+pub impl ToJson for Case with fn to_json(self) {
+  {
+    "id": ToJson::to_json(self.id),
+    "area": ToJson::to_json(self.area),
+    "on": ToJson::to_json(self.on),
+    "situation": ToJson::to_json(self.situation),
+    "expected": ToJson::to_json(self.expected),
+    "does_not_apply": @help.nullable(self.does_not_apply),
+  }
+}
+
+///|
+/// A limit on a figure, whatever the last release did.
+#derive(Eq, Debug)
+pub struct Floor {
+  figure : String
+  at_least : Double?
+  at_most : Double?
+}
+
+///|
+pub impl ToJson for Floor with fn to_json(self) {
+  {
+    "figure": ToJson::to_json(self.figure),
+    "at_least": @help.nullable(self.at_least),
+    "at_most": @help.nullable(self.at_most),
+  }
+}
+
+///|
+/// The app as its repository describes it. Only [App::read] makes one, so
+/// its paths and domains are the app's own and safe to move and to give to
+/// a program.
+#derive(Eq, Debug)
+pub struct App {
+  name : String
+  platform : @device.Platform
+  bundle_id : String
+  /// Where it is installed on a Mac; none on an iPhone.
+  installed : String?
+  /// The directories its data is in, each under `~/`.
+  data : Array[String]
+  /// Its defaults domains.
+  defaults : Array[String]
+  /// The program that answers its status, and its arguments; empty when it
+  /// has none and is judged by its windows alone.
+  status : Array[String]
+  far_side : Bool
+  /// The versions users have, which it is upgraded from.
+  users_have : Array[String]
+  cases : Array[Case]
+  floors : Array[Floor]
+}
+
+///|
+/// The app in the shape its file has.
+pub impl ToJson for App with fn to_json(self) {
+  {
+    "kind": ToJson::to_json(kind),
+    "version": Json::number(VERSION.to_double()),
+    "name": ToJson::to_json(self.name),
+    "platform": ToJson::to_json(self.platform),
+    "bundle_id": ToJson::to_json(self.bundle_id),
+    "installed": @help.nullable(self.installed),
+    "data": ToJson::to_json(self.data),
+    "defaults": ToJson::to_json(self.defaults),
+    "status": ToJson::to_json(self.status),
+    "far_side": ToJson::to_json(self.far_side),
+    "users_have": ToJson::to_json(self.users_have),
+    "cases": ToJson::to_json(self.cases),
+    "floors": ToJson::to_json(self.floors),
+  }
+}
+
+///|
+/// An object being read: every fault goes to one list, and a key nobody
+/// asked for is one.
+priv struct Reader {
+  object : Map[String, Json]
+  at : String
+  asked : Array[String]
+  faults : Array[String]
+}
+
+///|
+/// The field `key`, or none when it is left out or `null`.
+fn Reader::take(self : Reader, key : String) -> Json? {
+  self.asked.push(key)
+  match self.object.get(key) {
+    None | Some(Null) => None
+    found => found
+  }
+}
+
+///|
+fn Reader::fault(self : Reader, why : String) -> Unit {
+  self.faults.push("\{self.at}: \{why}")
+}
+
+///|
+/// The text at `key`, trimmed, or none when it is left out.
+fn Reader::text(self : Reader, key : String) -> String? {
+  match self.take(key) {
+    None => None
+    Some(String(text)) if text.trim() != "" => Some(text.trim().to_owned())
+    Some(_) => {
+      self.fault("`\{key}` is a text that is not empty")
+      None
+    }
+  }
+}
+
+///|
+/// The text at `key`, which must be there: a fault, and `""`, when it is
+/// not.
+fn Reader::need(self : Reader, key : String) -> String {
+  if self.object.get(key) is (None | Some(Null)) {
+    self.asked.push(key)
+    self.fault("`\{key}` is missing")
+    return ""
+  }
+  self.text(key).unwrap_or("")
+}
+
+///|
+/// The one of `all` whose code `key` holds, `other` when it is left out.
+fn[T : @help.Table] Reader::code(
+  self : Reader,
+  key : String,
+  all : Array[T],
+  other : T,
+) -> T {
+  guard self.text(key) is Some(code) else { return other }
+  match @codes.find(all, code) {
+    Some(value) => value
+    None => {
+      let codes = all.map(v => "`\{@help.Table::code(v)}`").join(", ")
+      self.fault("`\{key}` is one of \{codes}, not `\{code}`")
+      other
+    }
+  }
+}
+
+///|
+/// The list at `key`; empty when it is left out.
+fn Reader::list(self : Reader, key : String) -> Array[Json] {
+  match self.take(key) {
+    None => []
+    Some(Array(items)) => items
+    Some(_) => {
+      self.fault("`\{key}` is a list")
+      []
+    }
+  }
+}
+
+///|
+/// The list of texts at `key`; empty when it is left out.
+fn Reader::texts(self : Reader, key : String) -> Array[String] {
+  let texts = []
+  for item in self.list(key) {
+    match item {
+      String(text) if text != "" => texts.push(text)
+      _ => self.fault("`\{key}` is a list of texts, none empty")
+    }
+  }
+  texts
+}
+
+///|
+/// The number at `key`, or none when it is left out.
+fn Reader::number(self : Reader, key : String) -> Double? {
+  match self.take(key) {
+    None => None
+    Some(Number(n, ..)) => Some(n)
+    Some(_) => {
+      self.fault("`\{key}` is a number")
+      None
+    }
+  }
+}
+
+///|
+/// A fault for each key nobody asked for.
+fn Reader::end(self : Reader) -> Unit {
+  for key, _ in self.object {
+    if !self.asked.contains(key) {
+      self.fault("there is no `\{key}`; its keys are \{self.asked.join(", ")}")
+    }
+  }
+}
+
+///|
+/// The app `text`, the file's, describes, or every fault in it.
+pub fn App::read(text : String) -> Result[App, Array[String]] {
+  let json = @json.parse(text) catch {
+    error => return Err(["`\{path}` is not JSON: \{error}"])
+  }
+  guard json is Object(object) else {
+    return Err(["`\{path}` is not one JSON object"])
+  }
+  let faults = []
+  let file = { object, at: path, asked: [], faults, }
+  if file.need("kind") is found && found != "" && found != kind {
+    file.fault("`kind` is `\{kind}`, not `\{found}`")
+  }
+  match file.number("version") {
+    None => file.fault("`version` is missing: this one is \{VERSION}")
+    Some(n) if n != VERSION.to_double() =>
+      // What another version holds cannot be judged by this one's rules.
+      return Err([
+        "`\{path}` is of version \{n}, and this `roadtest` reads \{VERSION}",
+      ])
+    Some(_) => ()
+  }
+  let name = file.need("name")
+  if file.object.get("platform") is None {
+    file.fault("`platform` is missing")
+  }
+  let platform = file.code("platform", @device.Platform::all(), Mac)
+  let bundle_id = file.need("bundle_id")
+  if bundle_id != "" && !(domain(bundle_id) && bundle_id.contains(".")) {
+    file.fault("`\{bundle_id}` is no bundle identifier")
+  }
+  let installed = file.text("installed")
+  match (platform, installed) {
+    (Mac, None) =>
+      if file.object.get("installed") is (None | Some(Null)) {
+        file.fault("`installed` is missing: where the app is on a Mac")
+      }
+    (Mac, Some(at)) if !app_path(at) =>
+      file.fault(
+        "`installed` is `/Applications/<name>.app` or under `~/Applications/`, not `\{at}`",
+      )
+    (IPhone, Some(_)) =>
+      file.fault("`installed` is a Mac app's: leave it out for an iPhone")
+    _ => ()
+  }
+  let data = file.texts("data")
+  for at in data {
+    if !own_directory(at) {
+      file.fault(
+        "`data` holds `\{at}`, which is not a directory of the app's own under `~/`: a test moves it away whole",
+      )
+    }
+  }
+  let defaults = file.texts("defaults")
+  for at in defaults {
+    if !domain(at) || !at.contains(".") || at.has_prefix("com.apple.") {
+      file.fault(
+        "`defaults` holds `\{at}`, which is no domain of the app's own",
+      )
+    }
+  }
+  let status = file.texts("status")
+  let far_side = match file.take("far_side") {
+    None => false
+    Some(True) => true
+    Some(False) => false
+    Some(_) => {
+      file.fault("`far_side` is `true` or `false`")
+      false
+    }
+  }
+  let users_have = file.texts("users_have")
+  let cases = file.read_cases(far_side)
+  let floors = file.read_floors()
+  file.end()
+  if faults.is_empty() {
+    Ok({
+      name,
+      platform,
+      bundle_id,
+      installed,
+      data,
+      defaults,
+      status,
+      far_side,
+      users_have,
+      cases,
+      floors,
+    })
+  } else {
+    Err(faults)
+  }
+}
+
+///|
+/// The objects of the list at `key`, each a reader named by its place.
+fn Reader::objects(self : Reader, key : String) -> Array[Reader] {
+  let readers = []
+  for i, item in self.list(key) {
+    let at = "\{self.at}: `\{key}` \{i + 1}"
+    match item {
+      Object(object) =>
+        readers.push({ object, at, asked: [], faults: self.faults, })
+      _ => self.faults.push("\{at}: is an object")
+    }
+  }
+  readers
+}
+
+///|
+fn Reader::read_cases(self : Reader, far_side : Bool) -> Array[Case] {
+  let cases : Array[Case] = []
+  for one in self.objects("cases") {
+    let id = one.need("id")
+    if id != "" && !domain(id) {
+      one.fault("`id` is of letters, digits, `-`, `_` and `.`, not `\{id}`")
+    }
+    if cases.iter().any(other => other.id == id && id != "") {
+      one.fault("a second case `\{id}`")
+    }
+    if !one.object.contains("area") {
+      one.fault("`area` is missing")
+    }
+    let area = one.code("area", Area::all(), Main)
+    let on = one.code("on", Side::all(), Device)
+    if !far_side &&
+      (on is (Far | Both) || area is (MixedVersions | FarWithoutApp)) {
+      one.fault("it needs a far side, and `far_side` is not `true`")
+    }
+    let does_not_apply = one.text("does_not_apply")
+    // One that does not apply need not say what would be seen.
+    let read = key => {
+      if does_not_apply is Some(_) {
+        one.text(key).unwrap_or("")
+      } else {
+        one.need(key)
+      }
+    }
+    let situation = read("situation")
+    let expected = read("expected")
+    one.end()
+    cases.push({ id, area, on, situation, expected, does_not_apply, })
+  }
+  cases
+}
+
+///|
+fn Reader::read_floors(self : Reader) -> Array[Floor] {
+  self
+  .objects("floors")
+  .map(one => {
+    let figure = one.need("figure")
+    let at_least = one.number("at_least")
+    let at_most = one.number("at_most")
+    if at_least is None && at_most is None {
+      one.fault("it holds `at_least` or `at_most`")
+    }
+    one.end()
+    { figure, at_least, at_most, }
+  })
+}
+
+///|
+/// Whether `text` is of letters, digits, `-`, `_` and `.`, a letter or
+/// digit first: a bundle identifier's or a domain's characters.
+fn domain(text : String) -> Bool {
+  for i, c in text {
+    let letter = c is ('a'..<='z' | 'A'..<='Z' | '0'..<='9')
+    if !letter && (i == 0 || !(c is ('-' | '_' | '.'))) {
+      return false
+    }
+  }
+  text != ""
+}
+
+///|
+/// The names on the way to `path`; none when one of them is empty, `.` or
+/// `..`, or holds a control character.
+fn steps(path : StringView) -> Array[String]? {
+  let steps = path.split("/").map(step => step.to_owned()).collect()
+  for step in steps {
+    if step is ("" | "." | "..") || step.iter().any(c => c < ' ') {
+      return None
+    }
+  }
+  Some(steps)
+}
+
+///|
+/// Whether `path` is where a Mac app is installed.
+fn app_path(path : String) -> Bool {
+  let inside = match path {
+    [.. "/Applications/", .. rest] | [.. "~/Applications/", .. rest] => rest
+    _ => return false
+  }
+  path.has_suffix(".app") && steps(inside) is Some(_)
+}
+
+///|
+/// The directories of a home that hold more than one app's things.
+let shared : Array[String] = [
+  "Applications", "Desktop", "Documents", "Downloads", "Library", "Movies", "Music",
+  "Pictures", "Public", ".config", ".local", ".local/share", ".local/state", ".cache",
+  ".ssh",
+]
+
+///|
+/// Whether `path` is a directory of one app alone, under the home: a test
+/// moves it away whole, so none that others share.
+fn own_directory(path : String) -> Bool {
+  guard path is [.. "~/", .. rest] && steps(rest) is Some(steps) else {
+    return false
+  }
+  // `~/Library/<kind>` holds every app's.
+  if steps[0].to_lower() == "library" && steps.length() < 3 {
+    return false
+  }
+  let lower = steps.join("/").to_lower()
+  !shared.iter().any(other => other.to_lower() == lower)
+}

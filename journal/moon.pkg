@@ -1,0 +1,10 @@
+// The undo record: when an undo closes, what it blocks, and their order.
+// Pure.
+import {
+  "roadtest/codes",
+  "roadtest/help",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+}
+
+proof_enabled = true

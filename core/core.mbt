@@ -3,10 +3,12 @@
 pub let binary : String = "roadtest"
 
 ///|
-/// What `doctor` found, and the line that fixes it.
+/// What `doctor` found this machine lacks, which tests that leaves out, and
+/// the fix. No finding of a run: that is a problem of the app.
 #derive(Eq, Debug)
-pub(all) struct Finding {
+pub(all) struct Lack {
   finding : String
+  leaves_out : String
   fix : String
 }
 
@@ -26,12 +28,46 @@ pub(all) enum Refusal {
   NotBuilt
   /// A step on this machine or a device failed.
   Failed
+  /// The device is not registered.
+  UnknownDevice
+  /// The name is taken by a device registered otherwise.
+  DeviceExists
+  /// The tier of the device does not allow the act.
+  TierForbids
+  /// A change to the device has not been put back.
+  UndoOpen
+  /// The device does not answer.
+  Unreachable
+  /// An iPhone lacks what the command needs.
+  NotOnIphone
+  /// No command prints the password the device asks for.
+  NoPassword
+  /// The project has no file that describes its app.
+  NoProject
+  /// The file that describes the app has faults.
+  BadProject
 }
 
 ///|
 /// Every refusal, in the order the manual lists them.
 pub fn Refusal::all() -> Array[Refusal] {
-  [Usage, BadStore, StoreNewer, CursorExpired, NotBuilt, Failed]
+  [
+    Usage,
+    BadStore,
+    StoreNewer,
+    CursorExpired,
+    NotBuilt,
+    Failed,
+    UnknownDevice,
+    DeviceExists,
+    TierForbids,
+    UndoOpen,
+    Unreachable,
+    NotOnIphone,
+    NoPassword,
+    NoProject,
+    BadProject,
+  ]
 }
 
 ///|
@@ -43,6 +79,15 @@ pub impl @help.Table for Refusal with fn code(self) {
     CursorExpired => "cursor_expired"
     NotBuilt => "not_built"
     Failed => "failed"
+    UnknownDevice => "unknown_device"
+    DeviceExists => "device_exists"
+    TierForbids => "tier_forbids"
+    UndoOpen => "undo_open"
+    Unreachable => "unreachable"
+    NotOnIphone => "not_on_iphone"
+    NoPassword => "no_password"
+    NoProject => "no_project"
+    BadProject => "bad_project"
   }
 }
 
@@ -60,6 +105,21 @@ pub impl @help.Table for Refusal with fn help(self) {
     NotBuilt => "This `roadtest` declares the command and cannot do it yet."
     Failed =>
       "A step on this machine or a device failed: the message says which, and why."
+    UnknownDevice =>
+      "No device of that name is registered, and one that is not is never touched."
+    DeviceExists =>
+      "A device of that name is registered already, and otherwise."
+    TierForbids =>
+      "The device's tier does not allow it. Only the person whose device it is may raise its tier."
+    UndoOpen =>
+      "The device is not as it was: a change to it has not been put back. `undo all` puts it back."
+    Unreachable => "The device does not answer."
+    NotOnIphone =>
+      "It is done on a Mac only: this version cannot do it on an iPhone."
+    NoPassword => "The device's password is needed, and no command prints it."
+    NoProject => "There is no `roadtest/app.json` where the project should be."
+    BadProject =>
+      "The project's `roadtest/app.json` is not as `project --help` says; each fault is named."
   }
 }
 
@@ -80,7 +140,7 @@ pub(all) struct Fault {
 #derive(Eq, Debug)
 pub(all) enum Answer {
   /// `doctor`'s answer: each finding with its fix.
-  Doctor(findings~ : FixedArray[Finding])
+  Doctor(findings~ : FixedArray[Lack])
   /// `changes`' answer: each change after `--since`, and the store's cursor
   /// to follow on from. Each change is its JSON as text: `moon prove`
   /// cannot read a `Json`.
@@ -89,6 +149,28 @@ pub(all) enum Answer {
   Exported(store~ : String)
   /// A refusal, naming every fault at once.
   Refused(error~ : String, faults~ : FixedArray[Fault])
+  /// `device add` and `remove`: the device, whether the store changed, and
+  /// the commands that take that back.
+  DeviceSet(
+    device~ : @device.Device,
+    changed~ : Bool,
+    undo~ : FixedArray[String],
+  )
+  /// `device list`: the registered devices.
+  Devices(devices~ : FixedArray[@device.Device], cursor~ : String)
+  /// `device check`: whether it answers, its system, else why not.
+  DeviceChecked(
+    name~ : String,
+    answers~ : Bool,
+    system~ : String?,
+    why~ : String?,
+  )
+  /// `project check`: where the project is, and its app, JSON as text.
+  Project(dir~ : String, app~ : String)
+  /// `undo list`: the open undos, the next to be done first.
+  Undos(undos~ : FixedArray[@journal.Undo], cursor~ : String)
+  /// `undo all`: the undos it did, and those still open.
+  Undone(done~ : FixedArray[@journal.Undo], left~ : FixedArray[@journal.Undo])
 }
 
 ///|
@@ -129,6 +211,15 @@ pub fn Refusal::exit_code(
     CursorExpired => ExitCode::new(5)
     NotBuilt => ExitCode::new(6)
     Failed => ExitCode::new(7)
+    UnknownDevice => ExitCode::new(8)
+    DeviceExists => ExitCode::new(9)
+    TierForbids => ExitCode::new(10)
+    UndoOpen => ExitCode::new(11)
+    Unreachable => ExitCode::new(12)
+    NotOnIphone => ExitCode::new(13)
+    NoPassword => ExitCode::new(14)
+    NoProject => ExitCode::new(15)
+    BadProject => ExitCode::new(16)
   }
 }
 
@@ -152,6 +243,15 @@ pub fn Answer::usage(message : String, command? : String) -> Answer {
 /// to do.
 pub fn Answer::refuse(code : Refusal, message : String, fix : String) -> Answer {
   Refused(error=message, faults=[{ code, message, fix, }])
+}
+
+///|
+/// The answer refusing for each of `faults`, which are not none.
+pub fn Answer::refuse_all(faults : Array[Fault]) -> Answer {
+  Refused(
+    error=faults.map(fault => fault.message).join("; "),
+    faults=FixedArray::from_array(faults),
+  )
 }
 
 ///|

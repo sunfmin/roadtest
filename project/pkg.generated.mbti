@@ -1,0 +1,85 @@
+// Generated file, DON'T EDIT IT
+package "roadtest/project"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "roadtest/device",
+  "roadtest/help",
+}
+
+// Values
+pub const VERSION : Int32 = 1
+
+pub let kind : String
+
+pub let path : String
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct App {
+  name : String
+  platform : @device.Platform
+  bundle_id : String
+  installed : String?
+  data : Array[String]
+  defaults : Array[String]
+  status : Array[String]
+  far_side : Bool
+  users_have : Array[String]
+  cases : Array[Case]
+  floors : Array[Floor]
+}
+pub fn App::read(String) -> Result[Self, Array[String]]
+pub impl @json.ToJson for App
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Area {
+  FirstUse
+  Upgrade
+  Main
+  Trouble
+  Figures
+  MixedVersions
+  FarWithoutApp
+}
+pub fn Area::all() -> Array[Self]
+pub fn Area::required(far_side~ : Bool) -> Array[Self]
+pub impl @json.FromJson for Area
+pub impl @json.ToJson for Area
+pub impl @help.Table for Area
+
+#derive(Eq, @debug.Debug)
+pub struct Case {
+  id : String
+  area : Area
+  on : Side
+  situation : String
+  expected : String
+  does_not_apply : String?
+}
+pub impl @json.ToJson for Case
+
+#derive(Eq, @debug.Debug)
+pub struct Floor {
+  figure : String
+  at_least : Double?
+  at_most : Double?
+}
+pub impl @json.ToJson for Floor
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Side {
+  Device
+  Far
+  Both
+}
+pub fn Side::all() -> Array[Self]
+pub impl @json.ToJson for Side
+pub impl @help.Table for Side
+
+// Type aliases
+
+// Traits
