@@ -278,7 +278,10 @@ async test "measure take measures the bare line in the same minute as the app" {
       elapsed == whole && whole >= 1000 && whole <= 60000 && speed > 0,
     )
     let ssh = @fs.read_text("\{m.root}/ssh.json")
-    for part in ["Compression=no", "wc", "SSH_CONNECTION", "fixture.invalid"] {
+    for
+      part in [
+        "Compression=no", "roadtest-transfer", "wc", "SSH_CONNECTION", "fixture.invalid",
+      ] {
       assert_true(ssh.contains(part), msg=part)
     }
     assert_false(@fs.exists("\{m.root}/near/changes"))
