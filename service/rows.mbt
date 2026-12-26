@@ -28,15 +28,29 @@ fn json_of(row : @moondb.Row, column : String) -> Json raise {
 }
 
 ///|
-/// Now, as the store writes every time.
-fn now(tx : @db.Tx) -> String raise {
-  tx.query("SELECT strftime('%Y-%m-%dT%H:%M:%SZ', 'now')", [])[0].text(0)
+/// The store writes UTC times to the second.
+let utc_now : String = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
+
+///|
+fn today(tx : @db.Tx) -> String raise {
+  tx.query("SELECT date('now')", [])[0].text(0)
 }
 
 ///|
-/// The id of the row this transaction inserted last.
-fn inserted(tx : @db.Tx) -> Int32 raise {
-  tx.query("SELECT last_insert_rowid()", [])[0].int(0)
+/// For tables with a generated id, log exactly the row the store accepted.
+fn[T : ToJson] insert_row(
+  tx : @db.Tx,
+  kind : String,
+  read : (@moondb.Row) -> T raise,
+  sql : String,
+  params : Array[@moondb.Value],
+) -> T raise {
+  guard tx.query(sql + " RETURNING *", params) is [row] else {
+    fail("the store returned no \{kind}")
+  }
+  let value = read(row)
+  record_change(tx, kind, row.int64_by("id"), to=value)
+  value
 }
 
 ///|
@@ -144,8 +158,11 @@ fn add_undo(
   before : String,
   owner : String,
 ) -> @journal.Undo raise {
-  tx.execute(
-    "INSERT INTO undos (device, what, state, before, read, back, clean, password, owner, problem, at) VALUES (?, ?, 'halfway', ?, ?, ?, ?, ?, ?, '', ?)",
+  insert_row(
+    tx,
+    "undo",
+    undo_of,
+    "INSERT INTO undos (device, what, state, before, read, back, clean, password, owner, problem, at) VALUES (?, ?, 'halfway', ?, ?, ?, ?, ?, ?, '', \{utc_now})",
     [
       Text(device),
       Text(change.what),
@@ -155,13 +172,8 @@ fn add_undo(
       kept(Some(change.clean)),
       Int(if change.password { 1 } else { 0 }),
       Text(owner),
-      Text(now(tx)),
     ],
   )
-  let id = inserted(tx).to_int64()
-  guard undo_row(tx, id) is Some(undo) else { fail("undo \{id} is not there") }
-  record_change(tx, "undo", undo.id, to=undo)
-  undo
 }
 
 ///|
@@ -241,11 +253,8 @@ fn run_of(row : @moondb.Row) -> RunRow raise {
 ///|
 /// What `column` says was on a device; `None` where nothing was kept.
 fn seen_of(row : @moondb.Row, column : String) -> @run.Seen? raise {
-  if row.is_null_by(column) {
-    None
-  } else {
-    Some(@run.Seen::read(json_of(row, column)))
-  }
+  let text : String? = row.read_by(column)
+  text.map(text => @run.Seen::read(@json.parse(text)))
 }
 
 ///|
@@ -295,36 +304,33 @@ fn add_run(
   build? : @run.Build,
   far_build? : @run.Seen,
 ) -> RunRow raise {
-  tx.execute(
-    "INSERT INTO runs (kind, version, device, far, project, started_at, build, far_build) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+  insert_row(
+    tx,
+    "run",
+    run_of,
+    "INSERT INTO runs (kind, version, device, far, project, started_at, build, far_build) VALUES (?, ?, ?, ?, ?, \{utc_now}, ?, ?)",
     [
       Text(@help.Table::code(kind)),
       Text(version),
       Text(device),
       @moondb.ToValue::to_value(far),
       Text(project),
-      Text(now(tx)),
       kept(build),
       kept(far_build),
     ],
   )
-  let id = inserted(tx)
-  guard run_row(tx, id) is Some(run) else { fail("run \{id} is not there") }
-  record_change(tx, "run", id, to=run)
-  run
 }
 
 ///|
 /// Ends `run`, whose device held `seen` then.
 fn end_run(tx : @db.Tx, run : RunRow, seen : @run.Seen) -> RunRow raise {
   let run = settle_build(tx, run, seen)
-  let at = now(tx)
-  tx.execute("UPDATE runs SET ended_at = ?, end_build = ? WHERE id = ?", [
-    Text(at),
-    kept(Some(seen)),
-    Int(run.id),
-  ])
-  let ended = { ..run, ended_at: Some(at), end_build: Some(seen), }
+  let stored = tx.query(
+    "UPDATE runs SET ended_at = \{utc_now}, end_build = ? WHERE id = ? RETURNING *",
+    [kept(Some(seen)), Int(run.id)],
+  )
+  guard stored is [row] else { fail("run \{run.id} is not there") }
+  let ended = run_of(row)
   record_change(tx, "run", run.id, from=run, to=ended)
   ended
 }
@@ -393,7 +399,12 @@ fn result_rows(
     "SELECT * FROM results WHERE run = ?1 AND (?2 IS NULL OR case_id = ?2) ORDER BY rowid",
     [Int(run), @moondb.ToValue::to_value(case_id)],
   )
-  .map(row => {
+  .map(result_of)
+}
+
+///|
+fn result_of(row : @moondb.Row) -> ResultRow raise {
+  {
     run: row.int_by("run"),
     case_id: row.text_by("case_id"),
     outcome: coded(row, "outcome"),
@@ -402,7 +413,7 @@ fn result_rows(
     at: row.text_by("at"),
     build: seen_of(row, "build").unwrap_or(unseen()),
     far_build: seen_of(row, "far_build"),
-  })
+  }
 }
 
 ///|
@@ -428,29 +439,20 @@ fn set_result(
     row.far_build == far_build {
     return (from, row)
   }
-  let row = {
-    run,
-    case_id,
-    outcome,
-    why,
-    finding,
-    at: now(tx),
-    build,
-    far_build,
-  }
-  tx.execute(
-    "INSERT OR REPLACE INTO results (run, case_id, outcome, why, finding, at, build, far_build) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+  let stored = tx.query(
+    "INSERT OR REPLACE INTO results (run, case_id, outcome, why, finding, at, build, far_build) VALUES (?, ?, ?, ?, ?, \{utc_now}, ?, ?) RETURNING *",
     [
       Int(run),
       Text(case_id),
       Text(@help.Table::code(outcome)),
       @moondb.ToValue::to_value(why),
       @moondb.ToValue::to_value(finding),
-      Text(row.at),
       kept(Some(build)),
       kept(far_build),
     ],
   )
+  guard stored is [row] else { fail("the store returned no result") }
+  let row = result_of(row)
   record_change(tx, "result", "\{run}/\{case_id}", from?, to=row)
   (from, row)
 }
@@ -530,16 +532,13 @@ fn add_finding(
   record : @finding.Record,
   run~ : Int32?,
 ) -> FindingRow raise {
-  tx.execute(
-    "INSERT INTO findings (run, state, record, at) VALUES (?, 'open', ?, ?)",
-    [@moondb.ToValue::to_value(run), kept(Some(record)), Text(now(tx))],
+  insert_row(
+    tx,
+    "finding",
+    finding_of,
+    "INSERT INTO findings (run, state, record, at) VALUES (?, 'open', ?, \{utc_now})",
+    [@moondb.ToValue::to_value(run), kept(Some(record))],
   )
-  let id = inserted(tx)
-  guard finding_row(tx, id) is Some(row) else {
-    fail("finding \{id} is not there")
-  }
-  record_change(tx, "finding", id, to=row)
-  row
 }
 
 ///|
@@ -590,19 +589,20 @@ impl ToJson for FiguresRow with fn to_json(self) {
 fn figures_rows(tx : @db.Tx, run : Int32) -> Array[FiguresRow] raise {
   tx
   .query("SELECT * FROM figures WHERE run = ? ORDER BY id", [Int(run)])
-  .map(row => {
+  .map(figures_of)
+}
+
+///|
+fn figures_of(row : @moondb.Row) -> FiguresRow raise {
+  {
     id: row.int_by("id"),
     run: row.int_by("run"),
     figures: json_of(row, "figures"),
-    line: if row.is_null_by("line") {
-      None
-    } else {
-      Some(json_of(row, "line"))
-    },
+    line: (row.read_by("line") : String?).map(text => @json.parse(text)),
     at: row.text_by("at"),
     build: seen_of(row, "build").unwrap_or(unseen()),
     far_build: seen_of(row, "far_build"),
-  })
+  }
 }
 
 ///|
@@ -615,21 +615,19 @@ fn add_figures(
   build~ : @run.Seen = unseen(),
   far_build? : @run.Seen,
 ) -> FiguresRow raise {
-  let at = now(tx)
-  tx.execute(
-    "INSERT INTO figures (run, figures, line, at, build, far_build) VALUES (?, ?, ?, ?, ?, ?)",
+  insert_row(
+    tx,
+    "figures",
+    figures_of,
+    "INSERT INTO figures (run, figures, line, at, build, far_build) VALUES (?, ?, ?, \{utc_now}, ?, ?)",
     [
       Int(run),
       Text(figures.stringify()),
       kept(line),
-      Text(at),
       kept(Some(build)),
       kept(far_build),
     ],
   )
-  let row = { id: inserted(tx), run, figures, line, at, build, far_build, }
-  record_change(tx, "figures", row.id, to=row)
-  row
 }
 
 ///|
@@ -665,9 +663,12 @@ impl ToJson for EvidenceRow with fn to_json(self) {
 ///|
 /// All the evidence kept, the oldest first.
 fn evidence_rows(tx : @db.Tx) -> Array[EvidenceRow] raise {
-  tx
-  .query("SELECT * FROM evidence ORDER BY id", [])
-  .map(row => {
+  tx.query("SELECT * FROM evidence ORDER BY id", []).map(evidence_of)
+}
+
+///|
+fn evidence_of(row : @moondb.Row) -> EvidenceRow raise {
+  {
     id: row.int_by("id"),
     run: row.read_by("run"),
     finding: row.read_by("finding"),
@@ -676,7 +677,7 @@ fn evidence_rows(tx : @db.Tx) -> Array[EvidenceRow] raise {
     status: row.read_by("status"),
     at: row.text_by("at"),
     build: seen_of(row, "build").unwrap_or(unseen()),
-  })
+  }
 }
 
 ///|
@@ -690,31 +691,20 @@ fn add_evidence(
   status~ : String?,
   build~ : @run.Seen = unseen(),
 ) -> EvidenceRow raise {
-  let at = now(tx)
-  tx.execute(
-    "INSERT INTO evidence (run, finding, device, files, status, at, build) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  insert_row(
+    tx,
+    "evidence",
+    evidence_of,
+    "INSERT INTO evidence (run, finding, device, files, status, at, build) VALUES (?, ?, ?, ?, ?, \{utc_now}, ?)",
     [
       @moondb.ToValue::to_value(run),
       @moondb.ToValue::to_value(finding),
       Text(device),
       kept(Some(files)),
       @moondb.ToValue::to_value(status),
-      Text(at),
       kept(Some(build)),
     ],
   )
-  let row = {
-    id: inserted(tx),
-    run,
-    finding,
-    device,
-    files,
-    status,
-    at,
-    build,
-  }
-  record_change(tx, "evidence", row.id, to=row)
-  row
 }
 
 ///|
@@ -742,26 +732,26 @@ fn add_flow_passed(
   build~ : @run.Seen,
 ) -> Unit raise {
   let build = ToJson::to_json(build)
-  let there = tx.query(
-    "SELECT id FROM flows_passed WHERE app = ? AND flow = ? AND steps = ? AND build = ?",
+  let inserted = tx.query(
+    (
+      $|INSERT INTO flows_passed (app, flow, steps, build, at)
+      $|SELECT ?1, ?2, ?3, ?4, \{utc_now}
+      $|WHERE NOT EXISTS (
+      $|  SELECT 1 FROM flows_passed
+      $|  WHERE app = ?1 AND flow = ?2 AND steps = ?3 AND build = ?4
+      $|) RETURNING id, at
+    ),
     [Text(app), Text(flow), Text(steps), Text(build.stringify())],
   )
-  if !there.is_empty() {
-    return
-  }
-  let at = now(tx)
-  tx.execute(
-    "INSERT INTO flows_passed (app, flow, steps, build, at) VALUES (?, ?, ?, ?, ?)",
-    [Text(app), Text(flow), Text(steps), Text(build.stringify()), Text(at)],
-  )
-  let id = inserted(tx)
+  guard inserted is [row] else { return }
+  let id = row.int(0)
   let pass : Json = {
     "id": Json(id),
     "app": Json(app),
     "flow": Json(flow),
     "steps": Json(steps),
     "build": build,
-    "at": Json(at),
+    "at": Json(row.text_by("at")),
   }
   record_change(tx, "flow_passed", id, to=pass)
 }

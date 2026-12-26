@@ -298,7 +298,7 @@ async fn World::write_release(
 ) -> String {
   let dir = "\{standing.run.project}/\{releases_path}"
   let path = "\{dir}/\{name}"
-  let day = self.store.read(now)[:10].to_owned()
+  let day = self.store.read(today)
   let text = @run.Release::{
     version: standing.run.version,
     day,

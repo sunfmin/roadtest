@@ -243,7 +243,7 @@ async fn World::page(
   }
   let day = match run.ended_at {
     Some(at) => at[:10].to_owned()
-    None => self.store.read(now)[:10].to_owned()
+    None => self.store.read(today)
   }
   {
     language,
