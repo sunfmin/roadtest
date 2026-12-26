@@ -339,6 +339,8 @@ let hand_actions : String =
   #|  moved("$kept/manifest", "$kept/restored");
   #|}
   #|
+  #|# Paths and system tool output are bytes. JSON::PP expects characters.
+  #|sub as_text { my $s = shift; utf8::decode($s) or die "a name is not UTF-8\n"; $s }
   #|# What a key of an Info.plist says; undef where it says nothing.
   #|sub said_by { my ($plist, $key) = @_; my ($code, $out) = said('plutil', '-extract', $key, 'raw', '-o', '-', $plist); chomp $out; $code || $out eq '' ? undef : $out }
   #|# What identifies the code of the app: the hash in its signature for each
@@ -364,11 +366,11 @@ let hand_actions : String =
   #|# The app at a path: its version, identity and signature as macOS reads them.
   #|sub look {
   #|  my $app = at(shift); my $plist = "$app/Contents/Info.plist";
-  #|  return { at => $app, installed => JSON::PP::false } unless -f $plist;
+  #|  return { at => as_text($app), installed => JSON::PP::false } unless -f $plist;
   #|  my $key = sub { said_by($plist, $_[0]) }; my $sum = sum($app, 1);
   #|  my ($bad, undef, $why) = said('codesign', '--verify', '--deep', '--strict', $app); chomp $why;
   #|  my (undef, undef, $sign) = said('codesign', '-dv', $app); my ($team) = $sign =~ /^TeamIdentifier=(.*)$/m;
-  #|  return { at => $app, installed => JSON::PP::true, version => $key->('CFBundleShortVersionString'), build => $key->('CFBundleVersion'),
+  #|  return { at => as_text($app), installed => JSON::PP::true, version => $key->('CFBundleShortVersionString'), build => $key->('CFBundleVersion'),
   #|    bundle_id => $key->('CFBundleIdentifier'), signed => $bad ? JSON::PP::false : JSON::PP::true, why => $bad ? $why : undef,
   #|    team => defined $team && $team ne 'not set' ? $team : undef, open => pids($app) ? JSON::PP::true : JSON::PP::false, sum => $sum, code => signature($app, $sum) };
   #|}
@@ -419,15 +421,21 @@ let hand_actions : String =
   #|
   #|# The network: `wifi:<device>` by its power, `service:<name>` by whether it is on.
   #|sub services {
-  #|  my @all; my $one;
+  #|  my @all; my $one; my %seen;
   #|  for (split /\n/, must('networksetup', '-listnetworkserviceorder')) {
-  #|    if (/^\((\d+|\*)\) (.*)$/) { $one = { name => $2, on => $1 ne '*' } }
-  #|    elsif ($one && /^\(Hardware Port: (.*), Device: (.*)\)$/) { push @all, { %$one, port => $1, dev => $2 }; $one = undef }
-  #|  } @all;
+  #|    if ($one) {
+  #|      /^\(Hardware Port: (.*), Device: (.*)\)$/ or die "cannot tell the network services apart\n";
+  #|      push @all, { %$one, port => $1, dev => $2 }; $one = undef;
+  #|    } elsif (/^\((\d+|\*)\) (.*)$/) {
+  #|      $one = { name => $2, on => $1 ne '*' };
+  #|      length($2) && !$seen{$2}++ or die "ambiguous network service name\n";
+  #|    }
+  #|  }
+  #|  !$one or die "the list of network services ended early\n"; @all
   #|}
   #|sub is_on { my ($kind, $name) = split /:/, shift, 2;
   #|  return must('networksetup', '-getairportpower', $name) =~ /: On\s*$/ if $kind eq 'wifi';
-  #|  my ($s) = grep { $_->{name} eq $name } services(); $s && $s->{on}; }
+  #|  my ($s) = grep { $_->{name} eq $name } services(); $s or die "no such network service\n"; $s->{on}; }
   #|sub turn { my ($thing, $to) = @_; my ($kind, $name) = split /:/, $thing, 2;
   #|  my @cmd = ('networksetup', $kind eq 'wifi' ? '-setairportpower' : '-setnetworkserviceenabled', $name, $to);
   #|  $kind eq 'wifi' ? must(@cmd) : admin(@cmd);
@@ -511,10 +519,10 @@ let hand_actions : String =
   #|my %asks = (
   #|  look => sub { look(target(@_)) }, build => \&build, unpack => \&unpacked,
   #|  pack => sub { must('ditto', '-c', '-k', '--sequesterRsrc', '--keepParent', @_); 1 },
-  #|  walks => sub { my $dir = directory("$root/new-user/$_[0]"); [ sort grep { !-l && -d } glob(quotemeta($dir) . '/*') ] },
+  #|  walks => sub { my $dir = directory("$root/new-user/$_[0]"); [ map { as_text($_) } sort grep { !-l && -d } glob(quotemeta($dir) . '/*') ] },
   #|  'net-look' => sub { my @t; for (grep { $_->{on} && $_->{dev} ne '' } services()) {
   #|      if ($_->{port} eq 'Wi-Fi') { push @t, "wifi:$_->{dev}" if is_on("wifi:$_->{dev}") }
-  #|      else { push @t, "service:$_->{name}" if (said('ifconfig', $_->{dev}))[1] =~ /^\s+inet (?!169\.254)/m } } \@t },
+  #|      else { push @t, as_text("service:$_->{name}") if (said('ifconfig', $_->{dev}))[1] =~ /^\s+inet (?!169\.254)/m } } \@t },
   #|  'input-look' => \&inputs, 'permit-look' => sub { +{ holds(installed(@_)) } },
   #|  'asks-after-sleep' => sub { my (undef, $o, $e) = said('sysadminctl', '-screenLock', 'status'); "$o$e" =~ /screenLock is off/i ? JSON::PP::false : JSON::PP::true },
   #|  'can-admin' => sub { admin('/usr/bin/true'); 1 },
