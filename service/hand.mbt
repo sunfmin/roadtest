@@ -421,16 +421,24 @@ let hand_actions : String =
   #|sub apart {
   #|  my $body = shift; my $pid = fork; defined $pid or die "no process: $!\n";
   #|  if (!$pid) {
-  #|    POSIX::setsid(); close $lock if $lock; $SIG{HUP} = 'IGNORE';
+  #|    $SIG{HUP} = 'IGNORE'; POSIX::setsid() or POSIX::_exit(1);
   #|    open(STDIN, '<', '/dev/null'); open(STDOUT, '>', '/dev/null'); open(STDERR, '>', '/dev/null');
-  #|    eval { hold("$kept/apart", $$); $body->() }; POSIX::_exit(0);
+  #|    eval {
+  #|      sysopen(my $busy, "$kept/worker", O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600) or die "$!\n";
+  #|      flock($busy, LOCK_EX) or die "no worker lock\n";
+  #|      hold("$kept/apart", $$); close $lock;
+  #|      sleep 1; $body->() if -e "$kept/apart";
+  #|    }; POSIX::_exit(0);
   #|  }
   #|  until_so(10, sub { -e "$kept/apart" && held("$kept/apart") eq $pid }) or die "the way back could not be set\n";
   #|}
+  #|# Killing a helper leaves any networksetup or pmset it started still
+  #|# able to act. Ask it to finish and wait, even on a second undo.
   #|sub stop_apart {
-  #|  return unless -e "$kept/apart"; my $pid = held("$kept/apart");
-  #|  my (undef, $what) = said('ps', '-ww', '-o', 'command=', '-p', $pid);
-  #|  kill KILL => $pid if index($what, $id) >= 0; unlink "$kept/apart";
+  #|  return unless there("$kept/worker");
+  #|  !there("$kept/apart") || unlink("$kept/apart") or die "cannot stop the helper: $!\n";
+  #|  sysopen(my $busy, "$kept/worker", O_RDONLY | O_NOFOLLOW | O_NONBLOCK) or die "no worker lock: $!\n";
+  #|  until_so(100, sub { flock($busy, LOCK_EX | LOCK_NB) }) or die "the helper is still at work\n";
   #|}
   #|
   #|# The network: `wifi:<device>` by its power, `service:<name>` by whether it is on.
@@ -554,9 +562,9 @@ let hand_actions : String =
   #|    until_so(10, sub { !grep { $old{$_} } pids($_[0]) }) or die "the app did not end\n" },
   #|  'net-cut' => sub { my ($seconds, @things) = @_; make_path($kept, { mode => 0700 });
   #|    apart(sub {
-  #|      my $end = time + 1 + $seconds; sleep 1;
-  #|      my $cut = eval { turn($_, 'off') for @things; hold("$kept/net", 'off'); 1 };
-  #|      sleep 1 while $cut && time < $end;
+  #|      my $end = time + $seconds;
+  #|      my $cut = eval { for (@things) { last unless -e "$kept/apart"; turn($_, 'off') } hold("$kept/net", 'off'); 1 };
+  #|      sleep 1 while $cut && time < $end && -e "$kept/apart";
   #|      my $back;
   #|      for (1 .. 60) { last if $back = reconnect(@things); sleep 2 }
   #|      hold("$kept/net", $cut && $back ? 'back' : 'failed to cut and restore the network');
@@ -568,7 +576,7 @@ let hand_actions : String =
   #|    my $when = POSIX::strftime('%m/%d/%y %H:%M:%S', localtime(time + $seconds));
   #|    hold("$kept/wake", $when); hold("$kept/slept", sleeptime());
   #|    admin('pmset', 'schedule', 'wake', $when, $id); wake_set() or die "macOS did not take the time to wake at\n";
-  #|    apart(sub { sleep 1; said('pmset', 'sleepnow') }) },
+  #|    apart(sub { said('pmset', 'sleepnow') }) },
   #|  slept => sub { print sleeptime() > held("$kept/slept") && !wake_set() ? 'yes' : 'no' },
   #|  'input-other' => \&choose,
   #|  'permit-off' => sub { my $app = installed(splice @_, 0, 3); my @p = @_; my %before = holds($app);
