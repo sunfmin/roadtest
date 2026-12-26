@@ -318,6 +318,27 @@ pub fn Screen::texts(self : Screen) -> Array[String] {
 }
 
 ///|
+/// The name a flow calls each control by, each once, in their order: its
+/// identifier or, when it has none, its label.
+pub fn Screen::control_names(self : Screen) -> Array[String] {
+  let out : Array[String] = []
+  for control in self.controls {
+    if control.token == "" || control.role is ("AXWindow" | "AXSheet") {
+      continue
+    }
+    let name = if control.id != "" {
+      control.id
+    } else {
+      control.names.get(0).unwrap_or("")
+    }
+    if name != "" && !out.contains(name) {
+      out.push(name)
+    }
+  }
+  out
+}
+
+///|
 /// A JSON text as JSON, `null` when it is none.
 fn parsed(text : String) -> Json {
   @json.parse(text) catch {

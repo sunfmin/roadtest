@@ -182,6 +182,19 @@ test "the menu bar's names are no controls and no texts" {
 }
 
 ///|
+test "each control is listed by the one name a flow calls it by" {
+  let screen = @flow.Screen::read([
+    window([
+      element(1, "AXTextArea", "Body", id="body"),
+      element(2, "AXButton", "Save"),
+      element(3, "AXButton", "Save"),
+      element(4, "AXButton", ""),
+    ]),
+  ])
+  assert_eq(screen.control_names(), ["body", "Save"])
+}
+
+///|
 test "see wants one whole text, and gone wants it in none" {
   let screen = @flow.Screen::read([
     window([], texts=[shown("Not connected"), shown("Sent to Studio", id="to")]),

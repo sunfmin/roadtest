@@ -119,6 +119,8 @@ test "next answers open undos first, then retests, then the cases not tried, the
     retests: [known],
     unflowed: [known],
     flows: [],
+    unsolved: 0,
+    begun: true,
     ended: false,
     reported: false,
   }
@@ -154,6 +156,109 @@ test "next answers open undos first, then retests, then the cases not tried, the
 }
 
 ///|
+test "next sends a new project to how to begin, and names the findings not solved before it rests" {
+  let rest : @plan.Now = {
+    kind: Full,
+    needs: [],
+    ways: [],
+    retests: [],
+    unflowed: [],
+    flows: [],
+    unsolved: 0,
+    begun: false,
+    ended: true,
+    reported: true,
+  }
+  assert_eq(rest.next("roadtest").read, Some("roadtest help begin"))
+  let next = { ..rest, begun: true, unsolved: 2, }.next("roadtest")
+  assert_true(next.what.contains("not solved: 2"))
+  assert_eq(next.read, Some("roadtest help fixing"))
+  let next = { ..rest, begun: true, }.next("roadtest")
+  assert_true(next.what.contains("Nothing is left"))
+}
+
+///|
+test "a case sends to the topic of its area, and one with a flow says how to record it" {
+  let next = (area, flows) => {
+    let now : @plan.Now = {
+      kind: Full,
+      needs: [
+        {
+          area,
+          case_id: Some("it"),
+          situation: "So",
+          expected: "Thus",
+          outcome: Untested,
+          why: None,
+          finding: None,
+          tried: false,
+        },
+      ],
+      ways: [],
+      retests: [],
+      unflowed: [],
+      flows,
+      unsolved: 0,
+      begun: true,
+      ended: false,
+      reported: false,
+    }
+    now.next("roadtest")
+  }
+  for
+    area, read in {
+      "first_use": "help new-user",
+      "upgrade": "help new-user",
+      "trouble": "help trouble",
+      "figures": "help figures",
+      "far_without_app": "help two-devices",
+      "main": "result --help",
+    } {
+    guard @project.Area::all()
+      .iter()
+      .find_first(it => @help.Table::code(it) == area)
+      is Some(area) else {
+      fail(area)
+    }
+    assert_eq(next(area, []).read, Some("roadtest \{read}"))
+  }
+  assert_true(next(Main, ["it"]).what.contains("roadtest result it --outcome"))
+}
+
+///|
+test "next names what was left on purpose in every answer, until it is put back" {
+  let aside : @plan.Way = { device: "spare", what: "data aside", kept: true, }
+  let half : @plan.Way = { device: "other", what: "no network", kept: false, }
+  let known : @plan.Known = { id: 7, title: "t", case_id: "c", device: "spare", }
+  let now : @plan.Now = {
+    kind: Full,
+    needs: @plan.plan(Full, app(), [], waiting=[]),
+    ways: [half, aside],
+    retests: [known],
+    unflowed: [known],
+    flows: [],
+    unsolved: 0,
+    begun: true,
+    ended: false,
+    reported: false,
+  }
+  for
+    now in [
+      now,
+      { ..now, ways: [aside], },
+      { ..now, ways: [aside], retests: [], },
+      { ..now, ways: [aside], retests: [], needs: [], },
+      { ..now, ways: [aside], ended: true, },
+    ] {
+    let what = now.next("roadtest").what
+    assert_true(what.contains("data aside"), msg=what)
+  }
+  assert_false(
+    { ..now, ways: [half], }.next("roadtest").what.contains("Still to put back"),
+  )
+}
+
+///|
 test "a case recorded untested with its reason is not asked for again, one without a case is" {
   let now : @plan.Now = {
     kind: Full,
@@ -167,6 +272,8 @@ test "a case recorded untested with its reason is not asked for again, one witho
     retests: [],
     unflowed: [],
     flows: [],
+    unsolved: 0,
+    begun: true,
     ended: false,
     reported: false,
   }

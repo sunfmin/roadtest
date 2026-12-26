@@ -228,7 +228,7 @@ impl @help.Command for Command with fn help(self) {
           #|```
           #|
           #|- `team`: the ten characters of the team that signs it; when it is there, `app install` refuses an app another team signed.
-          #|- `kind`, `version`, `name`, `platform` (`mac` or `iphone`) and `bundle_id` are needed; so is `installed` on a Mac: `/Applications/<name>.app`, or under `~/Applications/`.
+          #|- `kind`, `version`, `name`, `platform` (`mac` or `iphone`) and `bundle_id` are needed; so is `installed` on a Mac: `/Applications/<name>.app`, or under `~/Applications/`. An app that is a part of macOS, under `/System/Applications/`, can be tested but not installed or removed.
           #|- `data` holds separate directories. The app's own directory must match its name or bundle identifier, for example `~/Library/Application Support/Example`, `~/Library/Caches/com.example.app` or `~/.example`. A subdirectory is enough. Check that no other app uses it before running `state aside`, which moves it whole. For `defaults`, give the app's bundle identifier once or leave the list empty.
           #|- `status`: the program that answers the app's status, and its arguments. Left out, the app is judged by its windows alone, and the run says so.
           #|- `far_side`: `true` for an app that works between two devices; `false` when left out.
@@ -312,7 +312,7 @@ impl @help.Command for Command with fn help(self) {
           ),
           @help.Arg::option(
             "version",
-            help="The version of the app under test.",
+            help="The version of the app under test, as `app version` answers it once it is installed; the run does not check it for you.",
             field=Text,
             verbs=["start"],
           ),
@@ -337,7 +337,7 @@ impl @help.Command for Command with fn help(self) {
           #|Answers the one thing to do now, with its command or the topic to read.
           #|It reads the run and keeps nothing, so a new session goes on where another ended. It changes nothing.
           #|
-          #|The order: undos an ended command left halfway; findings said to be fixed in this version; required cases nobody tried; failed cases without a finding; what was put aside on purpose; then `run end`, the report, and last a flow for the case of a grave finding that was closed.
+          #|The order: undos an ended command left halfway; findings said to be fixed in this version; required cases nobody tried; failed cases without a finding; what was put aside on purpose; then `run end`, the report, and last a flow for the case of a grave finding that was closed. What was put aside is named in every answer until it is back.
           #|
           #|Answers `{"what": "<what to do>", "command": "…" | null, "read": "<the page to read first>" | null}`. A part of a command in `<…>` is yours to fill in. Do it, then ask again, until `command` is `null`.
         ),
@@ -491,6 +491,7 @@ impl @help.Command for Command with fn help(self) {
         group=by_the_agent,
         text=(
           #|Puts a device in trouble on purpose, for a time, with its way back set first.
+          #|What to look for meanwhile is [a topic](help:trouble).
           #|With `--seconds` the command holds it that long, puts it back, and answers; look at the app from another shell meanwhile. Without, all but `network-off` and `sleep` stay until `roadtest undo all`.
           #|
           #|- `kill`: ends the app's processes as a crash would; its way back opens it again.
@@ -547,7 +548,7 @@ impl @help.Command for Command with fn help(self) {
           #|{const:flow_example}
           #|```
           #|
-          #|One act a line, and under it one or more lines `then CHECK`: an act with none is refused before anything is played. A `#` begins a comment. A word with a space goes in double quotes, with `\"`, `\\` and `\n` inside. `NAME` is a control's identifier or, when none has it, its label.
+          #|One act a line, and under it one or more lines `then CHECK`: an act with none is refused before anything is played. A `#` begins a comment. A word with a space goes in double quotes, with `\"`, `\\` and `\n` inside. `NAME` is a control's identifier or, when none has it, its label: `controls` in what `roadtest evidence take` answers lists them.
           #|
           #|- Acts: `press NAME`, `pick NAME CHOICE` (of a list), `set NAME VALUE` (a field or slider, whatever it held), `type NAME TEXT` (added where the cursor is), `type-secret NAME` (the device's password, from its `--password-command`, into a password field only), `key cmd+shift+s` with `in NAME` when it is for one control, `menu TITLE TITLE…` (an item of the app's menus in the menu bar, by the titles down to it), `status-item TITLE…` (the app's icon at the right of the menu bar: an item of its menu or, with no title, the icon itself), and `wait-until CHECK`, which only waits.
           #|- Checks: `value NAME VALUE` (a switch is `on` or `off`), `see TEXT`, `gone TEXT`, `usable NAME`, `unusable NAME`, `status FIELD VALUE` (a field of the app's status, as `link.state` or `links.0.state`). `far` before one reads it on the far side.
@@ -593,7 +594,7 @@ impl @help.Command for Command with fn help(self) {
           #|Takes a quick series of pictures, and the app's status, from every device of a case.
           #|`flow play` does it itself at a failure; use this for what you saw by hand, at the moment you saw it. A finding needs the paths it answers.
           #|
-          #|For each device it answers `pictures`, their paths on this host, and `texts`, every text the windows showed, and `status`, or `no_status` with the reason. `without` says why pictures are missing: none is taken while a window has a password field.
+          #|For each device it answers `pictures`, their paths on this host, `texts`, every text the windows showed, `controls`, the name `roadtest flow` calls each control by, and `status`, or `no_status` with the reason. `without` says why pictures are missing: none is taken while a window has a password field.
           #|
           #|Pictures show a real Mac. They stay in the data directory beside the store: copy none into a repository.
         ),
@@ -618,7 +619,10 @@ impl @help.Command for Command with fn help(self) {
         "measure",
         group=by_the_agent,
         text=(
-          #|Measures the app on the open run's devices. A repeat takes CPU from the change in CPU time of every process, and resident memory at the end. Launch is the time to the first window, measured only when the app was closed on a free Mac. An app already running stays running.
+          #|Measures the app on the open run's devices, with the bare line beside it, and compares it with the last release.
+          #|Read [how to read figures](help:figures) before you believe one.
+          #|
+          #|A repeat takes CPU from the change in CPU time of every process, and resident memory at the end. Launch is the time to the first window, measured only when the app was closed on a free Mac. An app already running stays running.
           #|
           #|The built-in figures are `launch` (ms), `cpu` (%) and `memory` (KiB). The far side's start with `far.`. CPU across several cores can exceed 100%.
           #|
@@ -676,7 +680,7 @@ impl @help.Command for Command with fn help(self) {
           #|
           #|## The record
           #|
-          #|`add` reads one JSON object, from stdin or `--from`, and refuses it `bad_finding` until it holds all of these, naming everything it lacks at once:
+          #|`add` reads one JSON object, from stdin or `--from` ([an example, and how to write one](help:write-finding)), and refuses it `bad_finding` until it holds all of these, naming everything it lacks at once:
           #|
           #|{table:finding_field}
           #|
@@ -836,6 +840,16 @@ impl @help.Command for Command with fn help(self) {
 ///|
 /// The binary's manual, assembled from the help written on each type.
 fn manual() -> @help.Help[Command] {
+  let manual = commands()
+  for guide in @guide.Guide::all() {
+    manual.topic(guide.topic()) |> ignore
+  }
+  manual
+}
+
+///|
+/// The manual before its topics are added.
+fn commands() -> @help.Help[Command] {
   @help.Help::new(
     @core.binary,
     text=(
@@ -849,7 +863,9 @@ fn manual() -> @help.Help[Command] {
       #|
       #|What a program reads is JSON without the flag too: the commands `--json` names below.
       #|
-      #|Run `roadtest doctor` first on a new host.
+      #|Run `roadtest doctor` first on a new host, and read [how to begin](help:begin) for a new project. After that `roadtest next` says at any time what to do now, with the command or the topic to read.
+      #|
+      #|The commands do what is done the same way each time; the topics are for what needs your judgement. Read [what never to do without asking](help:ask-first) before the first test on anybody's device.
     ),
     args=[
       @help.Arg::option(

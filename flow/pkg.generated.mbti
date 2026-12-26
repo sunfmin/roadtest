@@ -168,6 +168,7 @@ pub(all) struct Screen {
   dialog : String?
   whole : Bool
 }
+pub fn Screen::control_names(Self) -> Array[String]
 pub fn Screen::differs(Self, Self) -> Bool
 pub fn Screen::find(Self, String, Need) -> Found
 pub fn Screen::is_open(Self, Entry) -> Bool

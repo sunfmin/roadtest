@@ -71,7 +71,7 @@ let hand_start : String =
   #|# Check every component, including ones made since the change began.
   #|sub directory {
   #|  my $path = shift; my $base = index($path, "$home/") == 0 ? $home : '';
-  #|  $base ne '' || $path =~ m{^/Applications/} or die "unexpected directory `$path`\n";
+  #|  $base ne '' || $path =~ m{^(/System)?/Applications/} or die "unexpected directory `$path`\n";
   #|  for my $part (split '/', substr($path, length($base) + 1), -1) {
   #|    length($part) && $part ne '.' && $part ne '..' or die "unexpected directory `$path`\n";
   #|    $base .= "/$part"; next unless there($base);
@@ -656,6 +656,20 @@ async fn World::close_app(
 /// The commands that put back what a write left changed on `device`.
 fn put_back_by(device : @device.Device) -> FixedArray[String] {
   ["\{@core.binary} undo all --device \{device.name}"]
+}
+
+///|
+/// Where the project's app is installed, for a command that replaces it;
+/// refuses an app that is a part of macOS.
+fn replaced_at(app : @project.App) -> String raise {
+  if app.of_the_system() {
+    refuse(
+      Failed,
+      "`\{app.name}` is a part of macOS, which nothing here installs or removes",
+      "test it as it is; a case that needs it installed anew says why in `does_not_apply`",
+    )
+  }
+  installed_at(app)
 }
 
 ///|

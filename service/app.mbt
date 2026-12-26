@@ -21,7 +21,7 @@ async fn answer_app(
     Remove(agreed~, dry_run~) => {
       let device = world.device(device, RemoveApp, agreed~)
       let (_, app) = world.project(project)
-      let at = installed_at(app)
+      let at = replaced_at(app)
       world.unblocked(device.name)
       let now = world.look(device, target(app))
       let written = Json::object({
@@ -221,7 +221,7 @@ async fn World::install(
   path : String,
   dry_run~ : Bool,
 ) -> @core.Answer {
-  let at = installed_at(app)
+  let at = replaced_at(app)
   self.unblocked(device.name)
   @scratch.with_dir("package", async fn(dir) {
     let here = this_mac()

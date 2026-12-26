@@ -151,6 +151,16 @@ test "an installed path is taken exactly and cannot reach into another app" {
 }
 
 ///|
+test "an app that is a part of macOS is taken, and told apart" {
+  let installed = at => {
+    let text = file({ "installed": Json::string(at) })
+    @project.App::read(text).unwrap()
+  }
+  assert_true(installed("/System/Applications/Example.app").of_the_system())
+  assert_false(installed("/Applications/Example.app").of_the_system())
+}
+
+///|
 test "defaults of the system and an app outside Applications are refused" {
   for domain in ["NSGlobalDomain", "com.apple.finder", "-g"] {
     assert_eq(faults({ "defaults": [Json::string(domain)] }).length(), 1)

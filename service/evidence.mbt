@@ -12,6 +12,8 @@ priv struct Taken {
   without : String?
   /// Every text the windows showed, none of a field that hides its own.
   texts : Array[String]
+  /// The name a flow calls each control of the windows by.
+  controls : Array[String]
   /// The app's status, JSON as text, or why it could not be read.
   status : Result[String, String]
 }
@@ -59,6 +61,7 @@ async fn take_one(
 ) -> Taken {
   let pictures = []
   let texts = []
+  let controls = []
   let mut without : String? = None
   try {
     match cua.pid(app.bundle_id) {
@@ -70,6 +73,11 @@ async fn take_one(
           for text in screen.texts() {
             if !texts.contains(text) {
               texts.push(text)
+            }
+          }
+          for name in screen.control_names() {
+            if !controls.contains(name) {
+              controls.push(name)
             }
           }
           if !screen.may_be_pictured() {
@@ -110,7 +118,7 @@ async fn take_one(
     Read(json) => Ok(json)
     Unread(why) => Err(why)
   }
-  { device: device.name, pictures, without, texts, status, }
+  { device: device.name, pictures, without, texts, controls, status, }
 }
 
 ///|
@@ -125,6 +133,7 @@ fn Taken::json(self : Taken) -> Json {
     "pictures": Json(self.pictures.map(path => Json(path))),
     "without": @help.nullable(self.without),
     "texts": Json(self.texts.map(text => Json(text))),
+    "controls": Json(self.controls.map(name => Json(name))),
     "status": status,
     "no_status": @help.nullable(no_status),
   }

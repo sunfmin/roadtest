@@ -1,0 +1,34 @@
+// Generated file, DON'T EDIT IT
+package "roadtest/guide"
+
+import {
+  "moonbitlang/core/debug",
+  "roadtest/help",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Guide {
+  Begin
+  AskFirst
+  NewUser
+  Trouble
+  TwoDevices
+  Figures
+  Doubt
+  WriteFinding
+  Fixing
+  Telling
+}
+pub fn Guide::all() -> Array[Self]
+pub fn Guide::command(Self, String) -> String
+pub fn Guide::name(Self) -> String
+pub fn Guide::topic(Self) -> @help.Topic
+
+// Type aliases
+
+// Traits

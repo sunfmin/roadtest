@@ -33,6 +33,10 @@ pub(all) struct Now {
   /// The project's flows, by name: a case with a flow of its name is played
   /// by it.
   flows : Array[String]
+  /// How many findings of the project are not solved.
+  unsolved : Int32
+  /// Whether any run was ever started.
+  begun : Bool
   ended : Bool
   reported : Bool
 }
@@ -66,6 +70,7 @@ pub fn Now::next(self : Now, binary : String) -> Next {
     read,
   }
   let page = command => Some("\{binary} \{command} --help")
+  let topic = (guide : @guide.Guide) => Some(guide.command(binary))
   let put_back = (way : Way) => {
     answer(
       "Put `\{way.device}` back as it was: \{way.what}.",
@@ -73,7 +78,7 @@ pub fn Now::next(self : Now, binary : String) -> Next {
       None,
     )
   }
-  match
+  let next = match
     @run.turn(
       halfway=halfway.length(),
       retests=self.retests.length(),
@@ -96,7 +101,7 @@ pub fn Now::next(self : Now, binary : String) -> Next {
       answer(
         "Test finding \{known.id} again on `\{known.device}`, \{known.title}: \{how}. Then record what became of it.",
         "finding retest \{known.id} --outcome <passed|failed>",
-        page("finding"),
+        topic(Fixing),
       )
     }
     Try => self.try_case(untried[0], binary)
@@ -104,9 +109,9 @@ pub fn Now::next(self : Now, binary : String) -> Next {
       let need = unrecorded[0]
       let id = need.case_id.unwrap_or("")
       answer(
-        "The case `\{id}` failed and has no finding. Doubt the script before the app; when it is the app, record a finding with `\{binary} finding add`, then name it on the case.",
+        "The case `\{id}` failed and has no finding. Doubt the script before the app; when it is the app, record a finding with `\{binary} finding add`, as `\{@guide.Guide::WriteFinding.command(binary)}` says, then name it on the case.",
         "result \{id} --outcome failed --finding <ID>",
-        page("finding"),
+        topic(Doubt),
       )
     }
     End => {
@@ -122,7 +127,7 @@ pub fn Now::next(self : Now, binary : String) -> Next {
       answer(
         "Write the page for the person, in their language, and show it to them.",
         "report --language <en|zh-Hans>",
-        None,
+        topic(Telling),
       )
     MakeFlow => {
       let known = self.unflowed[0]
@@ -132,6 +137,18 @@ pub fn Now::next(self : Now, binary : String) -> Next {
         page("flow"),
       )
     }
+    Rest if !self.begun =>
+      {
+        what: "No run was ever started here. Get the devices and the project ready; a run is then started by a person's word, or by an agent told to release.",
+        command: None,
+        read: topic(Begin),
+      }
+    Rest if self.unsolved > 0 =>
+      {
+        what: "Nothing is left to test. Findings not solved: \{self.unsolved}. Hand each to whoever changes the app, `\{binary} finding list` names them; once a version holds a fix, say so with `\{binary} finding waiting`, and start a run of it.",
+        command: None,
+        read: topic(Fixing),
+      }
     Rest =>
       {
         what: "Nothing is left to do. A new run is started by a person's word, or by an agent told to release.",
@@ -139,6 +156,16 @@ pub fn Now::next(self : Now, binary : String) -> Next {
         read: page("run"),
       }
   }
+  // What was left on purpose is never out of sight, whatever comes first.
+  if aside.is_empty() || next.command == put_back(aside[0]).command {
+    return next
+  }
+  let named = aside
+    .map(way => {
+      "`\{way.device}`: \{way.what}, put back by `\{binary} undo all --device \{way.device}`"
+    })
+    .join("; ")
+  { ..next, what: "\{next.what} Still to put back, as soon as its walk ends: \{named}.", }
 }
 
 ///|
@@ -154,15 +181,15 @@ fn Now::try_case(self : Now, need : Need, binary : String) -> Next {
   let first = "Case `\{id}` (`\{area}`). \{sentence(need.situation)} What should be seen: \{sentence(need.expected)}"
   if self.flows.contains(flow_name(id)) {
     {
-      what: first,
+      what: "\{first} Play its flow, then record what became of it: `\{binary} result \{id} --outcome <passed|failed|untested>`.",
       command: Some("\{binary} flow play \{flow_name(id)}"),
       read: None,
     }
   } else if need.area is Figures {
     {
-      what: "\{first} Measure, then record it with `\{binary} result \{id}`.",
+      what: "\{first} Measure, compare with `\{binary} measure compare`, then record it: `\{binary} result \{id} --outcome <passed|failed|untested>`.",
       command: Some("\{binary} measure take"),
-      read: Some("\{binary} measure --help"),
+      read: Some(@guide.Guide::Figures.command(binary)),
     }
   } else {
     {
@@ -170,7 +197,15 @@ fn Now::try_case(self : Now, need : Need, binary : String) -> Next {
       command: Some(
         "\{binary} result \{id} --outcome <passed|failed|untested> --why <TEXT>",
       ),
-      read: Some("\{binary} result --help"),
+      read: Some(
+        match need.area {
+          FirstUse | Upgrade => @guide.Guide::NewUser.command(binary)
+          Trouble => @guide.Guide::Trouble.command(binary)
+          MixedVersions | FarWithoutApp =>
+            @guide.Guide::TwoDevices.command(binary)
+          Main | Figures => "\{binary} result --help"
+        },
+      ),
     }
   }
 }

@@ -467,6 +467,27 @@ async test "a package that is not the project's app by its identifier or signatu
 }
 
 ///|
+async test "an app that is a part of macOS is read, and neither installed nor removed" {
+  with_bench(async fn(bench) {
+    @fs.write_text(
+      "\{bench.root}/project/roadtest/app.json",
+      (
+        #|{"kind":"roadtest.app","version":1,"name":"TextEdit","platform":"mac","bundle_id":"com.apple.TextEdit","installed":"/System/Applications/TextEdit.app"}
+      ),
+      create_mode=TruncateExisting,
+    )
+    let read = bench.did(["app", "version", "--device", "spare"])
+    assert_true(read is { "app": { "installed": true, .. }, .. })
+    for args in [["remove"], ["install", "\{bench.root}/new/Example.app"]] {
+      let (code, fix) = bench.refused(["app", ..args, "--device", "spare"])
+      assert_eq(code, "failed")
+      assert_true(fix.contains("does_not_apply"), msg=fix)
+    }
+    assert_true(bench.did(["undo", "list"]) is { "undos": [], .. })
+  })
+}
+
+///|
 async test "on its person's own Mac their yes is asked for each time, and covers one call" {
   with_bench(tier="own", async fn(bench) {
     let before = bench.home()

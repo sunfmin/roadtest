@@ -380,6 +380,8 @@ async fn answer_next(world : World, project~ : String?) -> @core.Answer {
         retests: [],
         unflowed: [],
         flows: [],
+        unsolved: 0,
+        begun: false,
         ended: true,
         reported: true,
       }
@@ -399,6 +401,8 @@ async fn answer_next(world : World, project~ : String?) -> @core.Answer {
         })
         .map(known),
         flows,
+        unsolved: standing.findings.filter(it => it.state.unsolved()).length(),
+        begun: true,
         ended: run.ended_at is Some(_),
         reported: @fs.exists(world.report_path(run)),
       }

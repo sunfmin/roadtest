@@ -52,6 +52,8 @@ pub(all) struct Now {
   retests : Array[Known]
   unflowed : Array[Known]
   flows : Array[String]
+  unsolved : Int32
+  begun : Bool
   ended : Bool
   reported : Bool
 }

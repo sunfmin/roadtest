@@ -198,6 +198,12 @@ pub struct App {
 }
 
 ///|
+/// Whether the app is a part of macOS, which is never installed or removed.
+pub fn App::of_the_system(self : App) -> Bool {
+  self.installed is Some([.. "/System/", ..])
+}
+
+///|
 /// The app in the shape its file has.
 pub impl ToJson for App with fn to_json(self) {
   {
@@ -386,7 +392,7 @@ pub fn App::read(text : String) -> Result[App, Array[String]] {
     (Mac, Some(at)) if !app_path(at) ||
       file.object.get("installed") != Some(Json(at)) =>
       file.fault(
-        "`installed` is `/Applications/<name>.app` or under `~/Applications/`, not `\{at}`",
+        "`installed` is `/Applications/<name>.app`, or under `~/Applications/` or `/System/Applications/`, not `\{at}`",
       )
     (IPhone, Some(_)) =>
       file.fault("`installed` is a Mac app's: leave it out for an iPhone")
@@ -556,7 +562,9 @@ fn steps(path : StringView) -> Array[String]? {
 /// Whether `path` is where a Mac app is installed.
 fn app_path(path : String) -> Bool {
   let inside = match path {
-    [.. "/Applications/", .. rest] | [.. "~/Applications/", .. rest] => rest
+    [.. "/Applications/", .. rest]
+    | [.. "~/Applications/", .. rest]
+    | [.. "/System/Applications/", .. rest] => rest
     _ => return false
   }
   guard steps(inside) is Some(parts) && parts.last() is Some(app) else {
