@@ -42,7 +42,9 @@ fn faults(more : Map[String, Json]) -> Array[String] {
 
 ///|
 test "a whole file is read, and written as it was" {
-  guard @project.App::read(file({})) is Ok(app) else { fail(faults({}).join("; ")) }
+  guard @project.App::read(file({})) is Ok(app) else {
+    fail(faults({}).join("; "))
+  }
   assert_eq(app.cases.length(), 2)
   assert_eq(app.cases[1].does_not_apply, Some("it has none"))
   let written = ToJson::to_json(app).stringify()
