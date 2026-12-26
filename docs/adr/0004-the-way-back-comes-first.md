@@ -4,7 +4,7 @@ Tests delete apps, move data aside, cut networks and lock screens. A test that d
 
 So each change writes its undo to the store, with what the device was before, and commits it before it acts. The undo closes only when the device was read again and matches.
 
-- While a device has an open undo of an earlier, ended command, commands that change it are refused; the fix names the command that puts it back.
+- An undo is halfway when its command ended before the change was finished, and kept when it was finished and left on purpose, as data put aside for a new user's walk. While a device has a halfway one, commands that change it are refused; the fix names the command that puts it back. A kept one refuses nothing, and `roadtest next` names it until it is undone.
 - Undos are done last first. One that cannot be done stays open and is told; the others go on.
 - What is replaced or deleted is copied first, and the copy is verified. A copy is deleted only after the original is back and verified.
 - A change that cuts the way to the device, such as its network, carries its own return on the device, set before the cut.
