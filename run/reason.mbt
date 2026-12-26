@@ -14,6 +14,10 @@ pub(all) enum Reason {
   CasesUntested(Int32)
   /// Figures that could not be compared.
   FiguresNotComparable(Int32)
+  /// The device held another build than the run's as it ended, or none.
+  AnotherBuild
+  /// The device could not be read as the run ended.
+  BuildUnread
   /// The run was quick, and covers only a part.
   OnlyQuick
 }
@@ -28,6 +32,8 @@ pub fn Reason::code(self : Reason) -> (String, Int32) {
     FiguresUnderFloor(n) => ("figures_under_floor", n)
     CasesUntested(n) => ("cases_untested", n)
     FiguresNotComparable(n) => ("figures_not_comparable", n)
+    AnotherBuild => ("another_build", 1)
+    BuildUnread => ("build_unread", 1)
     OnlyQuick => ("only_quick", 1)
   }
 }
@@ -47,6 +53,7 @@ pub fn reasons(
   cases~ : FixedArray[Outcome],
   problems~ : FixedArray[Problem],
   figures~ : FixedArray[Judged],
+  at_end~ : AtEnd,
 ) -> Array[Reason] {
   let outcome = wanted => cases.iter().filter(it => it == wanted).count()
   let figure = wanted => figures.iter().filter(it => it == wanted).count()
@@ -58,6 +65,8 @@ pub fn reasons(
     (figure(UnderFloor), FiguresUnderFloor(figure(UnderFloor))),
     (outcome(Untested), CasesUntested(outcome(Untested))),
     (figure(NotComparable), FiguresNotComparable(figure(NotComparable))),
+    (if at_end is Another { 1 } else { 0 }, AnotherBuild),
+    (if at_end is Unknown { 1 } else { 0 }, BuildUnread),
     (if kind is Quick { 1 } else { 0 }, OnlyQuick),
   ]
   counted.filter(it => it.0 > 0).map(it => it.1)

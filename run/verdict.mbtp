@@ -34,6 +34,11 @@ predicate not_ready(v : Verdict) {
 }
 
 ///|
+predicate tested(a : AtEnd) {
+  match a { Tested => true; _ => false }
+}
+
+///|
 predicate full(k : Kind) {
   match k { Full => true; Quick => false }
 }

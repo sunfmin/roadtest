@@ -213,6 +213,15 @@ async fn World::play_on_run(
   let played = play(steps, here, far, () => {
     evidence.val = self.evidence(sides, app, 5, Some(run.id))
   })
+  let (build, far_build) = self.both_seen(
+    run.device,
+    run.far,
+    app,
+    needed=false,
+  )
+  let run = self.store.write(dry_run=false, tx => {
+      settle_build(tx, run_row(tx, run.id).unwrap_or(run), build)
+    }).0
   let outcome = if played.iter().any(one => one.came is Failed(_, _)) {
     @run.Outcome::Failed
   } else if played.iter().any(one => one.came is Untested(_)) {
@@ -228,6 +237,9 @@ async fn World::play_on_run(
       "outcome": ToJson::to_json(outcome),
       "steps": Json(played.map(Played::json)),
       "evidence": Json(evidence.val),
+      "build": Json(build),
+      "far_build": @help.nullable(far_build),
+      "uncounted": @help.nullable(run.uncounted(build)),
     },
   )
 }

@@ -10,10 +10,10 @@ pub(all) enum Turn {
   Try
   /// A failed case without its finding.
   Record
-  /// What was left aside on purpose for the cases.
-  PutBack
   /// The run, with nothing left to do in it.
   End
+  /// What was left aside on purpose for the cases.
+  PutBack
   /// The page for the person.
   Report
   /// The case of a closed grave finding, to become a flow.
@@ -24,9 +24,9 @@ pub(all) enum Turn {
 
 ///|
 /// Whose turn it is, of how many there are of each: open undos first, then
-/// retests, then the required cases nobody tried, then the report. What was
-/// left aside on purpose stays until the cases it was put aside for are
-/// done. `ended` says whether the run is over, `reported` whether its page
+/// retests, then the required cases nobody tried, then the end, then the report. What
+/// was left aside on purpose stays until the run is over: the app under test
+/// may be part of it, and the end reads which build is there. `ended` says whether the run is over, `reported` whether its page
 /// was written.
 pub fn turn(
   halfway~ : Int32,
@@ -49,12 +49,7 @@ pub fn turn(
   },
   proof_ensure: result => {
     is_end(result) →
-    halfway == 0 &&
-    aside == 0 &&
-    !ended &&
-    retests == 0 &&
-    untried == 0 &&
-    unrecorded == 0
+    halfway == 0 && !ended && retests == 0 && untried == 0 && unrecorded == 0
   },
   proof_ensure: result => {
     is_report(result) → halfway == 0 && aside == 0 && ended && !reported
@@ -71,10 +66,10 @@ pub fn turn(
     Try
   } else if !ended && unrecorded > 0 {
     Record
-  } else if aside > 0 {
-    PutBack
   } else if !ended {
     End
+  } else if aside > 0 {
+    PutBack
   } else if !reported {
     Report
   } else if unflowed > 0 {

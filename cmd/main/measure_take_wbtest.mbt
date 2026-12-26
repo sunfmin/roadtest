@@ -41,7 +41,15 @@ async fn Measuring::start(
   self : Measuring,
   version : String,
   far~ : Bool = false,
+  there~ : String = version,
 ) -> Unit {
+  for home, version in { "near": version, "far": there } {
+    @fs.write_text(
+      "\{self.root}/\{home}/version",
+      version,
+      create_mode=CreateOrTruncate,
+    )
+  }
   self.ask(
     [
       "run",
@@ -81,7 +89,11 @@ let readings_script : String =
   #|  if test "$n" -gt 0; then scene=recording; fi
   #|fi
   #|case "${0##*/}" in
-  #|  plutil) test "$2" = CFBundleIdentifier; read -r id <"$6"; echo "$id" ;;
+  #|  plutil) case "$2" in
+  #|        CFBundleIdentifier) read -r id <"$6"; echo "$id" ;;
+  #|        CFBundleShortVersionString|CFBundleVersion) read -r id <version || test -n "$id"; echo "$id" ;;
+  #|        *) exit 1 ;;
+  #|      esac ;;
   #|  pgrep) if test "$1" = -f; then
   #|        case "$scene/$2" in
   #|          jobs/*-evidence*) echo 85 ;;
@@ -286,6 +298,30 @@ async test "measure take measures the bare line in the same minute as the app" {
     }
     assert_false(@fs.exists("\{m.root}/near/changes"))
     assert_false(@fs.exists("\{m.root}/far/changes"))
+  })
+}
+
+///|
+async test "the far side's build is kept with the figures and never held to the run's" {
+  measuring(far=true, async fn(m) {
+    m.start("2.0", far=true, there="1.0")
+    let take = m.take(1)
+    assert_true(
+      take
+      is {
+        "build": { "version": String("2.0"), .. },
+        "far_build": { "version": String("1.0"), .. },
+        "uncounted": Null,
+        ..
+      },
+      msg=take.stringify(),
+    )
+    let shown = m.ask(["run", "show"])
+    assert_true(
+      shown
+      is { "run": { "far_build": { "version": String("1.0"), .. }, .. }, .. },
+      msg=shown.stringify(),
+    )
   })
 }
 

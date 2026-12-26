@@ -363,7 +363,7 @@ async test "every table reads back what was written" {
       }
       set_finding(tx, finding, waiting)
       assert_eq(Json(finding_rows(tx)), Json([waiting]))
-      let ended = end_run(tx, run)
+      let ended = end_run(tx, run, unseen())
       assert_true(open_run(tx) is None)
       assert_eq(Json(last_run(tx)), Json(Some(ended)))
     })

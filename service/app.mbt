@@ -15,8 +15,8 @@ async fn answer_app(
     }
     Install(path~, dry_run~) => {
       let device = world.device(device, Install)
-      let (_, app) = world.project(project)
-      world.install(device, app, path, dry_run~)
+      let (dir, app) = world.project(project)
+      world.install(device, dir, app, path, dry_run~)
     }
     Remove(agreed~, dry_run~) => {
       let device = world.device(device, RemoveApp, agreed~)
@@ -72,6 +72,8 @@ priv struct Look {
   open : Bool
   /// The checksum of all of it; empty where there is none.
   sum : String
+  /// What identifies its code, as [@run.Build] has it.
+  signature : String
   at : String
 }
 
@@ -100,6 +102,7 @@ fn Look::read(json : Json) -> Look {
     },
     open: holds("open"),
     sum: text("sum").unwrap_or(""),
+    signature: text("code").unwrap_or(""),
     at: text("at").unwrap_or(""),
   }
 }
@@ -218,6 +221,7 @@ fn not_the_projects(app : @project.App, found : Look) -> String? {
 async fn World::install(
   self : World,
   device : @device.Device,
+  project : String,
   app : @project.App,
   path : String,
   dry_run~ : Bool,
@@ -243,7 +247,19 @@ async fn World::install(
     if not_the_projects(app, found) is Some(why) {
       refuse(BadPackage, "`\{path}` is not the project's app: \{why}", refused)
     }
+    self.fits_the_run(device, project, found)
     let before = self.look(device, target(app))
+    // The run is of the first build of its version that is installed.
+    let settle = (now : Look) => {
+      self.store.write(dry_run~, tx => {
+        if open_run(tx) is Some(run) &&
+          run.device == device.name &&
+          run.project == project {
+          settle_build(tx, run, now.seen()) |> ignore
+        }
+      })
+      |> ignore
+    }
     let written = (now : Look) => {
       Json::object({
         "app": now.shown(device),
@@ -251,6 +267,7 @@ async fn World::install(
       }).stringify()
     }
     if before.sum == found.sum {
+      settle(before)
       return @core.Answer::Written(
         written=written(before),
         changed=false,
@@ -313,6 +330,7 @@ async fn World::install(
       }
       now
     })
+    settle(now)
     Written(
       written=written(now),
       changed=true,

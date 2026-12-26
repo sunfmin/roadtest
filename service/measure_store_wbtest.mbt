@@ -49,11 +49,7 @@ async test "even with every case passed the verdict cannot be ready on observed 
     let figures = started(900)
     guard figures is Object(fields) else { fail("no figures") }
     fields["observed"] = true
-    host.write(tx => {
-      guard open_run(tx) is Some(run) else { fail("no run") }
-      add_figures(tx, run=run.id, figures~, line=None)
-    })
-    |> ignore
+    host.measured(figures)
     assert_eq(host.verdict(), "cannot_say")
     guard host.done(Report(language=Some("en"), project=None, dry_run=false))
       is { "report": String(path), .. } else {
@@ -66,11 +62,7 @@ async test "even with every case passed the verdict cannot be ready on observed 
     host.done(Run(End(dry_run=false))) |> ignore
     host.start("2.0")
     host.pass()
-    host.write(tx => {
-      guard open_run(tx) is Some(run) else { fail("no run") }
-      add_figures(tx, run=run.id, figures=started(900), line=None)
-    })
-    |> ignore
+    host.measured(started(900))
     assert_eq(host.verdict(), "cannot_say")
   })
 }

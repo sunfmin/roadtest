@@ -204,13 +204,16 @@ fn tie_evidence(tx : @db.Tx, piece : EvidenceRow, id : Int32) -> Unit raise {
 ///|
 /// The finding's own case was played again in the open run: the finding
 /// moves, and the case's outcome is recorded, both or neither.
-fn World::retest_finding(
+async fn World::retest_finding(
   self : World,
   id : Int32,
   passed : Bool,
   dry_run~ : Bool,
-) -> @core.Answer raise {
+) -> @core.Answer {
   let run = self.open()
+  let (_, app) = self.project(Some(run.project))
+  self.finding(id) |> ignore
+  let (build, far_build) = self.both_seen(run.device, run.far, app, needed=true)
   self.move_finding(id, dry_run~, (tx, row) => {
     let state = stepped(
       row,
@@ -222,6 +225,14 @@ fn World::retest_finding(
         passed~,
       ),
     )
+    let run = settle_build(tx, run_row(tx, run.id).unwrap_or(run), build)
+    if run.uncounted(build) is Some(why) {
+      refuse(
+        OtherBuild,
+        "finding \{id} stays as it is: \{why}",
+        "test it again on the build of the run, then the command again; another build is tested in a run of its own",
+      )
+    }
     let record = if passed {
       row.record
     } else {
@@ -258,6 +269,8 @@ fn World::retest_finding(
       outcome=if passed { Passed } else { Failed },
       why=Some("The retest of finding \{id}."),
       finding=if passed { None } else { Some(id) },
+      build~,
+      far_build?,
     )
     |> ignore
     { ..row, state, record, }

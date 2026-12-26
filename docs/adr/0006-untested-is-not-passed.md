@@ -13,3 +13,5 @@ The areas of a full run are a new user's first use, an upgrade from the version 
 A quick run covers what changed, the findings waiting for a retest, and one main flow. It never answers `ready`.
 
 The person decides to release. The verdict is advice, and the report shows what it rests on.
+
+A run is of one build: its version, build number and the hash in its code's signature. It starts only on that version, or before any app is installed. A result, flow, evidence or figure keeps the build that was on the device; on another than the run's it does not count, and the case is untested. The far side's is kept and never held to the run's. As the run ends the device is read again: with another build there, or unread, there is no `ready`. New code of the same version is a new run.

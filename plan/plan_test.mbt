@@ -145,10 +145,11 @@ test "next answers open undos first, then retests, then the cases not tried, the
     Some("roadtest result open --outcome failed --finding <ID>"),
   )
   let now = { ..now, needs: [passed], }
-  assert_eq(command(now), Some("roadtest undo all --device spare"))
-  let now = { ..now, ways: [], }
+  // The end reads which build is there, and an undo may take it away.
   assert_eq(command(now), Some("roadtest run end"))
   let now = { ..now, ended: true, }
+  assert_eq(command(now), Some("roadtest undo all --device spare"))
+  let now = { ..now, ways: [], }
   assert_eq(command(now), Some("roadtest report --language <en|zh-Hans>"))
   let now = { ..now, reported: true, }
   assert_eq(command(now), Some("roadtest flow record open"))
@@ -229,7 +230,12 @@ test "a case sends to the topic of its area, and one with a flow says how to rec
 test "next names what was left on purpose in every answer, until it is put back" {
   let aside : @plan.Way = { device: "spare", what: "data aside", kept: true, }
   let half : @plan.Way = { device: "other", what: "no network", kept: false, }
-  let known : @plan.Known = { id: 7, title: "t", case_id: "c", device: "spare", }
+  let known : @plan.Known = {
+    id: 7,
+    title: "t",
+    case_id: "c",
+    device: "spare",
+  }
   let now : @plan.Now = {
     kind: Full,
     needs: @plan.plan(Full, app(), [], waiting=[]),

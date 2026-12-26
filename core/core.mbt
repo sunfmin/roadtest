@@ -60,6 +60,8 @@ pub(all) enum Refusal {
   FindingStays
   /// The package holds no such app, or not the project's.
   BadPackage
+  /// Another build than the run is of is on its device, or in the package.
+  OtherBuild
 }
 
 ///|
@@ -88,6 +90,7 @@ pub fn Refusal::all() -> Array[Refusal] {
     BadFinding,
     FindingStays,
     BadPackage,
+    OtherBuild,
   ]
 }
 
@@ -116,6 +119,7 @@ pub impl @help.Table for Refusal with fn code(self) {
     BadFinding => "bad_finding"
     FindingStays => "finding_stays"
     BadPackage => "bad_package"
+    OtherBuild => "other_build"
   }
 }
 
@@ -162,6 +166,8 @@ pub impl @help.Table for Refusal with fn help(self) {
       "The finding may not make this move from where it stands: the message says why, the fix what comes first."
     BadPackage =>
       "The package cannot be read, or its app is not the project's by its bundle identifier or its signature: the device was not touched."
+    OtherBuild =>
+      "The run is of one build, and this is another: the message names both, the fix says how to go on."
   }
 }
 
@@ -301,6 +307,7 @@ pub fn Refusal::exit_code(
     BadFinding => ExitCode::new(22)
     FindingStays => ExitCode::new(23)
     BadPackage => ExitCode::new(24)
+    OtherBuild => ExitCode::new(25)
   }
 }
 

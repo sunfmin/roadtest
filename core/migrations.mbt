@@ -23,4 +23,8 @@ pub let migrations : Array[String] = [
   // One opaque key per registration, so a project can compare devices
   // without ever learning their names, addresses or users.
    "ALTER TABLE devices ADD COLUMN figure_key TEXT NOT NULL DEFAULT ''; UPDATE devices SET figure_key = lower(hex(randomblob(16))); CREATE UNIQUE INDEX figure_keys ON devices(figure_key)",
+  // Which build of the app was on the devices, as JSON: the one a run is of,
+  // what its device held as it ended, and what was there as each thing was
+  // recorded. Null for what is from before this was kept.
+   "ALTER TABLE runs ADD COLUMN build TEXT; ALTER TABLE runs ADD COLUMN far_build TEXT; ALTER TABLE runs ADD COLUMN end_build TEXT; ALTER TABLE results ADD COLUMN build TEXT; ALTER TABLE results ADD COLUMN far_build TEXT; ALTER TABLE figures ADD COLUMN build TEXT; ALTER TABLE figures ADD COLUMN far_build TEXT; ALTER TABLE evidence ADD COLUMN build TEXT",
 ]

@@ -1,5 +1,6 @@
 ///|
-/// A host with two made-up devices, `spare-desk` and `far-desk`, and a
+/// A host with two made-up devices, `spare-desk` and `far-desk`, both with
+/// the same app, which is only its `Info.plist`, and a
 /// project whose app has a case in each area, all under one scratch
 /// directory.
 priv struct Host {
@@ -29,7 +30,7 @@ async fn with_host(body : async (Host) -> Unit) -> Unit {
       "name": "Lantern",
       "platform": "mac",
       "bundle_id": "com.example.lantern",
-      "installed": "/Applications/Lantern.app",
+      "installed": "~/Applications/Lantern.app",
       "far_side": true,
       "cases": [
         case_("first", "first_use"),
@@ -77,7 +78,9 @@ async fn with_host(body : async (Host) -> Unit) -> Unit {
 ///|
 /// What `request` answers, as JSON; every answer reads back as itself.
 async fn Host::ask(self : Host, request : @core.Request) -> Json {
-  let json = ToJson::to_json(handle(request, db=self.db))
+  let env = @env.get_env_vars()
+  env["HOME"] = self.root
+  let json = ToJson::to_json(handle_in(env, request, db=self.db))
   let back : @core.Answer = @json.from_json(json)
   assert_eq(ToJson::to_json(back), json)
   json
@@ -101,11 +104,40 @@ async fn Host::refused(self : Host, request : @core.Request) -> String {
 }
 
 ///|
+async fn Host::installs(
+  self : Host,
+  version : String,
+  number~ : String = "7",
+) -> Unit {
+  let at = "\{self.root}/Applications/Lantern.app/Contents"
+  @fs.mkdir(at, recursive=true, allow_existing=true)
+  @fs.write_text(
+    "\{at}/Info.plist",
+    "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>com.example.lantern</string><key>CFBundleShortVersionString</key><string>\{version}</string><key>CFBundleVersion</key><string>\{number}</string></dict></plist>",
+    create_mode=CreateOrTruncate,
+  )
+}
+
+///|
+/// Figures taken now, on the build that the open run is of.
+async fn Host::measured(self : Host, figures : Json) -> Unit {
+  self.write(tx => {
+    guard open_run(tx) is Some(run) && run.build is Some(build) else {
+      fail("no run of a build")
+    }
+    add_figures(tx, run=run.id, figures~, line=None, build=There(build))
+  })
+  |> ignore
+}
+
+///|
+/// The app of `version` is installed, and a run of it started.
 async fn Host::start(
   self : Host,
   version : String,
   kind~ : @run.Kind = Full,
 ) -> Unit {
+  self.installs(version)
   self.done(
     Run(
       Start(
@@ -298,6 +330,7 @@ async test "a finding is closed only by a passed retest in a newer version on it
       ),
     )
     |> ignore
+    host.installs("2.5")
     host.done(
       Run(
         Start(
@@ -410,8 +443,8 @@ async test "next goes on where another session ended: the fix, the cases, the en
     // The retest comes before every case nobody tried.
     let retest = "roadtest finding retest \{id} --outcome <passed|failed>"
     assert_eq(host.next(), retest)
-    // An undo left halfway comes before the retest, a kept one after the
-    // cases.
+    // An undo left halfway comes before the retest, a kept one after
+    // the end, since the app under test may be part of it.
     let change : Change = {
       what: "the network is off",
       read: ["/usr/bin/true"],
@@ -428,10 +461,10 @@ async test "next goes on where another session ended: the fix, the cases, the en
     host.done(Finding(Retest(id~, outcome=Passed, dry_run=false))) |> ignore
     assert_true(host.next().has_prefix("roadtest result first --outcome"))
     host.pass(except="open")
-    assert_eq(host.next(), put_back)
-    host.write(tx => set_undo(tx, half.id, Closed, owner="", problem=""))
     assert_eq(host.next(), "roadtest run end")
     host.done(Run(End(dry_run=false))) |> ignore
+    assert_eq(host.next(), put_back)
+    host.write(tx => set_undo(tx, half.id, Closed, owner="", problem=""))
     host.done(Report(language=None, project=None, dry_run=false)) |> ignore
     assert_eq(host.next(), "roadtest flow record open")
     @fs.write_text(
@@ -449,15 +482,7 @@ async test "only the verdict and the figures of a release are written into the p
     host.start("2.4")
     host.pass()
     host.find("2.4", host.evidence("a")) |> ignore
-    host.write(tx => {
-      add_figures(
-        tx,
-        run=open_run(tx).map_or(0, run => run.id),
-        figures=started(900),
-        line=None,
-      )
-    })
-    |> ignore
+    host.measured(started(900))
     let ended = host.done(Run(End(dry_run=false)))
     let path = "\{host.project}/roadtest/releases/2.4.json"
     assert_true(ended is { "release": String(at), .. } && at == path)
@@ -509,13 +534,7 @@ fn started(median : Int32, line~ : Int32 = 5000) -> Json {
 ///|
 async test "a figure is compared only with the last release's on the same line, and a worse one is not ready" {
   with_host(async fn(host) {
-    let measured = (figures : Json) => {
-      host.write(tx => {
-        guard open_run(tx) is Some(run) else { fail("no run") }
-        add_figures(tx, run=run.id, figures~, line=None)
-      })
-      |> ignore
-    }
+    let measured = (figures : Json) => host.measured(figures)
     host.start("2.9")
     host.pass()
     measured(started(900))
@@ -700,11 +719,7 @@ async test "a figure the project names is shown in the report's language, else b
       },
       values: [value("frames"), value("far.frames"), value("drops")],
     }
-    host.write(tx => {
-      guard open_run(tx) is Some(run) else { fail("no run") }
-      add_figures(tx, run=run.id, figures=figures.release(), line=None)
-    })
-    |> ignore
+    host.measured(figures.release())
     let page = async fn(language : String) -> String {
       guard host.done(
           Report(language=Some(language), project=None, dry_run=false),
@@ -726,5 +741,28 @@ async test "a figure the project names is shown in the report's language, else b
     let english = page("en")
     assert_true(english.contains(">frames<"))
     assert_false(english.contains("帧"))
+  })
+}
+
+///|
+async test "the first release's figures are held to the floors alone, and the report says there was nothing to compare them with" {
+  with_host(async fn(host) {
+    let file = "\{host.project}/roadtest/app.json"
+    guard @json.parse(@fs.read_text(file)) is Object(app) else {
+      fail("no app")
+    }
+    app["floors"] = [{ "figure": "launch", "at_most": 1000 }]
+    @fs.write_text(file, Json(app).stringify(), create_mode=CreateOrTruncate)
+    host.start("1.0")
+    host.pass()
+    for entry in [(900, "ready"), (1200, "not_ready"), (900, "ready")] {
+      host.measured(started(entry.0))
+      assert_eq(host.verdict(), entry.1)
+    }
+    guard host.done(Report(language=Some("en"), project=None, dry_run=false))
+      is { "report": String(path), .. } else {
+      fail("no path")
+    }
+    assert_true(@fs.read_text(path).contains("Nothing to compare with yet"))
   })
 }

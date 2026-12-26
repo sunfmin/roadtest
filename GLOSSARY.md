@@ -6,7 +6,8 @@
 - **Tier**: What may be done to a device: `free` (anything that can be put back), `connect` (only connect to it from another device, and read) or `own` (the Mac its person works at: nothing that interrupts them).
 - **Reach**: How a device is spoken to: this Mac itself, SSH, or the cable or network an iPhone is paired over.
 - **Far side**: The second device of an app that works between two. A result is read there, not where the button was pressed.
-- **Run**: One go at testing one version of the app: `quick` after a test build, `full` before a release. It outlives the session that began it.
+- **Build**: What identifies the code of the app under test: its version, its build number and the hash in its signature.
+- **Run**: One go at testing one build of the app: `quick` after a test build, `full` before a release. It outlives the session that began it.
 - **Area**: One of the things a full run must cover, such as a new user's first use, or an upgrade.
 - **Case**: One situation in an area, on named devices, with what should be seen.
 - **Outcome**: What became of a case: `passed`, `failed`, or `untested` with its reason.

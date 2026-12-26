@@ -74,7 +74,7 @@ fn Guide::text(self : Guide) -> String {
         #|4. Write `roadtest/app.json` in the app's repository; its keys are in `roadtest project --help`. Take each fact from the installed app and not from its source: `plutil -p <App>.app/Contents/Info.plist` has the bundle identifier and the version, `codesign -dv <App>.app` the team. Its data is what appears under `~/Library` once it has run. A command of the app that prints its state as JSON is worth a lot in `status`; without one, only the windows are read.
         #|5. Write one case for each area, then one for each main function. `situation` is where things stand before. `expected` is something that can be read, with a time: "the far side lists this device within 10 s", never "it works". An area that means nothing for this app has one case that says why in `does_not_apply`.
         #|6. `roadtest project check` until it is not refused, then commit the directory.
-        #|7. Start with a `quick` run, once the person agrees: `roadtest run start`. Its `--version` is what `roadtest app version` answers on the device, or the version of the package you install next. Then do what `roadtest next` says, until its `command` is `null`.
+        #|7. Start with a `quick` run, once the person agrees: `roadtest run start`. Its `--version` is what `roadtest app version` answers on the device, which must be the very package to be released; with no app there yet, the first one you install is held to it. Then do what `roadtest next` says, until its `command` is `null`.
         #|
         #|No command opens the app for you: open it as its user would, or with `open -g -a <App>`, which leaves the front to the person.
         #|
@@ -90,7 +90,7 @@ fn Guide::text(self : Guide) -> String {
         #|
         #|- What has no way back: starting a trial, paying, signing in or out of an account, unpairing for good, deleting data, updating the system, publishing.
         #|- What reaches a real person: a message, an invitation, a call, a ring on somebody's device.
-        #|- What `--agreed` stands for, on the Mac they work at.
+        #|- What `--agreed` stands for, on the Mac they work at. Pass it only after their yes, never to see what happens: `--dry-run` and the help are for that.
         #|- A device that is not registered, or more than its tier allows.
         #|
         #|Leave to the person:
@@ -119,9 +119,9 @@ fn Guide::text(self : Guide) -> String {
         #|
         #|Go to the end: each permission, the first real result, then every page once. Answer a question wrongly on purpose, such as a wrong password, and close the app halfway through its set-up.
         #|
-        #|An upgrade is the same walk for somebody who has used the app: install the released package of an older version, use it until it has settings and data, then install the new one over it. Look whether everything is still there, whether a permission is asked for again, and whether the old program still runs.
+        #|An upgrade is the same walk for somebody who has used the app: install the released package of an older version, use it until it has settings and data, then install the new one over it, and record the result only then: it counts by the build that is installed at that moment. Look whether everything is still there, whether a permission is asked for again, and whether the old program still runs.
         #|
-        #|A place where a new user would give up is a failed case, though nothing broke. As soon as the walk ends, run `roadtest state restore`, then `roadtest undo all`, which opens an app that was open before.
+        #|A place where a new user would give up is a failed case, though nothing broke. As soon as the walk ends, run `roadtest state restore`. Only once the run has ended, run `roadtest undo all`: it opens an app that was open before, and takes away the one you installed.
       )
     Trouble =>
       (
@@ -156,7 +156,7 @@ fn Guide::text(self : Guide) -> String {
         #|
         #|## Mixed versions
         #|
-        #|Users update one device and forget the other. For each version they have, put the released package of it, signed as users got it, on one side with `roadtest app install`; then the other way round.
+        #|Users update one device and forget the other. For each version they have, put the released package of it, signed as users got it, on one side with `roadtest app install`; then the other way round. The build of the far side is kept with each result. With the older one on the run's own device a result does not count for the run, but a finding of it does.
         #|
         #|Read `roadtest app version` on both sides before the test and again after it. An app may update its far side while it connects, and what you took for a mixed pair was then none. A program of the old version may also run on after an update: end it by the app's own Quit, open it, and compare.
         #|
@@ -164,7 +164,7 @@ fn Guide::text(self : Guide) -> String {
         #|
         #|## A far side without the app
         #|
-        #|`roadtest app remove` on the far side, before connecting and again while connected. The app here should notice in seconds, say that it is missing rather than closed, and offer the way to install it. Take each way it offers to its end. `roadtest undo all` puts the app back.
+        #|`roadtest app remove` on the far side, before connecting and again while connected. The app here should notice in seconds, say that it is missing rather than closed, and offer the way to install it. Take each way it offers to its end. `roadtest undo all --device <far side>` puts the app back.
         #|
         #|## What differs over there
         #|
@@ -247,7 +247,7 @@ fn Guide::text(self : Guide) -> String {
         #|
         #|1. Hand `roadtest finding show <id>` on whole, by whatever way the project gives out work. Hand on several at once, the grave first, and go on testing: do not wait for one fix.
         #|2. When a version is said to hold the fix: `roadtest finding waiting <id> --version <version>`. Green unit tests and a good simulation are reasons to retest, and no more.
-        #|3. Install the package of that version with `roadtest app install`, on both sides when the fix is on both, and start a run of it. `roadtest next` puts the retests first.
+        #|3. Install the package of that version with `roadtest app install`, on both sides when the fix is on both, and start a run of it: a new run for every new build, one of the same version too, since what was passed was passed by other code. `roadtest next` puts the retests first.
         #|4. Play the finding's own case on its own device, from the same situation, and hold it against `fixed_means`: `roadtest finding retest <id> --outcome passed`, or `failed` after `roadtest evidence take`.
         #|5. Look around the fix as well: what the same change could have broken is a case of this run.
         #|

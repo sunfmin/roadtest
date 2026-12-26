@@ -171,6 +171,10 @@ let english : Words = {
         "\{count(n, "required test was", "required tests were")} not done."
       FiguresNotComparable(n) =>
         "\{count(n, "measurement", "measurements")} could not be compared with the last release."
+      AnotherBuild =>
+        "When the test ended, the app on the device was not the one that was tested."
+      BuildUnread =>
+        "When the test ended, the device could not be read, so nothing shows that the app on it was the one tested."
       OnlyQuick => "This was a quick test. It covers only a part of the app."
     }
   },
@@ -218,6 +222,7 @@ let english : Words = {
       OtherDevices => "The last release was measured on other devices."
       OtherLine => "The network was not the same as for the last release."
       Observed => "An observer may have affected the measurements."
+      OtherBuild => "It was measured on another build of the app."
       NotMeasured => "It was not measured."
     }
   },
@@ -264,6 +269,10 @@ let chinese : Words = {
       CasesUntested(n) => "有 \{n} 项必须做的测试还没有做。"
       FiguresNotComparable(n) =>
         "有 \{n} 项测量结果无法和上一版比较。"
+      AnotherBuild =>
+        "测试结束时，设备上的应用已经不是被测试的那一个。"
+      BuildUnread =>
+        "测试结束时无法读取设备，不能确认上面的应用就是被测试的那一个。"
       OnlyQuick => "这次是快速测试，只覆盖了应用的一部分。"
     }
   },
@@ -310,7 +319,10 @@ let chinese : Words = {
       NotBefore => "上一版没有测量这一项。"
       OtherDevices => "上一版是在别的设备上测量的。"
       OtherLine => "网络情况和上一版测量时不同。"
-      Observed => "测量时有其他程序在旁观看或占用网络，结果可能受到了影响。"
+      Observed =>
+        "测量时有其他程序在旁观看或占用网络，结果可能受到了影响。"
+      OtherBuild =>
+        "测量时，设备上的应用不是被测试的那一个。"
       NotMeasured => "这一项没有测量。"
     }
   },

@@ -12,16 +12,32 @@ priv struct Compared {
 /// The figures `run` measured last, each judged by the project's limits and
 /// beside the last release's. With no earlier release that has figures there
 /// is nothing they could be worse than, and only the limits hold. A limit
-/// on a figure a full run did not measure cannot be judged.
+/// on a figure a full run did not measure cannot be judged. Figures taken on
+/// another build than the run's judge nothing.
 async fn World::compared(
   self : World,
   run : RunRow,
   app : @project.App,
 ) -> Compared {
-  let row = self.store.read(tx => figures_rows(tx, run.id)).last()
+  let rows = self.store.read(tx => figures_rows(tx, run.id))
+  let row = run.counted(rows)
   let taken = row.bind(row => @measure.Figures::read(row.figures))
   let last = last_release(run.project, run.version)
   let figures : Array[@report.Figure] = []
+  if row is None &&
+    rows.last() is Some(other) &&
+    @measure.Figures::read(other.figures) is Some(uncounted) {
+    for value in uncounted.values {
+      figures.push({
+        name: value.name,
+        title: None,
+        now: None,
+        before: None,
+        judged: NotComparable,
+        why: Some(OtherBuild),
+      })
+    }
+  }
   if taken is Some(taken) {
     for value in taken.values {
       figures.push(beside(value, taken.conditions, last, app))
@@ -79,6 +95,12 @@ async fn World::compared(
     figures,
     kept: taken.map_or(Json::null(), it => it.release()),
   }
+}
+
+///|
+/// The newest of `rows` taken on the build of the run.
+fn RunRow::counted(self : RunRow, rows : Array[FiguresRow]) -> FiguresRow? {
+  rows.filter(row => self.uncounted(row.build) is None).last()
 }
 
 ///|

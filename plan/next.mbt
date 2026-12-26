@@ -165,7 +165,12 @@ pub fn Now::next(self : Now, binary : String) -> Next {
       "`\{way.device}`: \{way.what}, put back by `\{binary} undo all --device \{way.device}`"
     })
     .join("; ")
-  { ..next, what: "\{next.what} Still to put back, as soon as its walk ends: \{named}.", }
+  let when = if self.ended {
+    ""
+  } else {
+    ", once the run has ended, since that takes the app under test away too; a walk's data already as the walk ends, by `\{binary} state restore`"
+  }
+  { ..next, what: "\{next.what} Still to put back\{when}: \{named}.", }
 }
 
 ///|
@@ -178,7 +183,12 @@ fn Now::try_case(self : Now, need : Need, binary : String) -> Next {
       read: Some("\{binary} project --help"),
     }
   }
-  let first = "Case `\{id}` (`\{area}`). \{sentence(need.situation)} What should be seen: \{sentence(need.expected)}"
+  // Recorded, and still to be tried: on another build than the run's.
+  let again = match need.why {
+    Some(why) => " What was recorded of it does not count: \{why}"
+    None => ""
+  }
+  let first = "Case `\{id}` (`\{area}`). \{sentence(need.situation)} What should be seen: \{sentence(need.expected)}\{again}"
   if self.flows.contains(flow_name(id)) {
     {
       what: "\{first} Play its flow, then record what became of it: `\{binary} result \{id} --outcome <passed|failed|untested>`.",

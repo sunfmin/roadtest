@@ -68,7 +68,18 @@ async fn World::compare_figures(
   app : @project.App,
   against : String,
 ) -> @core.Answer {
-  guard self.store.read(tx => figures_rows(tx, run.id)).last() is Some(row) &&
+  let rows = self.store.read(tx => figures_rows(tx, run.id))
+  let counted = run.counted(rows)
+  if counted is None &&
+    rows.last() is Some(row) &&
+    run.uncounted(row.build) is Some(why) {
+    refuse(
+      OtherBuild,
+      "the figures of this run do not count: \{why}",
+      "install the build of the run, then `\{@core.binary} measure take`",
+    )
+  }
+  guard counted is Some(row) &&
     @measure.Figures::read(row.figures) is Some(taken) else {
     refuse(
       NotThere,
@@ -313,7 +324,13 @@ async fn World::measure_app(
   record["line_reason"] = @help.nullable(reason)
   record["observers"] = Json(watched.found)
   record["observer_check"] = watched.check
-  let (row, _) = self.settle(dry_run=false, tx => {
+  let (build, far_build) = self.both_seen(
+    run.device,
+    run.far,
+    app,
+    needed=false,
+  )
+  let ((row, run), _) = self.settle(dry_run=false, tx => {
     guard open_run(tx) is Some(now) && now.id == run.id else {
       refuse(
         NoRun,
@@ -324,16 +341,23 @@ async fn World::measure_app(
     if registration_keys(tx, sides) != devices {
       registration_changed()
     }
-    add_figures(
+    let run = settle_build(tx, now, build)
+    let row = add_figures(
       tx,
       run=run.id,
       figures=Json(record),
       line=if line is Measured(_) { Some(Json(line)) } else { None },
+      build~,
+      far_build?,
     )
+    (row, run)
   })
   let answer : Json = {
     "run": Json(run.id),
     "id": Json(row.id),
+    "build": Json(build),
+    "far_build": @help.nullable(far_build),
+    "uncounted": @help.nullable(run.uncounted(build)),
     "line": Json(line),
     "line_reason": @help.nullable(reason),
     "observed": Json(observed),

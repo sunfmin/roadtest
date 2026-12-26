@@ -97,6 +97,8 @@ pub(all) enum Why {
   OtherLine
   /// An observer could have changed the figures of either run.
   Observed
+  /// It was measured on another build than the run's.
+  OtherBuild
   /// It was not measured.
   NotMeasured
 }

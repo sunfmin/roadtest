@@ -4,10 +4,11 @@ fn judge(
   cases~ : FixedArray[@run.Outcome] = [Passed],
   problems~ : FixedArray[@run.Problem] = [],
   figures~ : FixedArray[@run.Judged] = [],
+  at_end~ : @run.AtEnd = Tested,
 ) -> (@run.Verdict, Array[(String, Int32)]) {
   (
-    @run.judge(kind, cases~, problems~, figures~),
-    @run.reasons(kind, cases~, problems~, figures~).map(it => it.code()),
+    @run.judge(kind, cases~, problems~, figures~, at_end~),
+    @run.reasons(kind, cases~, problems~, figures~, at_end~).map(it => it.code()),
   )
 }
 

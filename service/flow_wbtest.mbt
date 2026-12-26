@@ -119,7 +119,7 @@ async test "a flow is played on the open run's devices, and with none it is refu
     )
     store.write(dry_run=false, tx => {
       guard open_run(tx) is Some(run) else { fail("no run") }
-      end_run(tx, run)
+      end_run(tx, run, unseen())
     })
     |> ignore
     let refused = answered(() => {

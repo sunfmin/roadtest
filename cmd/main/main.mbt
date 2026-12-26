@@ -60,7 +60,7 @@ fn project_arg(verbs~ : Array[String] = []) -> @help.Arg {
 fn agreed_arg(verbs~ : Array[String] = []) -> @help.Arg {
   @help.Arg::flag(
     "agreed",
-    help="The person whose Mac it is said yes to this, just now in this conversation; for this one call. Never pass it on your own.",
+    help="The person whose Mac it is said yes to this, just now in this conversation; for this one call. Never pass it on your own, nor to see what happens: only after their yes.",
     field=Switch,
     verbs~,
   )
@@ -282,11 +282,20 @@ impl @help.Command for Command with fn help(self) {
           #|
           #|`end` of a full run writes the verdict and the figures into the project, `roadtest/releases/<version>.json`, for the next release to be compared with: commit it. It names no device. Then it removes the evidence of all but the last {const:kept_runs} runs from this host, never that of a finding still unsolved.
           #|
+          #|## The build
+          #|
+          #|A run is of one build, the very package to be released: its version, its build number and the hash in its code's signature. `start` reads the app on the device, and is refused `other_build` when another version is there: install the right package, or start the run of the version that is there. With no app there yet it starts, `build` is `null`, and the first one installed is held to the version.
+          #|
+          #|Each result, flow, piece of evidence and take of figures is kept with the build that was on the device then. On another build than the run's it does not count: the case stays untested and says why. So an upgrade starts from an older version, and its result is recorded once the new one is installed. The far side's build is kept too, as `far_build`, and never held to the run's.
+          #|
+          #|`end` reads the device again, before anything is put back: with another build there, none, or a device that cannot be read, the run is not `ready`, and its reasons say so. A new test build of the same version needs a new run, since what was passed was passed by other code.
+          #|
           #|## Answers
           #|
-          #|- `start`: `{"run": {"id", "kind", "version", "device", "far", "project", "started_at", "ended_at"}, "changed": true, "undo": null, "irreversible": "…"}`.
+          #|- `start`: `{"run": {"id", "kind", "version", "device", "far", "project", "started_at", "ended_at", "build", "far_build", "end_build"}, "changed": true, "undo": null, "irreversible": "…"}`.
           #|- `show`: `{"run": {…, "verdict", "reasons": [{"reason", "count"}], "cases": [{"case", "area", "outcome", "why", "finding"}]}}`; `case` is `null` for an area without one.
           #|- `end`: what `show` answers, with `"release"`, the file written, `null` for a quick run, and `"evidence_removed"`, how many pieces, beside `"changed"`.
+          #|- A build is `{"version", "build", "signature"}`. `far_build` and `end_build` may also be `{"installed": false}`, or `{"unread": "<why>"}`.
           #|
           #|`start` is refused `run_open` while a run is open; `end` is refused `no_run` when none is.
         ),
@@ -312,7 +321,7 @@ impl @help.Command for Command with fn help(self) {
           ),
           @help.Arg::option(
             "version",
-            help="The version of the app under test, as `app version` answers it once it is installed; the run does not check it for you.",
+            help="The version of the app under test, as `app version` answers it. The app on the device is held to it.",
             field=Text,
             verbs=["start"],
           ),
@@ -337,7 +346,7 @@ impl @help.Command for Command with fn help(self) {
           #|Answers the one thing to do now, with its command or the topic to read.
           #|It reads the run and keeps nothing, so a new session goes on where another ended. It changes nothing.
           #|
-          #|The order: undos an ended command left halfway; findings said to be fixed in this version; required cases nobody tried; failed cases without a finding; what was put aside on purpose; then `run end`, the report, and last a flow for the case of a grave finding that was closed. What was put aside is named in every answer until it is back.
+          #|The order: undos an ended command left halfway; findings said to be fixed in this version; required cases nobody tried; failed cases without a finding; then `run end`, what was put aside on purpose, the report, and last a flow for the case of a grave finding that was closed. What was put aside is named in every answer until it is back.
           #|
           #|Answers `{"what": "<what to do>", "command": "…" | null, "read": "<the page to read first>" | null}`. A part of a command in `<…>` is yours to fill in. Do it, then ask again, until `command` is `null`.
         ),
@@ -353,9 +362,11 @@ impl @help.Command for Command with fn help(self) {
           #|
           #|{table:outcome}
           #|
+          #|Record it while the build it was tried on is still installed: the app on the device is read now. `uncounted` says why the result does not count for the run, when another build is there. `passed` and `failed` are refused where the device cannot be read; `untested` is not.
+          #|
           #|A failed case leaves a finding: record that with `roadtest finding add`, and name it here in `--finding`.
           #|
-          #|Answers `{"result": {"run", "case", "outcome", "why", "finding", "at"}, "changed": true, "undo": […]}`: `undo` records what was there before, and is `null`, with `irreversible` saying why, for the first word on a case. It is refused `no_run` without an open run, and `not_there` for a case the project does not have.
+          #|Answers `{"result": {"run", "case", "outcome", "why", "finding", "at", "build", "far_build"}, "uncounted": "<why>" | null, "changed": true, "undo": […]}`: `undo` records what was there before, and is `null`, with `irreversible` saying why, for the first word on a case. It is refused `no_run` without an open run, and `not_there` for a case the project does not have.
         ),
         args=[
           @help.Arg::positional("case", help="The case, by its id.", field=Text),
@@ -390,9 +401,9 @@ impl @help.Command for Command with fn help(self) {
         group=by_the_agent,
         text=(
           #|Installs or removes the app under test on a device, or reads its version there.
-          #|`install` takes the package that will be released, a `.app`, `.zip` or `.dmg` on this host. It is read here first: its bundle identifier is the project's, its signature is whole, and its team is the project's where `team` names one; else it is refused `bad_package` and the device is not touched. Then the app there is closed, copied, the copy verified, and moved away, and the new one put in its place and read again. An older version may be installed, as for a test of an upgrade.
+          #|`install` takes the package that will be released, a `.app`, `.zip` or `.dmg` on this host. It is read here first: its bundle identifier is the project's, its signature is whole, and its team is the project's where `team` names one; else it is refused `bad_package` and the device is not touched. Then the app there is closed, copied, the copy verified, and moved away, and the new one put in its place and read again. An older version may be installed, as for a test of an upgrade. On the device of an open run it is refused `other_build` when it is the run's first app and of another version, or another build of the run's version.
           #|
-          #|`remove` keeps a verified copy the same way. Both are undone by `roadtest undo all`: the app that was there is put back whole. The app's data is not touched by either: `roadtest state` moves that.
+          #|`remove` keeps a verified copy the same way. Both are undone by `roadtest undo all`: the app that was there is put back whole. That takes the app under test away, so run it only once the run has ended: until then give `roadtest disturb` its `--seconds`, put data back by `roadtest state restore`, and install again after an `undo all` you could not avoid. The app's data is not touched by either: `roadtest state` moves that.
           #|
           #|On an `own` device ask the person to close a running app before installing. For `remove`, ask them each time, in their language, what the refusal says. Pass `--agreed` only when they answered yes in this conversation. It covers this one call.
           #|
@@ -565,7 +576,7 @@ impl @help.Command for Command with fn help(self) {
           #|- `out_of_reach`: the driver has no way to a menu or a status item while the app shows no window, as many apps of the menu bar do. It says nothing of the app: open a window first, or let a person do that step.
           #|- `not_so`: it was sent, and what must then be true was not in its time. `no_status`: the project's status command failed. `not_running`: the app is not.
           #|
-          #|`evidence` has what was taken at once of each device (`roadtest evidence --help`).
+          #|`evidence` has what was taken at once of each device (`roadtest evidence --help`). `build` and `far_build` are what was on the devices; `uncounted` says why it does not count for the run, when that is another build (`roadtest run --help`).
           #|
           #|Steps are played with the app where it is, behind the person's windows. One that the driver can only send in front takes the front of a `free` device; on an `own` one it waits until keyboard and mouse have been idle, and is `untested` when that takes too long. `status-item` always needs the front. So does what is disabled, before it counts as such: some controls and menu items are disabled only while the app is behind, so a `disabled` step, `usable` and `unusable` are read again in front.
         ),
@@ -594,7 +605,7 @@ impl @help.Command for Command with fn help(self) {
           #|Takes a quick series of pictures, and the app's status, from every device of a case.
           #|`flow play` does it itself at a failure; use this for what you saw by hand, at the moment you saw it. A finding needs the paths it answers.
           #|
-          #|For each device it answers `pictures`, their paths on this host, `texts`, every text the windows showed, `controls`, the name `roadtest flow` calls each control by, and `status`, or `no_status` with the reason. `without` says why pictures are missing: none is taken while a window has a password field.
+          #|For each device it answers `pictures`, their paths on this host, `texts`, every text the windows showed, `controls`, the name `roadtest flow` calls each control by, and `status`, or `no_status` with the reason. `build` is the app that was there. `without` says why pictures are missing: none is taken while a window has a password field.
           #|
           #|Pictures show a real Mac. They stay in the data directory beside the store: copy none into a repository.
         ),
@@ -634,7 +645,7 @@ impl @help.Command for Command with fn help(self) {
           #|
           #|The tool never ends a session. Close only what you started for this test and let your transfers finish. Ask the owner about anything else. Figures taken beside an observer stay marked `observed`, compare as `not_comparable` and cannot give a verdict of `ready`. The release keeps that mark alone. The observers' names stay on the host.
           #|
-          #|`take` answers the `figures` with their samples, median, spread and margin. `windows` holds the processes. `without` says what could not be measured and why. When `too_short` is true, see each figure's `margin_reason`. Repeat the take with enough time for at least three readings together.
+          #|`take` answers the `figures` with their samples, median, spread and margin. `windows` holds the processes. `without` says what could not be measured and why. When `too_short` is true, see each figure's `margin_reason`. Repeat the take with enough time for at least three readings together. `uncounted` says why the figures do not count, when `build` is not the run's: the newest that count are compared.
           #|
           #|`compare` compares the last take with the last release in `roadtest/releases/`. Each version needs at least three repeats. The margin is the greater of their spreads from least to greatest. A floor holds even without a margin. The devices must be the same. The bare line, taken in the same minute, must be of the same kind, with ping p50, p95 and SSH speed each within a fifth of the smaller reading. Each comparison says `better`, `same`, `worse` or `not_comparable` and why. A median within the margin is `same`. See `under_floor` separately.
         ),
@@ -691,7 +702,7 @@ impl @help.Command for Command with fn help(self) {
           #|{table:state}
           #|
           #|- `waiting` says which version holds the fix, newer than the one it was seen in.
-          #|- `retest` is for its own case, played again on its own device in that version, in an open run. Only `--outcome passed` closes it. `failed` opens it again, and needs evidence taken in this run since. It records the case's outcome in the run too.
+          #|- `retest` is for its own case, played again on its own device in that version, in an open run. Only `--outcome passed` closes it. `failed` opens it again, and needs evidence taken in this run since. It records the case's outcome in the run too, and is refused `other_build` on another build than the run's.
           #|- `withdraw` takes back what was no problem of the app, with `--why`.
           #|
           #|A closed or withdrawn finding never moves again: what is seen later is one of its own.

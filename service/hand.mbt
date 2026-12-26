@@ -339,16 +339,38 @@ let hand_actions : String =
   #|  moved("$kept/manifest", "$kept/restored");
   #|}
   #|
+  #|# What a key of an Info.plist says; undef where it says nothing.
+  #|sub said_by { my ($plist, $key) = @_; my ($code, $out) = said('plutil', '-extract', $key, 'raw', '-o', '-', $plist); chomp $out; $code || $out eq '' ? undef : $out }
+  #|# What identifies the code of the app: the hash in its signature for each
+  #|# processor. A signature that leaves out the app's other files does not
+  #|# identify them: then it is the checksum of all of it.
+  #|sub signature {
+  #|  my ($app, $sum) = @_; my (undef, undef, $sign) = said('codesign', '-dvvv', $app);
+  #|  if ($sign !~ /^Sealed Resources=none$/m && $sign =~ /^Format=.*\((.+)\)$/m) {
+  #|    my @for = split / /, $1;
+  #|    my @all = map { my (undef, undef, $one) = said('codesign', '-dvvv', '-a', $_, $app); $one =~ /^CDHash=([0-9a-f]+)$/m ? "$_:$1" : () } @for;
+  #|    return join ' ', @all if @all == @for;
+  #|  }
+  #|  'sum:' . ($sum // sum($app, 1))
+  #|}
+  #|# Which build is there, without reading all of it.
+  #|sub build {
+  #|  my ($path, $bundle) = @_; my $app = at($path); my $plist = "$app/Contents/Info.plist";
+  #|  return { installed => JSON::PP::false } unless -f $plist;
+  #|  (said_by($plist, 'CFBundleIdentifier') // '') eq $bundle or die "`$app` is not the project's app `$bundle`\n";
+  #|  my $number = said_by($plist, 'CFBundleVersion');
+  #|  return { version => said_by($plist, 'CFBundleShortVersionString') // $number // '', build => $number, signature => signature($app) };
+  #|}
   #|# The app at a path: its version, identity and signature as macOS reads them.
   #|sub look {
   #|  my $app = at(shift); my $plist = "$app/Contents/Info.plist";
   #|  return { at => $app, installed => JSON::PP::false } unless -f $plist;
-  #|  my $key = sub { my ($code, $out) = said('plutil', '-extract', $_[0], 'raw', '-o', '-', $plist); chomp $out; $code ? undef : $out };
+  #|  my $key = sub { said_by($plist, $_[0]) }; my $sum = sum($app, 1);
   #|  my ($bad, undef, $why) = said('codesign', '--verify', '--deep', '--strict', $app); chomp $why;
   #|  my (undef, undef, $sign) = said('codesign', '-dv', $app); my ($team) = $sign =~ /^TeamIdentifier=(.*)$/m;
   #|  return { at => $app, installed => JSON::PP::true, version => $key->('CFBundleShortVersionString'), build => $key->('CFBundleVersion'),
   #|    bundle_id => $key->('CFBundleIdentifier'), signed => $bad ? JSON::PP::false : JSON::PP::true, why => $bad ? $why : undef,
-  #|    team => defined $team && $team ne 'not set' ? $team : undef, open => pids($app) ? JSON::PP::true : JSON::PP::false, sum => sum($app, 1) };
+  #|    team => defined $team && $team ne 'not set' ? $team : undef, open => pids($app) ? JSON::PP::true : JSON::PP::false, sum => $sum, code => signature($app, $sum) };
   #|}
   #|# The app of that identifier in a package, copied out of it.
   #|sub unpacked {
@@ -465,7 +487,7 @@ let hand_actions : String =
   #|  permits => sub { my $app = installed(splice @_, 0, 3); my %h = holds($app); join '', map { "$_ " . ($h{$_} // 'absent') . "\n" } @_ },
   #|);
   #|my %asks = (
-  #|  look => sub { look(target(@_)) }, unpack => \&unpacked,
+  #|  look => sub { look(target(@_)) }, build => \&build, unpack => \&unpacked,
   #|  pack => sub { must('ditto', '-c', '-k', '--sequesterRsrc', '--keepParent', @_); 1 },
   #|  walks => sub { my $dir = directory("$root/new-user/$_[0]"); [ sort grep { !-l && -d } glob(quotemeta($dir) . '/*') ] },
   #|  'net-look' => sub { my @t; for (grep { $_->{on} && $_->{dev} ne '' } services()) {

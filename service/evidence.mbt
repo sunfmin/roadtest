@@ -152,7 +152,11 @@ async fn World::evidence(
 ) -> Array[Json] {
   let dir = "\{self.data_dir()}/evidence/\{@async.now()}"
   let all = take(sides, app, count, dir)
-  all.map(taken => {
+  let builds = @async.all(
+    sides.map(side => () => self.seen_if_read(side.0.name, app)),
+    max_concurrency=2,
+  )
+  all.mapi((i, taken) => {
     let row = self.store.write(dry_run=false, tx => {
         add_evidence(
           tx,
@@ -164,10 +168,12 @@ async fn World::evidence(
             Ok(text) => Some(text)
             Err(_) => None
           },
+          build=builds[i],
         )
       }).0
     guard taken.json() is Object(json) else { Json::null() }
     json["id"] = Json(row.id)
+    json["build"] = Json(row.build)
     Json(json)
   })
 }

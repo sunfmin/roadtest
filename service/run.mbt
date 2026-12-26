@@ -48,6 +48,17 @@ fn on_its_device(run : RunRow, finding : FindingRow) -> Bool {
 }
 
 ///|
+/// What the run's device held as it ended. While it is open nothing is known
+/// against it yet; one that ended without being read is `Unknown`.
+fn RunRow::at_end(self : RunRow) -> @run.AtEnd {
+  match (self.end_build, self.ended_at) {
+    (Some(seen), _) => seen.at_end(version=self.version, build=self.build)
+    (None, Some(_)) => Unknown
+    (None, None) => Tested
+  }
+}
+
+///|
 /// How `run` stands now.
 async fn World::standing(self : World, run : RunRow) -> Standing {
   let (_, app) = self.project(Some(run.project))
@@ -66,7 +77,18 @@ async fn World::standing(self : World, run : RunRow) -> Standing {
     waiting=findings
       .filter(it => can_retest(run, it))
       .map(it => it.record.case_id),
-  )
+  ).map(need => {
+    // Tried on another build it is untested, and still to be tried. One
+    // recorded `untested` keeps its own reason.
+    if need.outcome is Untested {
+      return need
+    }
+    match results.iter().find_first(it => need.case_id == Some(it.case_id)) {
+      Some(row) if run.uncounted(row.build) is Some(why) =>
+        { ..need, outcome: Untested, why: Some(why), tried: false, }
+      _ => need
+    }
+  })
   let compared = self.compared(run, app)
   let cases = FixedArray::from_array(needs.map(it => it.outcome))
   let problems = FixedArray::from_array(
@@ -76,14 +98,15 @@ async fn World::standing(self : World, run : RunRow) -> Standing {
     }),
   )
   let figures = FixedArray::from_array(compared.figures.map(it => it.judged))
+  let at_end = run.at_end()
   {
     run,
     app,
     needs,
     findings,
     compared,
-    verdict: @run.judge(run.kind, cases~, problems~, figures~),
-    reasons: @run.reasons(run.kind, cases~, problems~, figures~),
+    verdict: @run.judge(run.kind, cases~, problems~, figures~, at_end~),
+    reasons: @run.reasons(run.kind, cases~, problems~, figures~, at_end~),
   }
 }
 
@@ -185,13 +208,13 @@ async fn World::start_run(
       refuse(
         RunOpen,
         "run \{run.id}, of \{run.version}, is open",
-        "go on with it, `\{@core.binary} next`, or end it, `\{@core.binary} run end`",
+        "go on with it, `\{@core.binary} next`, or end it, `\{@core.binary} run end`; a new test build of \{run.version} needs a new run too, since what was passed was passed by other code",
       )
     }
   }
   still_none(self.store.read(open_run))
   let (dir, app) = self.project(project)
-  self.registered(device) |> ignore
+  let side = self.registered(device)
   if far is Some(far) {
     if !app.far_side {
       usage("the project says the app has no far side, so `--far` is left out")
@@ -205,9 +228,26 @@ async fn World::start_run(
       "the app works between two devices: `--far` names the one a result is read on",
     )
   }
+  // An iPhone's app cannot be read: its run starts, and is never `ready`.
+  let (now, far_build) = self.both_seen(
+    device,
+    far,
+    app,
+    needed=!(side.platform is IPhone),
+  )
+  let build = match now {
+    There(there) if there.version != version =>
+      refuse(
+        OtherBuild,
+        "`\{device}` has \{app.name} \{named_build(there)}, not \{version}",
+        "install the package of \{version}, `\{@core.binary} app install <PATH> --device \{device}`, or start the run of the version that is there, `--version \{@device.quoted(there.version)}`",
+      )
+    There(there) => Some(there)
+    _ => None
+  }
   let (run, changed) = self.settle(dry_run~, tx => {
     still_none(open_run(tx))
-    add_run(tx, kind~, version~, device~, far~, project=dir)
+    add_run(tx, kind~, version~, device~, far~, project=dir, build?, far_build?)
   })
   let run : Json = { "run": ToJson::to_json(run) }
   Written(
@@ -223,14 +263,21 @@ async fn World::start_run(
 /// here is still open, and ending it again writes the same.
 async fn World::finish_run(self : World, dry_run~ : Bool) -> @core.Answer {
   let run = self.open()
-  let standing = self.standing(run)
+  let (_, app) = self.project(Some(run.project))
+  let seen = self.seen_if_read(run.device, app)
+  // Judged as it will stand once it has ended.
+  let standing = self.standing({
+    ..run,
+    build: seen.settles(version=run.version, build=run.build),
+    end_build: Some(seen),
+  })
   let release = match (run.kind, @run.file_name(run.version)) {
     (Full, Some(name)) => Some(self.write_release(standing, name, dry_run~))
     _ => None
   }
   let (run, changed) = self.settle(dry_run~, tx => {
     match open_run(tx) {
-      Some(now) if now.id == run.id => end_run(tx, now)
+      Some(now) if now.id == run.id => end_run(tx, now, seen)
       _ =>
         refuse(
           NoRun,
@@ -476,13 +523,34 @@ async fn answer_result(
       )
     }
   }
-  let ((before, row), changed) = world.store.write(dry_run~, tx => {
+  // What was not tested can be said of a device that cannot be read.
+  let (build, far_build) = world.both_seen(
+    run.device,
+    run.far,
+    app,
+    needed=!(outcome is Untested),
+  )
+  let ((before, row, run), changed) = world.store.write(dry_run~, tx => {
     let before = result_rows(tx, run.id)
       .iter()
       .find_first(it => it.case_id == case)
-    (before, set_result(tx, run=run.id, case_id=case, outcome~, why~, finding~))
+    let run = settle_build(tx, run_row(tx, run.id).unwrap_or(run), build)
+    let row = set_result(
+      tx,
+      run=run.id,
+      case_id=case,
+      outcome~,
+      why~,
+      finding~,
+      build~,
+      far_build?,
+    )
+    (before, row, run)
   })
-  let written : Json = { "result": ToJson::to_json(row) }
+  let written : Json = {
+    "result": ToJson::to_json(row),
+    "uncounted": @help.nullable(run.uncounted(build)),
+  }
   Written(
     written=written.stringify(),
     changed~,

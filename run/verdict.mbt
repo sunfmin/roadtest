@@ -29,11 +29,11 @@ pub impl @help.Table for Verdict with fn code(self) {
 pub impl @help.Table for Verdict with fn help(self) {
   match self {
     Ready =>
-      "Every required case passed, no grave finding is unsolved, and no figure is worse. Only a full run answers it."
+      "Every required case passed, no grave finding is unsolved, and no figure is worse, and the run ended on the very build it tested. Only a full run answers it."
     NotReady =>
       "A case failed, a grave finding is not closed, or a figure is worse beyond its margin or under its floor."
     CannotSay =>
-      "Nothing of that, but a required case is untested or a figure could not be compared; a quick run says no more than this."
+      "Nothing of that, but a required case is untested, a figure could not be compared, or the device held another build at the end or could not be read; a quick run says no more than this."
   }
 }
 
@@ -73,15 +73,17 @@ pub(all) struct Problem {
 ///|
 /// The verdict of a run: `cases` the outcome of each required case, one
 /// nobody tried being `untested`; `problems` every finding of the project;
-/// `figures` each figure judged. `ready` needs all of it to be good, in a
+/// `figures` each figure judged; `at_end` what the device held at the end. `ready` needs all of it to be good, in a
 /// full run.
 pub fn judge(
   kind : Kind,
   cases~ : FixedArray[Outcome],
   problems~ : FixedArray[Problem],
   figures~ : FixedArray[Judged],
+  at_end~ : AtEnd,
 ) -> Verdict where {
   proof_ensure: result => ready(result) → full(kind),
+  proof_ensure: result => ready(result) → tested(at_end),
   proof_ensure: result => {
     ready(result) →
     (∀ i : Int32, 0 <= i && i < cases.length() → passed(cases[i]))
@@ -112,7 +114,7 @@ pub fn judge(
     Quick => CannotSay
   }
   worst(
-    worst(whole, of_cases(cases)),
+    worst(worst(whole, of_end(at_end)), of_cases(cases)),
     worst(of_problems(problems), of_figures(figures)),
   )
 }
@@ -134,6 +136,20 @@ fn worst(
         NotReady => NotReady
         _ => CannotSay
       }
+  }
+}
+
+///|
+fn of_end(
+  at_end : AtEnd,
+) -> Verdict where {
+  proof_ensure: result => ready(result) == tested(at_end),
+  proof_ensure: result => !not_ready(result),
+} {
+  match at_end {
+    Tested => Ready
+    Another => CannotSay
+    Unknown => CannotSay
   }
 }
 

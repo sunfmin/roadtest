@@ -13,10 +13,21 @@ priv struct World {
 /// transaction (`store.read`), a write in one `BEGIN IMMEDIATE` transaction
 /// that records each change (`store.write`).
 pub async fn handle(request : @core.Request, db~ : String) -> @core.Answer {
+  handle_in(@env.get_env_vars(), request, db~)
+}
+
+///|
+/// As [handle], in the environment `env`: its `HOME` is where the app of
+/// this Mac is looked for.
+async fn handle_in(
+  env : Map[String, String],
+  request : @core.Request,
+  db~ : String,
+) -> @core.Answer {
   try {
     let store = @db.open(db, migrations=@core.migrations)
     defer store.close()
-    let world = { store, env: @env.get_env_vars(), }
+    let world = { store, env, }
     match request {
       Doctor(project~) => answer_doctor(world, project~)
       Run(verb) => answer_run(world, verb)
