@@ -394,7 +394,7 @@ impl @help.Command for Command with fn help(self) {
           #|
           #|`remove` keeps a verified copy the same way. Both are undone by `roadtest undo all`: the app that was there is put back whole. The app's data is not touched by either: `roadtest state` moves that.
           #|
-          #|On an `own` device `remove` is refused until its person agrees, each time, since they may be using that app: ask them, in their language, what the refusal says, and pass `--agreed` only when they answered yes in this conversation. It covers this one call.
+          #|On an `own` device ask the person to close a running app before installing. For `remove`, ask them each time, in their language, what the refusal says. Pass `--agreed` only when they answered yes in this conversation. It covers this one call.
           #|
           #|## Answers
           #|
@@ -620,9 +620,15 @@ impl @help.Command for Command with fn help(self) {
         text=(
           #|Measures the app on the open run's devices. A repeat takes CPU from the change in CPU time of every process, and resident memory at the end. Launch is the time to the first window, measured only when the app was closed on a free Mac. An app already running stays running.
           #|
-          #|The built-in figures are `launch` (ms), `cpu` (%) and `memory` (KiB). The far side's start with `far.`. A project's `figures` in `roadtest/app.json` may also name numbers in its status, for example `[{"name":"rate","path":"links.0.frames","unit":"frames/s","better":"higher","per_second":true}]`. Names and indexes from zero are joined by dots. Use `lower` or `higher`, and `on` of `device` (the default), `far` or `both`. Leave out `per_second` for a reading as it stands. Floors give a `figure` and its `at_most` or `at_least` in the same whole units.
+          #|The built-in figures are `launch` (ms), `cpu` (%) and `memory` (KiB). The far side's start with `far.`. CPU across several cores can exceed 100%.
           #|
-          #|Compares the medians with the last release in `roadtest/releases/`. Each version needs at least three repeats. The margin is the greater of their spreads from least to greatest. A floor holds even without a margin. The devices must be the same. The bare line, taken in the same minute, must be of the same kind, with ping p50, p95 and SSH speed each within a fifth of the smaller reading. Otherwise the answer is `not_comparable` with the reason.
+          #|A project's `figures` in `roadtest/app.json` may also name numbers in its status, for example `[{"name":"rate","path":"links.0.frames","unit":"frames/s","better":"higher","per_second":true}]`. Names and indexes from zero are joined by dots. Use `lower` or `higher`, and `on` of `device` (the default), `far` or `both`. A figure read on just one side keeps its name. For `both` the second starts with `far.`. Leave out `per_second` for a reading as it stands. Floors give a `figure` and its `at_most` or `at_least` in the same whole units.
+          #|
+          #|With one Mac here and the other reached over SSH, `take` first measures the bare line. It gives the kind of line, `p50_us` and `p95_us` from 20 ping replies in microseconds, and `kib_s` from 8 MiB over that SSH reach, including startup. A missing line has a `line_reason`.
+          #|
+          #|`take` answers the `figures` with their samples, median, spread and margin. `windows` holds the processes. `without` says what could not be measured and why. When `too_short` is true, see each figure's `margin_reason`. Repeat the take with enough time for at least three readings together.
+          #|
+          #|`compare` compares the last take with the last release in `roadtest/releases/`. Each version needs at least three repeats. The margin is the greater of their spreads from least to greatest. A floor holds even without a margin. The devices must be the same. The bare line, taken in the same minute, must be of the same kind, with ping p50, p95 and SSH speed each within a fifth of the smaller reading. Each comparison says `better`, `same`, `worse` or `not_comparable` and why. A median within the margin is `same`. See `under_floor` separately.
         ),
         args=[
           @help.Arg::positional("verb", help="What to do.", values=[

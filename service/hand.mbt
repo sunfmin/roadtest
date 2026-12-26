@@ -17,7 +17,7 @@
 /// stderr.
 let hand : String =
   #|use strict; use warnings;
-  #|use Digest::SHA; use Fcntl qw(:flock); use File::Basename; use File::Find;
+  #|use Digest::SHA; use Fcntl qw(:flock :DEFAULT); use File::Basename; use File::Find;
   #|use File::Path qw(make_path remove_tree); use JSON::PP; use POSIX ();
   #|$| = 1; $SIG{PIPE} = 'IGNORE';
   #|my $home = $ENV{HOME};
@@ -54,7 +54,18 @@ let hand : String =
   #|}
   #|sub admin { must(\"$secret\n", 'sudo', '-k', '-S', '-p', '', '--', @_) }
   #|sub at { my $p = shift; $p =~ s{^~/}{$home/}; $p }
-  #|sub there { my @s = lstat $_[0]; scalar @s }
+  #|sub there { my @s = lstat $_[0]; @s || $!{ENOENT} or die "$_[0]: $!\n"; scalar @s }
+  #|# Check every component, including ones made since the change began.
+  #|sub directory {
+  #|  my $path = shift; my $base = index($path, "$home/") == 0 ? $home : '';
+  #|  $base ne '' || $path =~ m{^/Applications/} or die "unexpected directory `$path`\n";
+  #|  for my $part (split '/', substr($path, length($base) + 1), -1) {
+  #|    length($part) && $part ne '.' && $part ne '..' or die "unexpected directory `$path`\n";
+  #|    $base .= "/$part"; next unless there($base);
+  #|    -d _ or die "`$base` is a link or is not a directory\n";
+  #|  }
+  #|  $path
+  #|}
   #|sub held { open(my $f, '<', $_[0]) or die "$_[0]: $!\n"; local $/; <$f> }
   #|# Written whole or not at all, and on the disk before anything goes on.
   #|sub hold {
@@ -88,6 +99,22 @@ let hand : String =
   #|sub gone { my $p = shift; return unless there($p); remove_tree($p, { error => \my $e });
   #|  if (there($p)) { my ($why) = map { values %$_ } @{ $e || [] }; die "`$p` cannot be deleted: " . ($why // $!) . "\n" } }
   #|
+  #|# A path alone cannot identify what can be closed, moved or opened.
+  #|sub target {
+  #|  my ($path, $bundle, $team) = @_; my $app = directory(at($path));
+  #|  return $app unless there($app);
+  #|  my $plist = directory("$app/Contents") . '/Info.plist';
+  #|  there($plist) && -f _ or die "`$app` has no Info.plist of its own\n";
+  #|  my $id = must('plutil', '-extract', 'CFBundleIdentifier', 'raw', '-o', '-', $plist); chomp $id;
+  #|  $id eq $bundle or die "`$app` is not the project's app `$bundle`\n";
+  #|  if (length $team) {
+  #|    must('codesign', '--verify', '--deep', '--strict', $app);
+  #|    my ($code, undef, $sign) = said('codesign', '-dv', $app);
+  #|    !$code && $sign =~ /^TeamIdentifier=\Q$team\E$/m or die "`$app` is not signed by `$team`\n";
+  #|  }
+  #|  $app
+  #|}
+  #|sub installed { my $app = target(@_); there($app) or die "`$app` is not installed\n"; $app }
   #|# The app's processes, by the file each runs.
   #|sub pids {
   #|  my $app = at(shift); my @in = ("$app/Contents/");
@@ -99,7 +126,11 @@ let hand : String =
   #|}
   #|use Cwd ();
   #|sub quit { my $app = shift;
-  #|  until_so(10, sub { my @p = pids($app); kill TERM => @p if @p; !@p }) or die "the app is still running: close it there by hand\n"; }
+  #|  my @p = pids($app); return unless @p;
+  #|  there($app) or die "the running app is no longer there\n";
+  #|  kill TERM => @p;
+  #|  until_so(10, sub { !pids($app) }) or die "the app is still running: close it there by hand\n"; }
+  #|sub closed { pids($_[0]) and die "the app opened again: close it there by hand\n" }
   #|
   #|# A defaults domain as its plist, '' for one that holds nothing.
   #|sub domain { my $out = must('defaults', 'export', $_[0], '-'); $out =~ m{<dict/>\s*</plist>} ? '' : $out }
@@ -107,11 +138,12 @@ let hand : String =
   #|# Moves every path and domain away, a verified copy of each made before anything is touched.
   #|sub aside {
   #|  my %want = %{ $json->decode(shift) };
-  #|  quit($want{app});
+  #|  utf8::encode($_) for @{ $want{app} }, @{ $want{paths} };
+  #|  my $app = target(@{ $want{app} }); closed($app);
   #|  my @paths; my @domains; my $i = 0;
   #|  make_path("$kept/copy", "$kept/original", dirname($mark), { mode => 0700 });
   #|  for (@{ $want{paths} }) {
-  #|    my $at = at($_); -l $at and die "`$_` is a link, and only a directory of the app's own is moved\n";
+  #|    my $at = directory(at($_));
   #|    copied($at, "$kept/copy/$i") if there($at);
   #|    push @paths, { at => $at, was => sum($at) }; $i++;
   #|  }
@@ -120,9 +152,10 @@ let hand : String =
   #|    domain($_) eq $was && held("$kept/copy/$_.plist") eq $was or die "the defaults `$_` change while they are copied\n";
   #|    push @domains, { name => $_, was => $was };
   #|  }
-  #|  hold($mark, ''); hold("$kept/manifest", $json->encode({ app => $want{app}, away => at($want{away}), paths => \@paths, domains => \@domains }));
+  #|  closed(target(@{ $want{app} }));
+  #|  hold($mark, ''); hold("$kept/manifest", $json->encode({ app => $want{app}, manual => $want{manual}, away => at($want{away}), paths => \@paths, domains => \@domains }));
   #|  for my $n (0 .. $#paths) {
-  #|    my $at = $paths[$n]{at}; next unless there($at);
+  #|    my $at = directory($paths[$n]{at}); next unless there($at);
   #|    unless (moved($at, "$kept/original/$n")) { hold("$kept/moved.$n", ''); gone($at) }
   #|  }
   #|  for (@domains) { next if $_->{was} eq '';
@@ -135,12 +168,16 @@ let hand : String =
   #|    -d $kept || !-e $mark or die "its copy, `$kept`, is gone\n";
   #|    unlink $mark; return; # Nothing was moved, or all is back.
   #|  }
-  #|  my %m = %{ $json->decode(held("$kept/manifest")) }; quit($m{app});
+  #|  my %m = %{ $json->decode(held("$kept/manifest")) };
+  #|  directory($_->{at}) for @{ $m{paths} };
+  #|  directory($m{away}) if length $m{away};
+  #|  my $app = target(@{ $m{app} }); $m{manual} ? closed($app) : quit($app);
   #|  my $away; my $beside = sub { my $name = shift;
-  #|    if (!$away) { my $n = 1; $n++ while -e "$m{away}/$id-$n"; $away = "$m{away}/$id-$n"; make_path($away, { mode => 0700 }) }
+  #|    if (!$away) { my $n = 1; $n++ while there("$m{away}/$id-$n"); $away = directory("$m{away}/$id-$n"); make_path($away, { mode => 0700 }) }
   #|    "$away/$name" };
   #|  for my $n (0 .. $#{ $m{paths} }) {
-  #|    my ($at, $was) = @{ $m{paths}[$n] }{qw(at was)}; my $orig = "$kept/original/$n";
+  #|    my ($at, $was) = @{ $m{paths}[$n] }{qw(at was)}; my $orig = directory("$kept/original/$n");
+  #|    directory($at);
   #|    if (there($orig) && sum($orig) ne $was) { hold("$kept/moved.$n", ''); gone($orig) }
   #|    my $first = there($orig); next unless $first || -e "$kept/moved.$n" || ($was eq '' && there($at));
   #|    unless (!$first && $was ne '' && sum($at) eq $was) {
@@ -199,7 +236,7 @@ let hand : String =
   #|}
   #|# Puts the received package's app where the app belongs, once it is the one that was checked.
   #|sub place {
-  #|  my ($to, $sum) = @_; $to = at($to);
+  #|  my ($to, $sum) = @_; $to = directory(at($to));
   #|  gone("$kept/new"); must('ditto', '-x', '-k', "$kept/package.zip", "$kept/new");
   #|  my ($app) = glob(quotemeta("$kept/new") . '/*.app'); defined $app && sum($app) eq $sum or die "the package did not arrive as it was sent\n";
   #|  make_path(dirname($to)); there($to) and die "`$to` is still there\n";
@@ -279,30 +316,30 @@ let hand : String =
   #|
   #|my %reads = (
   #|  placed => sub { -e $mark ? "aside\n" : "in place\n" },
-  #|  running => sub { pids($_[0]) ? "open\n" : "closed\n" },
+  #|  running => sub { my $app = target(splice @_, 0, 3); directory(at($_)) for @_; pids($app) ? "open\n" : "closed\n" },
   #|  net => sub { join '', map { "$_ " . (is_on($_) ? 'on' : 'off') . "\n" } @_ },
   #|  screen => sub { locked() ? "locked\n" : "unlocked\n" },
   #|  awake => sub { (locked() ? 'locked' : 'unlocked') . ', wake ' . (wake_set() ? 'set' : 'not set') . "\n" },
   #|  input => sub { inputs()->{now} . "\n" },
-  #|  permits => sub { my $app = shift; my %h = holds($app); join '', map { "$_ " . ($h{$_} // 'absent') . "\n" } @_ },
+  #|  permits => sub { my $app = installed(splice @_, 0, 3); my %h = holds($app); join '', map { "$_ " . ($h{$_} // 'absent') . "\n" } @_ },
   #|);
   #|my %asks = (
-  #|  look => sub { look($_[0]) }, unpack => \&unpacked,
+  #|  look => sub { look(target(@_)) }, unpack => \&unpacked,
   #|  pack => sub { must('ditto', '-c', '-k', '--sequesterRsrc', '--keepParent', @_); 1 },
-  #|  walks => sub { [ sort grep { -d } glob(quotemeta("$root/new-user/$_[0]") . '/*') ] },
+  #|  walks => sub { my $dir = directory("$root/new-user/$_[0]"); [ sort grep { !-l && -d } glob(quotemeta($dir) . '/*') ] },
   #|  'net-look' => sub { my @t; for (grep { $_->{on} && $_->{dev} ne '' } services()) {
   #|      if ($_->{port} eq 'Wi-Fi') { push @t, "wifi:$_->{dev}" if is_on("wifi:$_->{dev}") }
   #|      else { push @t, "service:$_->{name}" if (said('ifconfig', $_->{dev}))[1] =~ /^\s+inet (?!169\.254)/m } } \@t },
-  #|  'input-look' => \&inputs, 'permit-look' => sub { +{ holds($_[0]) } },
+  #|  'input-look' => \&inputs, 'permit-look' => sub { +{ holds(installed(@_)) } },
   #|  'asks-after-sleep' => sub { my (undef, $o, $e) = said('sysadminctl', '-screenLock', 'status'); "$o$e" =~ /screenLock is off/i ? JSON::PP::false : JSON::PP::true },
   #|  'can-admin' => sub { admin('/usr/bin/true'); 1 },
   #|  'can-unlock' => sub { my $shot = ($ENV{TMPDIR} // '/tmp') . "/roadtest-$$.png"; my $ok = eval { vnc('shot', $shot); 1 }; my $why = $@; unlink $shot; $ok or die $why; 1 },
   #|);
   #|my %does = (
-  #|  quit => \&quit, aside => \&aside, place => \&place,
+  #|  quit => sub { quit(installed(@_)) }, aside => \&aside, place => \&place,
   #|  receive => sub { make_path($kept, { mode => 0700 }); open(my $f, '>', "$kept/package.zip") or die "$kept: $!\n";
   #|    my $part; while (sysread STDIN, $part, 1 << 20) { print $f $part or die "$kept: $!\n" } close $f or die "$kept: $!\n" },
-  #|  kill => sub { my @p = pids($_[0]) or die "the app is not running\n"; kill KILL => @p; my %old = map { $_ => 1 } @p;
+  #|  kill => sub { my @p = pids(installed(@_)) or die "the app is not running\n"; kill KILL => @p; my %old = map { $_ => 1 } @p;
   #|    until_so(10, sub { !grep { $old{$_} } pids($_[0]) }) or die "the app did not end\n" },
   #|  'net-cut' => sub { my ($seconds, @things) = @_; make_path($kept, { mode => 0700 });
   #|    apart(sub {
@@ -322,33 +359,36 @@ let hand : String =
   #|    apart(sub { sleep 1; said('pmset', 'sleepnow') }) },
   #|  slept => sub { print sleeptime() > held("$kept/slept") && !wake_set() ? 'yes' : 'no' },
   #|  'input-other' => \&choose,
-  #|  'permit-off' => sub { my ($app, @p) = @_; permit('off', $app, map { "--$_" } map { tr/_/-/r } @p);
+  #|  'permit-off' => sub { my $app = installed(splice @_, 0, 3); my @p = @_; permit('off', $app, map { "--$_" } map { tr/_/-/r } @p);
   #|    my %h = holds($app); /^(off|absent)$/ or die "a permission is still on\n" for map { $h{$_} // 'absent' } @p },
   #|);
   #|my %backs = (
   #|  back => \&back,
-  #|  open => sub { my $app = shift; return if pids($app); must('open', '-g', at($app)); until_so(15, sub { scalar pids($app) }) or die "the app did not open\n" },
+  #|  open => sub { my $app = installed(@_); return if pids($app); must('open', '-g', $app); until_so(15, sub { scalar pids($app) }) or die "the app did not open\n" },
   #|  'net-back' => sub { stop_apart(); is_on($_) || turn($_, 'on') for @_ },
   #|  unlock => \&unlock,
   #|  'sleep-back' => sub { stop_apart(); admin('pmset', 'schedule', 'cancel', 'wake', held("$kept/wake"), $id) if -e "$kept/wake" && wake_set(); unlock() if $_[0] eq 'unlocked' },
   #|  'input-back' => \&choose,
-  #|  'permit-on' => sub { my ($app, @p) = @_; permit('on', $app, map { "--$_" } map { tr/_/-/r } @p) },
+  #|  'permit-on' => sub { my $app = installed(splice @_, 0, 3); permit('on', $app, map { "--$_" } map { tr/_/-/r } @_) },
   #|  # Only once all is back; a change that comes to it later finds the door shut.
   #|  clean => sub { -e $mark and die "it is still aside\n"; stop_apart(); gone($kept); unlink "$mark.new"; make_path(dirname($ended), { mode => 0700 }); hold($ended, '');
   #|    for (glob(quotemeta(dirname($ended)) . '/*')) { unlink $_ if -M $_ > 7 } },
   #|);
   #|
   #|eval {
+  #|  defined $home && $home =~ m{^/.+} && -d $home && Cwd::realpath($home) ne '/' or die "no home directory\n";
   #|  if ($verb =~ s/^secret://) { $secret = <STDIN> // ''; chomp $secret }
   #|  if (my $ask = $asks{$verb}) { print $json->encode($ask->(@args)); return 1 }
   #|  $id = shift @args; ($kept, $mark, $ended) = map { "$root/$_/$id" } qw(kept aside ended);
   #|  # One at a time on a device: a command cut off may have left one still at work.
   #|  my $quiet = $reads{$verb} || $verb eq 'slept' || $verb eq 'net-said';
+  #|  directory($root);
   #|  make_path($root, { mode => 0700 }) unless $quiet;
-  #|  if (-d $root) {
-  #|    open($lock, '>', "$root/lock") or die "$root/lock: $!\n";
+  #|  if (!$quiet || there("$root/lock")) {
+  #|    sysopen($lock, "$root/lock", O_NOFOLLOW | ($quiet ? O_RDONLY : O_CREAT | O_RDWR), 0600) or die "$root/lock: $!\n";
   #|    until_so(100, sub { flock $lock, LOCK_EX | LOCK_NB }) or die "another change is still at work there\n";
   #|  }
+  #|  directory($_) for $kept, "$kept/copy", "$kept/original", dirname($mark), dirname($ended);
   #|  if (my $read = $reads{$verb}) { print $read->(@args); return 1 }
   #|  if (my $do = $does{$verb}) { -e $ended and die "its command has ended\n"; $do->(@args); return 1 }
   #|  my $back = $backs{$verb} or die "no `$verb`\n"; $back->(@args); 1;
@@ -437,34 +477,50 @@ fn by_hand_change(
 }
 
 ///|
-/// Closes the app at `at` when it is open, its way back that it is opened
+/// The path and identity checked on the device before acting on the app.
+fn target(app : @project.App) -> Array[String] raise {
+  [installed_at(app), app.bundle_id, app.team.unwrap_or("")]
+}
+
+///|
+/// Closes the app when it is open, its way back that it is opened
 /// again: what is moved or replaced must not change meanwhile.
 async fn World::close_app(
   self : World,
   device : @device.Device,
   act : @device.Act,
-  at : String,
+  app : @project.App,
   agreed~ : Bool,
 ) -> Unit {
   let id = new_id()
+  let which = target(app)
+  let paths = if act is MoveData { app.data } else { [] }
   let running = self.by_hand(
     device,
     "running",
-    [id, at],
+    [id, ..which, ..paths],
     what="seeing whether the app is open",
   )
-  if running.trim() != "open" {
+  if running.trim() == "closed" {
     return
+  }
+  if running.trim() != "open" || (act is Install && device.tier is Own) {
+    refuse(
+      Failed,
+      "the app is not known to be closed on `\{device.name}`",
+      "ask its person to close it there, then the command again",
+    )
   }
   let change = by_hand_change(
     id,
     what="the app was open, and is closed",
-    read=("running", [at]),
-    back=("open", [at]),
+    read=("running", which),
+    back=("open", which),
     left=true,
   )
   self.change(device, act, change, agreed~, () => {
-    self.by_hand(device, "quit", [id, at], what="closing the app") |> ignore
+    self.by_hand(device, "quit", [id, ..which], what="closing the app")
+    |> ignore
   })
 }
 

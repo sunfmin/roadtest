@@ -15,7 +15,7 @@ async fn answer_state(
     Aside(agreed~, dry_run~) => {
       let device = world.device(device, MoveData, agreed~)
       let (_, app) = world.project(project)
-      let at = installed_at(app)
+      installed_at(app) |> ignore
       if app.data.is_empty() && app.defaults.is_empty() {
         refuse(
           BadProject,
@@ -26,7 +26,7 @@ async fn answer_state(
       world.unblocked(device.name)
       let there = world.aside_undo(device, app) is Some(_)
       if !there && !dry_run {
-        world.close_app(device, MoveData, at, agreed~)
+        world.close_app(device, MoveData, app, agreed~)
         let id = new_id()
         let change = by_hand_change(
           id,

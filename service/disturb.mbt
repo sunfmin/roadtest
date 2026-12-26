@@ -27,7 +27,7 @@ async fn answer_disturb(
     device,
     condition,
     id: new_id(),
-    at: installed_at(app),
+    which: target(app),
     seconds: condition.time(seconds),
     agreed,
     dry_run,
@@ -50,8 +50,8 @@ priv struct Trouble {
   condition : @device.Condition
   /// The change's name on the device.
   id : String
-  /// Where the app is installed.
-  at : String
+  /// Where the app is installed and how to recognize it.
+  which : Array[String]
   /// How long it stays; until it is undone when `None`.
   seconds : Int32?
   agreed : Bool
@@ -120,7 +120,7 @@ async fn Trouble::make(
 ///|
 /// The app killed as by a crash; its way back opens it again.
 async fn Trouble::kill(self : Trouble) -> @core.Answer {
-  if !self.world.look(self.device, self.at).open {
+  if !self.world.look(self.device, self.which).open {
     refuse(
       Failed,
       "the app is not open on `\{self.device.name}`: there is nothing to kill",
@@ -130,11 +130,11 @@ async fn Trouble::kill(self : Trouble) -> @core.Answer {
   let change = by_hand_change(
     self.id,
     what="the app was open, and was killed",
-    read=("running", [self.at]),
-    back=("open", [self.at]),
+    read=("running", self.which),
+    back=("open", self.which),
     left=self.seconds is None,
   )
-  self.make(change, ("kill", [self.at]), "its processes ended")
+  self.make(change, ("kill", self.which), "its processes ended")
 }
 
 ///|
@@ -175,7 +175,7 @@ async fn Trouble::permission_off(
     self.world.by_hand(
       self.device,
       "permit-look",
-      [self.at],
+      self.which,
       what="reading the app's permissions",
       limit=undo_limit,
       fix=by_hand,
@@ -217,13 +217,13 @@ async fn Trouble::permission_off(
   let change = by_hand_change(
     self.id,
     what="the app's permission \{names} was on, and is off",
-    read=("permits", [self.at, ..on]),
-    back=("permit-on", [self.at, ..on]),
+    read=("permits", [..self.which, ..on]),
+    back=("permit-on", [..self.which, ..on]),
     left=self.seconds is None,
   )
   self.make(
     change,
-    ("permit-off", [self.at, ..on]),
+    ("permit-off", [..self.which, ..on]),
     "\{names} off; the app sees it once it is opened again",
     fix=by_hand,
   )

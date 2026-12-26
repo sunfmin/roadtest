@@ -10,7 +10,7 @@ async fn answer_app(
     Version => {
       let device = world.device(device, Read)
       let (_, app) = world.project(project)
-      let now = world.look(device, installed_at(app))
+      let now = world.look(device, target(app))
       AppShown(app=now.shown(device).stringify())
     }
     Install(path~, dry_run~) => {
@@ -23,7 +23,7 @@ async fn answer_app(
       let (_, app) = world.project(project)
       let at = installed_at(app)
       world.unblocked(device.name)
-      let now = world.look(device, at)
+      let now = world.look(device, target(app))
       let written = Json::object({
         "app": { ..now, installed: false, }.shown(device),
         "before": @help.nullable(now.version),
@@ -36,7 +36,7 @@ async fn answer_app(
           irreversible=None,
         )
       }
-      world.close_app(device, RemoveApp, at, agreed~)
+      world.close_app(device, RemoveApp, app, agreed~)
       let id = new_id()
       let change = by_hand_change(
         id,
@@ -125,14 +125,14 @@ fn Look::shown(self : Look, device : @device.Device) -> Json {
 }
 
 ///|
-/// The app at `at` on `device`, as it is now.
+/// The project's app on `device`, as it is now.
 async fn World::look(
   self : World,
   device : @device.Device,
-  at : String,
+  which : Array[String],
 ) -> Look {
   Look::read(
-    self.asked(device, "look", [at], what="reading the app", limit=undo_limit),
+    self.asked(device, "look", which, what="reading the app", limit=undo_limit),
   )
 }
 
@@ -150,7 +150,8 @@ async fn World::move_aside(
   away~ : String,
 ) -> Unit {
   let want : Json = {
-    "app": Json(installed_at(app)),
+    "app": ToJson::to_json(target(app)),
+    "manual": Json(device.tier is Own && away == ""),
     "away": Json(away),
     "paths": Json(paths.map(path => Json(path))),
     "domains": Json(domains.map(domain => Json(domain))),
@@ -220,7 +221,7 @@ async fn World::install(
     if not_the_projects(app, found) is Some(why) {
       refuse(BadPackage, "`\{path}` is not the project's app: \{why}", refused)
     }
-    let before = self.look(device, at)
+    let before = self.look(device, target(app))
     let written = (now : Look) => {
       Json::object({
         "app": now.shown(device),
@@ -252,7 +253,7 @@ async fn World::install(
       limit=undo_limit,
     )
     |> ignore
-    self.close_app(device, Install, at, agreed=false)
+    self.close_app(device, Install, app, agreed=false)
     let id = new_id()
     let change = by_hand_change(
       id,
@@ -280,7 +281,7 @@ async fn World::install(
         limit=undo_limit,
       )
       |> ignore
-      let now = self.look(device, at)
+      let now = self.look(device, target(app))
       if not_the_projects(app, now) is Some(why) {
         refuse(
           Failed,
