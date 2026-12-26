@@ -308,6 +308,12 @@ source = "docs/adr/0007-figures-beside-the-bare-line.md:13"
 check = ["test a quiet Screen Sharing session changes the figures of the line alone: an app without a network still reaches ready, and the session is named", "test CPU and memory are observed by a session that is hot, moves much or records the screen, never by a quiet one"]
 
 [[promise]]
+name = "launch-cpu-memory-observed-by-the-busy"
+says = "Launch, CPU and memory are observed only by one that moves much, records the screen or itself takes much CPU then."
+source = "docs/adr/0007-figures-beside-the-bare-line.md:13"
+check = ["test CPU and memory are observed by a session that is hot, moves much or records the screen, never by a quiet one"]
+
+[[promise]]
 name = "finding-whole"
 says = "A finding is refused until it holds all of: the device and version, the situation, the steps to see it again, what was seen, what should be seen, its evidence, and what fixed means."
 source = "docs/adr/0008-a-finding-is-closed-by-its-own-case.md:5"

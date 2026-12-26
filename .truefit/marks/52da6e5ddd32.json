@@ -1,0 +1,6 @@
+{
+  "mark": "not",
+  "sentence": "Otherwise someone who keeps a quiet window open could never reach `ready` with an app that uses no network.",
+  "source": "docs/adr/0007-figures-beside-the-bare-line.md:13",
+  "why": "The reason for deciding by figure; the promise is the sentence before it."
+}
