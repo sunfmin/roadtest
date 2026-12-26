@@ -2,7 +2,13 @@
 
 `roadtest` is a command-line tool whose first reader is an AI agent. It tests an installed macOS or iOS app on real devices before a release: it installs, plays the app's flows, puts the device in trouble on purpose, checks the result where it shows, measures, puts everything back, and says whether the version is ready.
 
-It is being built: macOS first, then iPhone.
+It is being built: macOS first, then iPhone, whose apps it cannot test yet.
+
+On a real Mac, installing and removing an app, moving its data aside and back, killing it, another input method and a network cut have been run and undone. `disturb lock`, `sleep` and `permission-off` have passed only against stand-ins of macOS: try them first on a spare Mac with somebody beside it.
+
+## Install
+
+`brew install sunfmin/tap/roadtest`
 
 ## Use
 
