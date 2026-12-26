@@ -37,14 +37,7 @@ let app_processes : String =
 
 ///|
 fn Sampler::reading(self : Sampler, verb : String) -> Array[String] {
-  [
-    "/usr/bin/perl",
-    "-e",
-    hand_start + "\n" + app_processes,
-    "--",
-    verb,
-    ..self.which,
-  ]
+  by_hand(verb, self.which, actions=app_processes)
 }
 
 ///|

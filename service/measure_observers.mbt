@@ -75,15 +75,11 @@ async fn Sampler::watch(self : Sampler, when : String) -> Watch {
     rates: [],
     missing: ["the observer check did not answer"],
   }
-  let argv = [
-    "/usr/bin/perl",
-    "-e",
-    hand_start + "\n" + look_for_observers,
-    "--",
+  let argv = by_hand(
     "observe",
-    self.which[0],
-    @core.binary,
-  ]
+    [self.which[0], @core.binary],
+    actions=look_for_observers,
+  )
   let start = @async.now()
   let result = @async.with_timeout_opt(5000, () => {
     self.world.run(self.device, argv, limit=4)

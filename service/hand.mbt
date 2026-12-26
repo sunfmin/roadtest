@@ -1,37 +1,14 @@
 ///|
-/// What changes a device and puts it back, run there by the system's Perl:
-/// one program, so that a way back in the store is whole in itself and
-/// needs nothing installed on the device. Its first argument says what to
-/// do:
-///
-/// - what only asks (`look`, `unpack`, `net-look`…) answers one JSON value,
-///   and leaves nothing on the device;
-/// - the others name the change by its id. A read answers one line that is
-///   the same before and after; what does or undoes a change is safe to run
-///   twice, and one runs at a time on a device.
-///
-/// It keeps its own under `~/.local/share/roadtest` there: `kept/<id>` the
-/// verified copies, `aside/<id>` that something is moved, `ended/<id>` that
-/// a change is closed, after which a command cut off cannot make it any
-/// more, and `new-user/` what a walk made. A failure is its last line on
-/// stderr.
-let hand : String = hand_start + "\n" + hand_actions
-
-///|
-/// Also used by measurement, which has to check the same path,
-/// bundle identifier and signing team before opening or closing.
+/// A measurement only needs the process runner and the checks on the
+/// app's path, bundle identifier and signing team.
 let hand_start : String =
   #|use strict; use warnings;
-  #|use Digest::SHA; use Fcntl qw(:flock :DEFAULT); use File::Basename; use File::Find;
-  #|use File::Path qw(make_path remove_tree); use JSON::PP; use POSIX ();
-  #|use IO::Handle; use IO::Select;
+  #|use File::Basename; use JSON::PP; use POSIX (); use IO::Select;
   #|$| = 1; $SIG{PIPE} = 'IGNORE';
   #|my $home = $ENV{HOME};
   #|$ENV{PATH} = join ':', $ENV{PATH} // '', '/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin', "$home/homebrew/bin", "$home/.local/bin";
   #|my $json = JSON::PP->new->utf8->canonical->allow_nonref;
   #|my ($verb, @args) = @ARGV;
-  #|my $root = "$home/.local/share/roadtest";
-  #|my ($id, $kept, $mark, $ended, $lock, $secret);
   #|
   #|# What a program says: its exit code, stdout, stderr. A reference first is its stdin.
   #|sub said {
@@ -65,7 +42,6 @@ let hand_start : String =
   #|  die "`$cmd[0]` is not there\n" if $code == 127;
   #|  die "`$cmd[0]` exited $code: " . ($why // 'it said nothing') . "\n";
   #|}
-  #|sub admin { must(\"$secret\n", 'sudo', '-k', '-S', '-p', '', '--', @_) }
   #|sub at { my $p = shift; $p =~ s{^~/}{$home/}; $p }
   #|sub there { my @s = lstat $_[0]; @s || $!{ENOENT} or die "$_[0]: $!\n"; scalar @s }
   #|# Check every component, including ones made since the change began.
@@ -79,6 +55,35 @@ let hand_start : String =
   #|  }
   #|  $path
   #|}
+  #|# A path alone cannot identify what can be closed, moved or opened.
+  #|sub target {
+  #|  my ($path, $bundle, $team) = @_; my $app = directory(at($path));
+  #|  return $app unless there($app);
+  #|  my $plist = directory("$app/Contents") . '/Info.plist';
+  #|  there($plist) && -f _ or die "`$app` has no Info.plist of its own\n";
+  #|  my $id = must('plutil', '-extract', 'CFBundleIdentifier', 'raw', '-o', '-', $plist); chomp $id;
+  #|  $id eq $bundle or die "`$app` is not the project's app `$bundle`\n";
+  #|  if (length $team) {
+  #|    must('codesign', '--verify', '--deep', '--strict', $app);
+  #|    my ($code, undef, $sign) = said('codesign', '-dv', $app);
+  #|    !$code && $sign =~ /^TeamIdentifier=\Q$team\E$/m or die "`$app` is not signed by `$team`\n";
+  #|  }
+  #|  $app
+  #|}
+  #|sub installed { my $app = target(@_); there($app) or die "`$app` is not installed\n"; $app }
+
+///|
+/// Each stored way back includes this program so it needs nothing installed
+/// on the device. One change at a time under ~/.local/share/roadtest, with
+/// a verified copy in kept/<id>, a move marked in aside/<id> and an
+/// ended/<id> marker to stop a late command from making the change again.
+/// A failure is its last line on stderr.
+let hand : String =
+  #|use Digest::SHA; use Fcntl qw(:flock :DEFAULT); use File::Find;
+  #|use File::Path qw(make_path remove_tree); use IO::Handle;
+  #|my $root = "$home/.local/share/roadtest";
+  #|my ($id, $kept, $mark, $ended, $lock, $secret);
+  #|sub admin { must(\"$secret\n", 'sudo', '-k', '-S', '-p', '', '--', @_) }
   #|sub held {
   #|  my $path = shift; sysopen(my $f, $path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK) or die "$path: $!\n";
   #|  -f $f or die "$path: not a regular file\n";
@@ -157,25 +162,6 @@ let hand_start : String =
   #|sub gone { my $p = shift; return unless there($p); remove_tree($p, { error => \my $e });
   #|  if (there($p)) { my ($why) = map { values %$_ } @{ $e || [] }; die "`$p` cannot be deleted: " . ($why // $!) . "\n" } }
   #|
-  #|# A path alone cannot identify what can be closed, moved or opened.
-  #|sub target {
-  #|  my ($path, $bundle, $team) = @_; my $app = directory(at($path));
-  #|  return $app unless there($app);
-  #|  my $plist = directory("$app/Contents") . '/Info.plist';
-  #|  there($plist) && -f _ or die "`$app` has no Info.plist of its own\n";
-  #|  my $id = must('plutil', '-extract', 'CFBundleIdentifier', 'raw', '-o', '-', $plist); chomp $id;
-  #|  $id eq $bundle or die "`$app` is not the project's app `$bundle`\n";
-  #|  if (length $team) {
-  #|    must('codesign', '--verify', '--deep', '--strict', $app);
-  #|    my ($code, undef, $sign) = said('codesign', '-dv', $app);
-  #|    !$code && $sign =~ /^TeamIdentifier=\Q$team\E$/m or die "`$app` is not signed by `$team`\n";
-  #|  }
-  #|  $app
-  #|}
-  #|sub installed { my $app = target(@_); there($app) or die "`$app` is not installed\n"; $app }
-
-///|
-let hand_actions : String =
   #|# The app's processes, by the file each runs.
   #|sub pids {
   #|  my $app = at(shift); my @in = ("$app/Contents/");
@@ -664,9 +650,14 @@ let hand_actions : String =
   #|} or do { my $why = $@; $why =~ s/\s+/ /g; print STDERR "$why\n"; exit 1 };
 
 ///|
-/// The arguments that run `verb` of [hand], `rest` its own.
-fn by_hand(verb : String, rest : Array[String]) -> Array[String] {
-  ["/usr/bin/perl", "-e", hand, "--", verb, ..rest]
+fn by_hand(
+  verb : String,
+  rest : Array[String],
+  actions~ : String = hand,
+  password~ : Bool = false,
+) -> Array[String] {
+  let verb = if password { "secret:\{verb}" } else { verb }
+  ["/usr/bin/perl", "-e", hand_start + "\n" + actions, "--", verb, ..rest]
 }
 
 ///|
@@ -685,8 +676,8 @@ async fn World::by_hand(
   code~ : @core.Refusal = Failed,
   fix~ : String = "see to it on the device, then the command again",
 ) -> String {
-  let verb = if secret is Some(_) { "secret:\{verb}" } else { verb }
-  let ran = self.run(device, by_hand(verb, rest), limit~, secret?, file?)
+  let argv = by_hand(verb, rest, password=secret is Some(_))
+  let ran = self.run(device, argv, limit~, secret?, file?)
   if ran.code == 0 {
     return ran.out
   }
@@ -743,14 +734,7 @@ fn by_hand_change(
   {
     what,
     read: by_hand(read.0, [id, ..read.1]),
-    back: by_hand(
-      if password {
-        "secret:\{back.0}"
-      } else {
-        back.0
-      },
-      [id, ..back.1],
-    ),
+    back: by_hand(back.0, [id, ..back.1], password~),
     clean: by_hand("clean", [id]),
     password,
     left,
