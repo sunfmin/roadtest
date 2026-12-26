@@ -16,26 +16,17 @@ async test "the first app installed in a run is held to its version, and another
       ),
     )
     |> ignore
-    let install = from => {
-      [
-        "app",
-        "install",
-        "\{bench.root}/\{from}/Example.app",
-        "--device",
-        "spare",
-      ]
-    }
     let start = [
       "run", "start", "--kind", "quick", "--version", "2.0", "--device", "spare",
     ]
     assert_eq(bench.refused(start).0, "other_build")
     bench.did(["app", "remove", "--device", "spare"]) |> ignore
     assert_true(bench.did(start) is { "run": { "build": Null, .. }, .. })
-    let (code, fix) = bench.refused(install("old"))
+    let (code, fix) = bench.refused(bench.install(from="old/Example.app"))
     assert_eq(code, "other_build")
     assert_true(fix.contains("install the package of 2.0 first"), msg=fix)
     assert_eq(bench.version(), "none")
-    bench.did(install("new")) |> ignore
+    bench.did(bench.install()) |> ignore
     guard bench.did(["run", "show"])
       is {
         "run": {
@@ -56,7 +47,7 @@ async test "the first app installed in a run is held to its version, and another
       signature.contains(":") && !signature.has_prefix("sum:"),
       msg=signature,
     )
-    let (code, fix) = bench.refused(install("again"))
+    let (code, fix) = bench.refused(bench.install(from="again/Example.app"))
     assert_eq(code, "other_build")
     assert_true(
       fix.contains("start a new run: what was passed was passed by other code"),
@@ -64,9 +55,9 @@ async test "the first app installed in a run is held to its version, and another
     )
     // An upgrade starts from the older version, and counts on the new one.
     let result = ["result", "newer", "--outcome", "passed"]
-    bench.did(install("old")) |> ignore
+    bench.did(bench.install(from="old/Example.app")) |> ignore
     assert_true(bench.did(result) is { "uncounted": String(_), .. })
-    bench.did(install("new")) |> ignore
+    bench.did(bench.install()) |> ignore
     assert_true(bench.did(result) is { "uncounted": Null, .. })
     assert_true(
       bench.did(["run", "end"])

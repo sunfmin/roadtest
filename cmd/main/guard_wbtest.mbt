@@ -8,8 +8,11 @@ async fn Bench::project_file(self : Bench, text : String) -> Unit {
 }
 
 ///|
-fn Bench::install_new(self : Bench) -> Array[String] {
-  ["app", "install", "\{self.root}/new/Example.app", "--device", "spare"]
+fn Bench::install(
+  self : Bench,
+  from~ : String = "new/Example.app",
+) -> Array[String] {
+  ["app", "install", "\{self.root}/\{from}", "--device", "spare"]
 }
 
 ///|
@@ -39,7 +42,7 @@ async test "another app at the installed path is left alone even with agreement"
       args in [
         [..aside, "--agreed"],
         ["app", "remove", "--device", "spare", "--agreed"],
-        bench.install_new(),
+        bench.install(),
         ["disturb", "kill", "--device", "spare", "--agreed"],
         ["disturb", "permission-off", "--device", "spare"],
       ] {
@@ -60,7 +63,7 @@ async test "an install cannot move an unrelated directory with an app suffix" {
     )
     |> ignore
     let before = bench.home()
-    bench.refused(bench.install_new()) |> ignore
+    bench.refused(bench.install()) |> ignore
     assert_eq(bench.home(), before)
   })
 }
@@ -69,7 +72,7 @@ async test "an install cannot move an unrelated directory with an app suffix" {
 async test "an install on own leaves a running app for its person to close" {
   with_bench(tier="own", async fn(bench) {
     bench.start_app()
-    bench.refused(bench.install_new()) |> ignore
+    bench.refused(bench.install()) |> ignore
     assert_true(bench.sh("pgrep -f \"^$HOME/Applications/\"") != "")
     assert_eq(bench.version(), "1.0")
     assert_true(bench.did(["undo", "list"]) is { "undos": [], .. })
@@ -90,7 +93,7 @@ async test "neither an app nor its data is reached through a link" {
       bench.refused(aside) |> ignore
       if path == "Applications" {
         bench.refused(["app", "remove", "--device", "spare"]) |> ignore
-        bench.refused(bench.install_new()) |> ignore
+        bench.refused(bench.install()) |> ignore
       }
       assert_eq(bench.home(), before)
       bench.sh("unlink '\{at}'; mv '\{at}.outside' '\{at}'") |> ignore

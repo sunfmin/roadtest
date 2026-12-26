@@ -99,13 +99,7 @@ async test "cut off at any point, putting data back is finished whole" {
 
 ///|
 async test "cut off at any point, an install is undone whole" {
-  let cuts = every_point(
-    bench => {
-      ["app", "install", "\{bench.root}/new/Example.app", "--device", "spare"]
-    },
-    ready=_ => (),
-    lanes=8,
-  )
+  let cuts = every_point(bench => bench.install(), ready=_ => (), lanes=8)
   assert_true(cuts > 20, msg="\{cuts} points")
 }
 

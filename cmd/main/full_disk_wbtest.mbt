@@ -38,7 +38,7 @@ async test "a failed sync of the walk leaves its live preferences in place" {
 ///|
 async test "a package that did not sync is never installed" {
   with_bench(async fn(bench) {
-    let (code, _) = bench.tell(bench.install_new(), more=full_at("receive"))
+    let (code, _) = bench.tell(bench.install(), more=full_at("receive"))
     assert_true(code != 0)
     assert_eq(bench.version(), "1.0")
     assert_eq(bench.undo(), 0)

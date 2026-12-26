@@ -101,7 +101,7 @@ async test "a newer app after removal is left intact and the old one is still ow
 ///|
 async test "an installed app that has changed cannot be erased by undo" {
   with_bench(async fn(bench) {
-    bench.did(bench.install_new()) |> ignore
+    bench.did(bench.install()) |> ignore
     let extra = "home/Applications/Example.app/extra"
     bench.sh("echo newer > \{extra}") |> ignore
     bench.still_owed()

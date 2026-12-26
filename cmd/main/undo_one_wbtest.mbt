@@ -19,15 +19,10 @@ let disturb_input : Array[String] = [
 ]
 
 ///|
-fn Bench::install(self : Bench, from : String) -> Array[String] {
-  ["app", "install", "\{self.root}/\{from}", "--device", "spare"]
-}
-
-///|
 async test "one change is put back alone, and the app under test stays with every other" {
   with_bench(async fn(bench) {
     let before = (bench.home(), told_of(bench.mac()))
-    bench.did(bench.install("new/Example.app")) |> ignore
+    bench.did(bench.install()) |> ignore
     guard bench.did(disturb_input) is { "undo": [String(command)], .. } else {
       fail("no undo")
     }
@@ -67,12 +62,12 @@ async test "undo one is refused while a later change of the device rests on it, 
     let before = bench.home()
     bench.sh("/usr/bin/ditto home/Applications/Example.app old/Example.app")
     |> ignore
-    bench.did(bench.install("new/Example.app")) |> ignore
+    bench.did(bench.install()) |> ignore
     guard bench.did(["undo", "list"])
       is { "undos": [{ "id": String(first), .. }], .. } else {
       fail("not one undo")
     }
-    bench.did(bench.install("old/Example.app")) |> ignore
+    bench.did(bench.install(from="old/Example.app")) |> ignore
     guard bench.did(["undo", "list"])
       is { "undos": [{ "id": String(second), .. }, _], .. } else {
       fail("not two undos")

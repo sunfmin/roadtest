@@ -3,8 +3,7 @@ async test "a package path with a dash, spaces, quotes and non-ASCII letters sur
   with_bench(async fn(bench) {
     let app = "-One 'é' 二.app"
     bench.sh("mv new/Example.app \"new/\{app}\"") |> ignore
-    let path = "\{bench.root}/new/\{app}"
-    bench.did(["app", "install", path, "--device", "spare"]) |> ignore
+    bench.did(bench.install(from="new/\{app}")) |> ignore
     assert_eq(bench.version(), "2.0")
     assert_eq(bench.undo(), 0)
     assert_eq(bench.version(), "1.0")

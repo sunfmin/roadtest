@@ -365,11 +365,8 @@ async test "the app is installed from a .app, a .zip and a .dmg, an older versio
       "/usr/bin/ditto -c -k --keepParent new/Example.app new.zip; /usr/bin/hdiutil create -quiet -fs HFS+ -srcfolder new new.dmg; /usr/bin/ditto home/Applications/Example.app old/Example.app",
     )
     |> ignore
-    let install = (path : String) => {
-      ["app", "install", "\{bench.root}/\{path}", "--device", "spare"]
-    }
     assert_true(
-      bench.did([..install("new.zip"), "--dry-run"])
+      bench.did([..bench.install(from="new.zip"), "--dry-run"])
       is {
         "would": {
           "changed": True,
@@ -380,7 +377,7 @@ async test "the app is installed from a .app, a .zip and a .dmg, an older versio
       },
     )
     assert_eq(bench.home(), before)
-    let answer = bench.did(install("new.zip"))
+    let answer = bench.did(bench.install(from="new.zip"))
     assert_true(
       answer
       is {
@@ -392,13 +389,11 @@ async test "the app is installed from a .app, a .zip and a .dmg, an older versio
       },
       msg=answer.stringify(),
     )
-    assert_true(
-      bench.did(install("new/Example.app")) is { "changed": False, .. },
-    )
+    assert_true(bench.did(bench.install()) is { "changed": False, .. })
     // An older one, and the new one again, from its disk image.
-    bench.did(install("old/Example.app")) |> ignore
+    bench.did(bench.install(from="old/Example.app")) |> ignore
     assert_eq(bench.version(), "1.0")
-    bench.did(install("new.dmg")) |> ignore
+    bench.did(bench.install(from="new.dmg")) |> ignore
     assert_eq(bench.version(), "2.0")
     assert_eq(bench.undo(), 0)
     assert_eq(bench.home(), before)
@@ -421,31 +416,17 @@ async test "a package that is not the project's app by its identifier or signatu
       path in [
         "other/Example.app", "broken/Example.app", "empty", "notes.txt", "none.zip",
       ] {
-      let (code, _) = bench.refused([
-        "app",
-        "install",
-        "\{bench.root}/\{path}",
-        "--device",
-        "spare",
-      ])
+      let (code, _) = bench.refused(bench.install(from=path))
       assert_eq((path, code), (path, "bad_package"))
     }
     // The team is judged where the project names one.
-    @fs.write_text(
-      "\{bench.root}/project/roadtest/app.json",
+    bench.project_file(
       bench_project.replace(
         old="\"installed\"",
         new="\"team\":\"ABCDE12345\",\"installed\"",
       ),
-      create_mode=TruncateExisting,
     )
-    let (code, _) = bench.refused([
-      "app",
-      "install",
-      "\{bench.root}/new/Example.app",
-      "--device",
-      "spare",
-    ])
+    let (code, _) = bench.refused(bench.install())
     assert_eq(code, "bad_package")
     assert_eq(bench.home(), before)
     assert_true(bench.did(["undo", "list"]) is { "undos": [], .. })
@@ -470,8 +451,8 @@ async test "an app that is a part of macOS is read, and neither installed nor re
     bench.env["PERL5LIB"] = bench.root
     bench.env["PERL5OPT"] = "-MSystemApp"
     assert_eq(bench.version(), "1.0")
-    for args in [["remove"], ["install", "\{bench.root}/new/Example.app"]] {
-      let (code, fix) = bench.refused(["app", ..args, "--device", "spare"])
+    for args in [["app", "remove", "--device", "spare"], bench.install()] {
+      let (code, fix) = bench.refused(args)
       assert_eq(code, "failed")
       assert_true(fix.contains("does_not_apply"), msg=fix)
     }

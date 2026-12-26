@@ -71,7 +71,7 @@ async test "a package whose transfer loses hard links cannot replace the app" {
       "cd new/Example.app/Contents/Resources; ln 'what is new.txt' second && /usr/bin/codesign -f -s - ../.. && echo ready",
     )
     assert_eq(ready, "ready\n")
-    bench.refused(bench.install_new()) |> ignore
+    bench.refused(bench.install()) |> ignore
     assert_eq(bench.home(), before)
     assert_eq(bench.undo(), 0)
   })
