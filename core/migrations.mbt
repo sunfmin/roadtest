@@ -20,4 +20,7 @@ pub let migrations : Array[String] = [
   // `status` is what the app's status command answered, `files` a JSON list
   // of paths.
    "CREATE TABLE evidence (id INTEGER PRIMARY KEY AUTOINCREMENT, run INTEGER, finding INTEGER, device TEXT NOT NULL, files TEXT NOT NULL, status TEXT, at TEXT NOT NULL)",
+  // One opaque key per registration, so a project can compare devices
+  // without ever learning their names, addresses or users.
+   "ALTER TABLE devices ADD COLUMN figure_key TEXT NOT NULL DEFAULT ''; UPDATE devices SET figure_key = lower(hex(randomblob(16))); CREATE UNIQUE INDEX figure_keys ON devices(figure_key)",
 ]

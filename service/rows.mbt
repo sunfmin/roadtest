@@ -72,14 +72,17 @@ fn device_row(tx : @db.Tx, name : String) -> @device.Device? raise {
 ///|
 /// Registers `device`, whose name no other has.
 fn add_device(tx : @db.Tx, device : @device.Device) -> Unit raise {
-  tx.execute("INSERT INTO devices VALUES (?, ?, ?, ?, ?, ?)", [
-    Text(device.name),
-    Text(@help.Table::code(device.platform)),
-    Text(@help.Table::code(device.tier)),
-    Text(@help.Table::code(device.reach)),
-    text(device.address),
-    text(device.password_command),
-  ])
+  tx.execute(
+    "INSERT INTO devices (name, platform, tier, reach, address, password_command, figure_key) VALUES (?, ?, ?, ?, ?, ?, lower(hex(randomblob(16))))",
+    [
+      Text(device.name),
+      Text(@help.Table::code(device.platform)),
+      Text(@help.Table::code(device.tier)),
+      Text(@help.Table::code(device.reach)),
+      text(device.address),
+      text(device.password_command),
+    ],
+  )
   tx.change(
     kind="device",
     id=device.name,
