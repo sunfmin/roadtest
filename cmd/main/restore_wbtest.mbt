@@ -134,3 +134,53 @@ async test "a changed defaults copy cannot replace new preferences" {
     )
   })
 }
+
+///|
+async test "defaults reached through a linked directory stay outside the move" {
+  with_bench(async fn(bench) {
+    let path = "home/Library/Preferences"
+    bench.sh("mv \{path} outside; ln -s \"$PWD/outside\" \{path}") |> ignore
+    let before = bench.home()
+    bench.refused(aside) |> ignore
+    assert_true(@fs.exists("\{bench.root}/outside/com.example.app.plist"))
+    assert_eq(bench.home(), before)
+  })
+}
+
+///|
+async test "a link to another defaults file is never removed as the app's" {
+  with_bench(async fn(bench) {
+    let path = "home/Library/Preferences/com.example.app.plist"
+    bench.sh("mv \{path} outside.plist; ln -s \"$PWD/outside.plist\" \{path}")
+    |> ignore
+    bench.refused(aside) |> ignore
+    assert_eq(bench.sh("test -L \{path} && echo linked"), "linked\n")
+  })
+}
+
+///|
+async test "a link put in place during a walk cannot redirect a preferences import" {
+  with_bench(async fn(bench) {
+    let path = "home/Library/Preferences"
+    let before = bench.home()
+    bench.did(aside) |> ignore
+    bench.sh("mv \{path} saved; mkdir outside; ln -s \"$PWD/outside\" \{path}")
+    |> ignore
+    assert_eq(bench.refused(restore).0, "undo_open")
+    assert_eq(@fs.readdir("\{bench.root}/outside"), [])
+    assert_false(@fs.exists("\{bench.root}/\{notes}"))
+    bench.sh("unlink \{path}; mv saved \{path}") |> ignore
+    bench.did(restore) |> ignore
+    assert_eq(bench.home(), before)
+  })
+}
+
+///|
+async test "a preferences file with a second name is left whole" {
+  with_bench(async fn(bench) {
+    let path = "home/Library/Preferences/com.example.app.plist"
+    bench.sh("ln \{path} outside.plist") |> ignore
+    bench.refused(aside) |> ignore
+    assert_eq(bench.sh("stat -f %l \{path}"), "2\n")
+  })
+}

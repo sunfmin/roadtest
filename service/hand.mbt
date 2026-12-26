@@ -193,8 +193,15 @@ let hand_actions : String =
   #|  until_so(10, sub { !pids($app) }) or die "the app is still running: close it there by hand\n"; }
   #|sub closed { pids($_[0]) and die "the app opened again: close it there by hand\n" }
   #|
+  #|# Even a domain named for the app can be backed by a link.
+  #|sub own_plist {
+  #|  my $file = directory("$home/Library/Preferences") . "/$_[0].plist";
+  #|  return unless there($file);
+  #|  -f _ && (lstat _)[3] == 1 or die "`$file` is linked or not a regular file\n";
+  #|}
+  #|sub defaults { own_plist($_[1]); must('defaults', @_) }
   #|# A defaults domain as its plist, '' for one that holds nothing.
-  #|sub domain { my $out = must('defaults', 'export', $_[0], '-'); $out =~ m{<dict/>\s*</plist>} ? '' : $out }
+  #|sub domain { my $out = defaults('export', $_[0], '-'); $out =~ m{<dict/>\s*</plist>} ? '' : $out }
   #|sub digest { length($_[0]) ? Digest::SHA::sha256_hex($_[0]) : '' }
   #|sub movable {
   #|  my $at = at(shift);
@@ -207,6 +214,7 @@ let hand_actions : String =
   #|  my $want = $json->decode($_[0]);
   #|  utf8::encode($_) for @{ $want->{app} }, @{ $want->{paths} };
   #|  $_ = movable($_) for @{ $want->{paths} };
+  #|  own_plist($_) for @{ $want->{domains} };
   #|  $want->{away} = directory(at($want->{away})) if length $want->{away};
   #|  $want->{key} = digest(join "\0", $home, (stat $home)[1], $_[0]);
   #|  $want
@@ -277,7 +285,7 @@ let hand_actions : String =
   #|  for my $name (@{ $want->{domains} }) {
   #|    my $copy = held("$kept/copy/$name.plist");
   #|    domain($name) eq $copy or die "the defaults `$name` changed\n"; next if $copy eq '';
-  #|    hold("$kept/moved.$name", ''); must('defaults', 'delete', $name);
+  #|    hold("$kept/moved.$name", ''); defaults('delete', $name);
   #|    domain($name) eq '' or die "the defaults `$name` are still there\n";
   #|  }
   #|  closed($app);
@@ -329,8 +337,8 @@ let hand_actions : String =
   #|      my $to = $beside->("$name.plist"); hold($to, $now);
   #|      held($to) eq $now && domain($name) eq $now or die "the defaults `$name` changed while being saved\n";
   #|    }
-  #|    if ($old eq '') { must('defaults', 'delete', $name) }
-  #|    else { must('defaults', 'import', $name, "$kept/copy/$name.plist") }
+  #|    if ($old eq '') { defaults('delete', $name) }
+  #|    else { defaults('import', $name, "$kept/copy/$name.plist") }
   #|    digest(domain($name)) eq $old or die "the defaults `$name` are not as they were\n";
   #|    unlink "$kept/moved.$name";
   #|  }
