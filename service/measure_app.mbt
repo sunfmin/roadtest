@@ -292,6 +292,22 @@ fn Sampler::miss(self : Sampler, why : String) -> Unit {
 }
 
 ///|
+/// Keep the last seconds for putting the launch back. Only the reads
+/// are timed out here, never the change or its undo.
+async fn Sampler::sample_in_time(
+  self : Sampler,
+  start : Int64,
+  ms : Int32,
+) -> Unit {
+  let elapsed = since_ms(start)
+  if elapsed < 0 ||
+    elapsed > 57000 - ms ||
+    @async.with_timeout_opt(57000 - elapsed, () => self.sample(ms)) is None {
+    self.miss("there was too little time left in the minute for this window")
+  }
+}
+
+///|
 /// Only a device on which closing the app is allowed can lend us a
 /// fresh launch. An app already open is measured as it stands.
 async fn Sampler::measure(
@@ -344,10 +360,10 @@ async fn Sampler::measure(
           self.first_window(opened),
           "the first window could not be seen within five seconds",
         )
-        self.sample(ms)
+        self.sample_in_time(start, ms)
       })
     } else {
-      self.sample(ms)
+      self.sample_in_time(start, ms)
     }
   }
 }

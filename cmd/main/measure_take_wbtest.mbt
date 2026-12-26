@@ -74,23 +74,24 @@ let readings_script : String =
   #|#!/bin/sh
   #|set -eu
   #|cd "$HOME"
-  #|case "$(basename "$0")" in
+  #|case "${0##*/}" in
   #|  pgrep) test -f running || exit 1; printf '9999991\n9999992\n' ;;
   #|  ps) test "$5" = pid=,time=,rss=,comm=
-  #|      i=$(cat tick); echo $((i+1)) > tick
+  #|      read -r i <tick || test -n "$i"; echo $((i+1)) > tick
   #|      echo "9999991 0:$i.00 80 $HOME/Applications/Fixture.app/Contents/MacOS/Main"
   #|      echo "9999992 0:00.10 20 $HOME/Applications/Fixture.app/Contents/Helpers/Worker" ;;
-  #|  open) test "$1" = -g; test ! -e running; touch running; echo open >> changes ;;
+  #|  open) test "$1" = -g; test ! -e running; : >running; echo open >> changes ;;
   #|  kill) test "$*" = "-TERM 9999991 9999992"; mv running closed; echo close >> changes ;;
-  #|  cua-driver) cat >/dev/null
+  #|  cua-driver) read -r args || test -n "$args"
   #|      case "$2" in
   #|        list_windows) echo '{"windows":[{"is_on_screen":true,"layer":0,"window_id":12}]}' ;;
   #|        end_session) echo '{}' ;;
   #|        *) exit 1 ;;
   #|      esac ;;
-  #|  fixture-status) i=$(cat count); echo $((i+1)) > count
+  #|  fixture-status) read -r i <count || test -n "$i"; echo $((i+1)) > count
+  #|      read -r base <base || test -n "$base"
   #|      frames=$((100*i)); if test -f no-counter; then frames=null; fi
-  #|      echo "{\"links\":[{\"frames\":$frames,\"lag\":$(($(cat base)+i/2))}],\"other\":\"private-status\"}" ;;
+  #|      echo "{\"links\":[{\"frames\":$frames,\"lag\":$((base+i/2))}],\"other\":\"private-status\"}" ;;
   #|  route) test "$4" = 203.0.113.9; echo 'interface: en7' ;;
   #|  networksetup) printf 'Hardware Port: Wi-Fi\nDevice: en7\n' ;;
   #|  ping) test "$*" = "-n -c 20 -i 0.2 203.0.113.9"
@@ -547,5 +548,61 @@ async test "a figure missing this time is not comparable in the verdict as in me
       .any(r => r is { "reason": String("figures_not_comparable"), .. }),
       msg=shown.stringify(),
     )
+  })
+}
+
+///|
+async test "measure never opens a closed app on an own or connect device" {
+  for tier in ["own", "connect"] {
+    measuring(running=false, tier~, async fn(m) {
+      m.start("1.0")
+      let take = m.take(1)
+      guard take
+        is {
+          "figures": Object(values),
+          "without": { "launch": String(why), .. },
+          "windows": [],
+          ..
+        } else {
+        fail(take.stringify())
+      }
+      assert_true(values.is_empty() && why.contains("tier"))
+      assert_false(@fs.exists("\{m.root}/near/changes"))
+      let comparison = m.ask(["measure", "compare"])
+      assert_true(
+        comparison
+        is {
+          "comparisons": {
+            "lag": {
+              "comparison": String("not_comparable"),
+              "under_floor": Null,
+              "floor": { "at_most": 15, .. },
+              ..
+            },
+            ..
+          },
+          ..
+        },
+        msg=comparison.stringify(),
+      )
+    })
+  }
+}
+
+///|
+async test "measure needs the open run and refuses an unbounded take before reading the app" {
+  measuring(async fn(m) {
+    m.ask(["measure", "take"], refused="no_run") |> ignore
+    m.start("1.0")
+    m.ask(["measure", "compare"], refused="not_there") |> ignore
+    for pair in [("0", "1"), ("1", "21"), ("10", "5"), ("2147483647", "2")] {
+      m.ask(
+        ["measure", "take", "--seconds", pair.0, "--repeat", pair.1],
+        refused="usage",
+      )
+      |> ignore
+    }
+    assert_eq(@fs.read_text("\{m.root}/near/tick"), "0")
+    assert_eq(@fs.read_text("\{m.root}/near/count"), "0")
   })
 }
