@@ -62,6 +62,9 @@ pub fn Limit::pause(
 pub(all) enum Act {
   /// `press NAME`
   Press(String)
+  /// `press-first NAME NAME…`: the first of them that is there, for a control
+  /// whose name depends on what the app was left in.
+  PressFirst(FixedArray[String])
   /// `pick NAME CHOICE`: one choice of a list.
   Pick(String, String)
   /// `set NAME VALUE`: a field or a slider, whatever it held before.
@@ -157,6 +160,23 @@ pub fn needs_status(steps : FixedArray[Step]) -> Bool {
   steps
   .iter()
   .any(step => step.expects.iter().any(expect => expect.check is Status(_, _)))
+}
+
+///|
+/// What the flow does and checks, without its comments and line numbers: two
+/// flows of one such text are the same flow.
+pub fn essence(steps : FixedArray[Step]) -> String {
+  let out = StringBuilder()
+  for step in steps {
+    out.write_string(step.text)
+    out.write_char('\n')
+    if !(step.act is Wait) {
+      for expect in step.expects {
+        out.write_string("  \{expect.text}\n")
+      }
+    }
+  }
+  out.to_string()
 }
 
 ///|

@@ -52,7 +52,7 @@ async test "a flow with an act and no expected result is refused before it is pl
     let mac = a_mac(root, "a", store)
     let dir = a_project(root, mac, "press connect\npush x\nthen see y\n")
     let refused : Json = {
-      "error": "connect:1: `press connect` names nothing that must then be true: add a line `then …`; connect:2: `push` is no act: press, pick, set, type, type-secret, key, menu, status-item or wait-until",
+      "error": "connect:1: `press connect` names nothing that must then be true: add a line `then …`; connect:2: `push` is no act: press, press-first, pick, set, type, type-secret, key, menu, status-item or wait-until",
     }
     for verb in [@core.FlowVerb::Play, Check] {
       guard answered(() => {
@@ -191,5 +191,114 @@ async test "evidence is taken by hand of the devices named, and of no other" {
     assert_true(
       take("stranger", None).stringify().contains("\"unknown_device\""),
     )
+  })
+}
+
+///|
+/// The answer of playing the flow `connect` of the project `dir`.
+async fn Bench::plays(self : Bench, dir : String) -> @core.Answer {
+  answer_flow(self.world, Play, name=Some("connect"), project=Some(dir))
+}
+
+///|
+async test "a flow that failed and one that is untested each exit with a code of their own, the steps in the answer" {
+  on_benches((root, store) => {
+    let mac = a_mac(root, "a", store, rules=[
+      { "tool": "click", "on": "connect", "patch": [{ "show": "Up" }] },
+    ])
+    let dir = a_project(root, mac, "press connect\n  then see Up\n")
+    let code : async (String) -> (Int32, String?, Int32) = text => {
+      @fs.write_text(
+        "\{dir}/\{flows_path}/connect.flow",
+        text,
+        create_mode=CreateOrTruncate,
+      )
+      let answer = mac.plays(dir)
+      guard ToJson::to_json(answer)
+        is Object({ "steps": Array(steps), "faults"? : faults, .. }) else {
+        fail("no steps")
+      }
+      let fault = match faults {
+        Some(Array([Object({ "code": String(code), .. })])) => Some(code)
+        _ => None
+      }
+      (answer.exit_code().get(), fault, steps.length())
+    }
+    assert_eq(code("press connect\n  then see Up\n"), (0, None, 1))
+    assert_eq(
+      code("press connect\n  then see Down within 1ms\nkey a\n  then see x\n"),
+      (26, Some("flow_failed"), 2),
+    )
+    assert_eq(
+      code("press connect\n  then far see Up\n"),
+      (27, Some("flow_untested"), 1),
+    )
+    // `record` too, though it kept what passed.
+    let recorded = mac.world.record_flow(
+      "new",
+      Some(dir),
+      "press connect\n  then see Up\npress connect\n  then see Down within 1ms\n",
+    )
+    assert_eq(recorded.exit_code().get(), 26)
+    guard ToJson::to_json(recorded) is Object({ "kept": kept, .. }) else {
+      fail("nothing kept")
+    }
+    assert_eq(kept, 1)
+  })
+}
+
+///|
+async test "a flow that passed before speaks for the app when it fails, and a changed one does not" {
+  on_benches((root, store) => {
+    let mac = a_mac(root, "a", store, rules=[
+      // It answers the first two plays, and then no more.
+      {
+        "tool": "click",
+        "on": "connect",
+        "times": 2,
+        "patch": [{ "show": "Up" }],
+      },
+      { "tool": "click", "on": "quality", "patch": [{ "hide": "Up" }] },
+    ])
+    let flow = "press quality\n  then gone Up\npress connect\n  then see Up within 200ms\n"
+    let dir = a_project(root, mac, flow)
+    let likelier : async () -> Json? = () => {
+      guard ToJson::to_json(mac.plays(dir))
+        is Object({ "steps": Array([_, Object(step)]), .. }) else {
+        fail("no steps")
+      }
+      step.get("likelier")
+    }
+    assert_eq(likelier(), None)
+    assert_eq(likelier(), None)
+    // Once for one build, however often it passes.
+    let rows = store.read(tx => tx.query("SELECT flow FROM flows_passed", []))
+    assert_eq(rows.length(), 1)
+    assert_eq(likelier(), Some("app"))
+    @fs.write_text(
+      "\{dir}/\{flows_path}/connect.flow",
+      flow.replace(old="see Up", new="see Down"),
+      create_mode=CreateOrTruncate,
+    )
+    assert_eq(likelier(), Some("script"))
+  })
+}
+
+///|
+async test "record adds to a flow that is there and changes nothing of it, also where its last line has no end" {
+  on_benches((root, store) => {
+    let mac = a_mac(root, "a", store, rules=[
+      { "tool": "click", "on": "connect", "patch": [{ "show": "Up" }] },
+    ])
+    let first = "press connect\n  then see Up"
+    let dir = a_project(root, mac, first)
+    mac.world.record_flow("connect", Some(dir), "wait-until see connect\n")
+    |> ignore
+    assert_eq(
+      @fs.read_text("\{dir}/\{flows_path}/connect.flow"),
+      first + "\nwait-until see connect\n",
+    )
+    // The steps that are there were not played again.
+    assert_eq(mac.count("click"), 0)
   })
 }

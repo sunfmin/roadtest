@@ -11,6 +11,13 @@ pub fn Answer::words(self : Answer) -> String {
     Undone(done~, left~) if done.length() == 0 && left.length() == 0 =>
       "nothing to put back"
     Unsolved(unsolved="[]", ..) => "no finding is unsolved"
+    DryRun(would~) => {
+      let would : Json = { "would": parsed(would) }
+      "Nothing was written or changed: a dry run. Without `--dry-run` it would answer this:\n\{@help.words(would)}"
+    }
+    FlowPlayed(played~, fault=Some(fault)) =>
+      "error: \{fault.message}\nfix: \{fault.fix}\n" +
+      @help.words(parsed(played))
     _ => @help.words(ToJson::to_json(self))
   }
 }

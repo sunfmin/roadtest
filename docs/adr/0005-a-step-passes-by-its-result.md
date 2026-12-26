@@ -7,4 +7,4 @@ So a step that acts names what must then be true, and is played until that is re
 - Not found, found twice, disabled, and covered by an unanswered dialog are failures, each with its own name.
 - A flow with an act and no expected result is refused before it is played.
 - On a failure the evidence is taken at once, a series and not one picture, since one picture misled more than once.
-- A failure says first whether the script or the app is the likelier cause.
+- A failure says first whether the script or the app is the likelier cause. It is the script until something speaks for the app: the same flow passed before, or the status and the window contradict each other. Where nothing speaks for either it says so, since a wrong cause was believed.

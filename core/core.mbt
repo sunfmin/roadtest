@@ -62,6 +62,10 @@ pub(all) enum Refusal {
   BadPackage
   /// Another build than the run is of is on its device, or in the package.
   OtherBuild
+  /// A flow was played, and a step of it failed. Its answer has the steps.
+  FlowFailed
+  /// A flow was played to a step that could not be tried.
+  FlowUntested
 }
 
 ///|
@@ -91,6 +95,8 @@ pub fn Refusal::all() -> Array[Refusal] {
     FindingStays,
     BadPackage,
     OtherBuild,
+    FlowFailed,
+    FlowUntested,
   ]
 }
 
@@ -120,6 +126,8 @@ pub impl @help.Table for Refusal with fn code(self) {
     FindingStays => "finding_stays"
     BadPackage => "bad_package"
     OtherBuild => "other_build"
+    FlowFailed => "flow_failed"
+    FlowUntested => "flow_untested"
   }
 }
 
@@ -168,6 +176,10 @@ pub impl @help.Table for Refusal with fn help(self) {
       "The package cannot be read, or its app is not the project's by its bundle identifier or its signature: the device was not touched."
     OtherBuild =>
       "The run is of one build, and this is another: the message names both, the fix says how to go on."
+    FlowFailed =>
+      "`flow play` or `flow record` played the flow, and a step of it failed. No refusal: the answer has every step beside `error` and `faults`."
+    FlowUntested =>
+      "The same, where no step failed and one could not be tried: nothing is known of the app by it."
   }
 }
 
@@ -195,6 +207,9 @@ pub(all) enum Answer {
   Changes(changes~ : FixedArray[String], cursor~ : String)
   /// `db export`'s answer: the whole store, its JSON as text.
   Exported(store~ : String)
+  /// What a command given `--dry-run` answers, whichever it is: `would` is
+  /// its answer had it been done, one JSON object as text. Nothing was.
+  DryRun(would~ : String)
   /// A refusal, naming every fault at once.
   Refused(error~ : String, faults~ : FixedArray[Fault])
   /// `device add` and `remove`: the device, whether the store changed, and
@@ -217,8 +232,9 @@ pub(all) enum Answer {
   Project(dir~ : String, app~ : String)
   /// `flow check`: each flow with its number of steps, JSON as text.
   FlowsChecked(flows~ : String)
-  /// `flow play` and `record`: what became of each step, JSON as text.
-  FlowPlayed(played~ : String)
+  /// `flow play` and `record`: what became of each step, JSON as text, and
+  /// why the flow did not pass, when it did not.
+  FlowPlayed(played~ : String, fault~ : Fault?)
   /// `evidence take`: what was taken of each device, JSON as text.
   EvidenceTaken(evidence~ : String)
   /// `measure take`: the run's figures and its bare line, JSON as text.
@@ -308,6 +324,8 @@ pub fn Refusal::exit_code(
     FindingStays => ExitCode::new(23)
     BadPackage => ExitCode::new(24)
     OtherBuild => ExitCode::new(25)
+    FlowFailed => ExitCode::new(26)
+    FlowUntested => ExitCode::new(27)
   }
 }
 
@@ -356,6 +374,7 @@ pub fn Answer::exit_code(
       } else {
         ExitCode::new(1)
       }
+    FlowPlayed(fault=Some(fault), ..) => fault.code.exit_code()
     _ => ExitCode::new(0)
   }
 }

@@ -25,13 +25,14 @@ pub(all) enum Answer {
   Doctor(findings~ : FixedArray[Lack])
   Changes(changes~ : FixedArray[String], cursor~ : String)
   Exported(store~ : String)
+  DryRun(would~ : String)
   Refused(error~ : String, faults~ : FixedArray[Fault])
   DeviceSet(device~ : @device.Device, changed~ : Bool, undo~ : FixedArray[String])
   Devices(devices~ : FixedArray[@device.Device], cursor~ : String)
   DeviceChecked(name~ : String, answers~ : Bool, system~ : String?, why~ : String?)
   Project(dir~ : String, app~ : String)
   FlowsChecked(flows~ : String)
-  FlowPlayed(played~ : String)
+  FlowPlayed(played~ : String, fault~ : Fault?)
   EvidenceTaken(evidence~ : String)
   Measured(measured~ : String)
   Compared(compared~ : String)
@@ -156,6 +157,8 @@ pub(all) enum Refusal {
   FindingStays
   BadPackage
   OtherBuild
+  FlowFailed
+  FlowUntested
 }
 pub fn Refusal::all() -> Array[Self]
 pub fn Refusal::exit_code(Self) -> ExitCode

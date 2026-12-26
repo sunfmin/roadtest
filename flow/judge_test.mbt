@@ -251,9 +251,10 @@ test "a field of the status is read by its path, a list's by its index" {
   let missing = @flow.Check::Status("links.1.state", "up").judge(screen, status)
   assert_eq(missing, {
     so: false,
-    seen: "the status has no `links.1.state`",
+    seen: "the status has no `links.1.state`; nearest: \"links.0.state\", \"links.0.on\", \"links.0.fps\"",
     there: false,
     greyed: false,
+    close: false,
   })
 }
 
@@ -283,17 +284,184 @@ test "a failure says whether the script or the app is the likelier cause" {
     failure: NotSo,
     first: false,
     there: true,
+    close: false,
     moved: true,
     late: false,
+    passed: None,
+    contradicts: false,
   }
-  assert_eq(known.cause().0, App)
-  assert_eq({ ..known, moved: false, }.cause().0, Script)
-  assert_eq({ ..known, there: false, }.cause().0, Script)
-  assert_eq({ ..known, there: false, late: true, }.cause().0, App)
-  assert_eq({ ..known, failure: Disabled, }.cause().0, App)
-  assert_eq({ ..known, failure: Disabled, first: true, }.cause().0, Script)
-  assert_eq({ ..known, failure: NotFound, }.cause().0, Script)
-  assert_eq({ ..known, failure: NotRunning, }.cause().0, App)
+  assert_eq(known.cause().0, Script)
+  assert_eq({ ..known, passed: Some("on 1.2"), }.cause().0, App)
+  assert_eq({ ..known, contradicts: true, }.cause().0, App)
+}
+
+///|
+test "the app is never named as the likelier cause until something speaks for it" {
+  let all : Array[@flow.Failure] = [
+    NotFound,
+    FoundTwice,
+    Disabled,
+    Covered,
+    NotSecure,
+    Refused,
+    NotSo,
+    NotRunning,
+    NoStatus,
+    OutOfReach,
+  ]
+  for failure in all {
+    for bits in 0..<32 {
+      let on = bit => bits / bit % 2 == 1
+      let known : @flow.Known = {
+        failure,
+        first: on(1),
+        there: on(2),
+        close: on(4),
+        moved: on(8),
+        late: on(16),
+        passed: None,
+        contradicts: false,
+      }
+      assert_true(known.cause().0 != App, msg=failure.code())
+      // What only the driver, the status command or the first step tells is
+      // not the app's fault for having passed before.
+      let passed = { ..known, passed: Some("on 1.2"), }.cause().0
+      let spoken = !known.first &&
+        !(failure is (NoStatus | NotSecure | OutOfReach | Refused))
+      assert_eq(passed == App, spoken, msg=failure.code())
+    }
+  }
+}
+
+///|
+test "nothing speaks for either where the driver failed, the app ended or the result came late" {
+  let known : @flow.Known = {
+    failure: NotSo,
+    first: false,
+    there: true,
+    close: false,
+    moved: true,
+    late: true,
+    passed: None,
+    contradicts: false,
+  }
+  assert_eq(known.cause().0, Unknown)
+  for failure in [@flow.Failure::Refused, OutOfReach, NotRunning] {
+    assert_eq({ ..known, failure, }.cause().0, Unknown, msg=failure.code())
+  }
+}
+
+///|
+test "the status and the window contradict each other only on one and the same thing" {
+  let status = @flow.Check::Status("link.state", "connected")
+  assert_true(status.same_of_other(See("Connected")))
+  assert_true(@flow.Check::Value("state", "Connected").same_of_other(status))
+  assert_false(status.same_of_other(See("Not connected")))
+  assert_false(status.same_of_other(Status("link.other", "connected")))
+  assert_false(@flow.Check::See("Up").same_of_other(Value("state", "Up")))
+  assert_false(status.same_of_other(Gone("connected")))
+}
+
+///|
+/// A calculator that writes its value into an identifier, and the same with
+/// spaces as the text its window shows.
+fn calculator() -> @flow.Screen {
+  let raw = "Display;value:7+"
+  @flow.Screen::read([
+    window(
+      [
+        element(1, "AXScrollArea", raw, parent=0, id=raw),
+        element(2, "AXButton", "All Clear", parent=0, id="AllClear"),
+        element(3, "AXButton", "Seven", parent=0, id="Seven"),
+        element(4, "AXButton", "Mode", parent=0, id="Mode: basic; units: false"),
+      ],
+      texts=[
+        {
+          "role": "AXStaticText",
+          "label": "Edit field",
+          "value": "7 +",
+          "parent_index": 0,
+        },
+      ],
+    ),
+  ])
+}
+
+///|
+test "a value in a control's identifier is read as that control's value, and as no text of the window" {
+  let screen = calculator()
+  assert_true(so(screen, Value("Display", "7+")))
+  assert_false(so(screen, Value("Display", "7")))
+  assert_false(so(screen, Value("Display", "7 +")))
+  // The window shows it with spaces: `see` is of what is shown.
+  assert_false(so(screen, See("7+")))
+  assert_true(so(screen, See("7 +")))
+  // `gone` is never so of a value that is still held.
+  assert_false(so(screen, Gone("7+")))
+  assert_true(screen.control_names().contains("Display"))
+  // An identifier of other fields is one name, whole.
+  assert_true(so(screen, Usable("Mode: basic; units: false")))
+}
+
+///|
+test "a failed check always says what is nearest to what it wanted" {
+  let screen = calculator()
+  let seen = (check : @flow.Check) => {
+    check.judge(screen, Read("{\"link\": {\"state\": \"up\"}}")).seen
+  }
+  assert_eq(
+    seen(See("7+")),
+    "no text is \"7+\"; nearest: \"7 +\", \"Display;value:7+\", \"Main\"; no text shows it, but the control \"Display\" holds it: `value \"Display\" \"7+\"`",
+  )
+  for
+    check in [
+      @flow.Check::See("Quite another"),
+      Value("Clear", "x"),
+      Usable("Clear"),
+      Unusable("Clear"),
+      Status("link.stat", "up"),
+    ] {
+    assert_true(seen(check).contains("nearest: \""), msg=seen(check))
+  }
+  assert_true(seen(Usable("Clear")).contains("nearest: \"AllClear\""))
+  assert_eq(
+    @flow.Check::See("x").judge(@flow.Screen::read([]), Unread("")).seen,
+    "no text is \"x\"; the windows show no text",
+  )
+}
+
+///|
+test "a control with no value to read is never an empty one" {
+  let screen = @flow.Screen::read([
+    window([
+      element(1, "AXButton", "Go", parent=0),
+      element(2, "AXTextField", "Name", parent=0),
+    ]),
+  ])
+  assert_false(so(screen, Value("Go", "")))
+  assert_true(so(screen, Value("Name", "")))
+}
+
+///|
+test "press-first takes the first name that is there, and never passes over one it cannot use" {
+  let screen = @flow.Screen::read([
+    window([
+      element(1, "AXButton", "Clear", parent=0, enabled=false),
+      element(2, "AXButton", "All Clear", parent=0, id="AllClear"),
+      element(3, "AXButton", "Twin", parent=0),
+      element(4, "AXButton", "Twin", parent=0),
+    ]),
+  ])
+  let first = (names : FixedArray[String]) => {
+    match screen.first(names, ToPress) {
+      One(control) => control.token
+      NotOne(failure, _) => failure.code()
+    }
+  }
+  assert_eq(first(["Nowhere", "AllClear", "Twin"]), "s0000002a:2")
+  assert_eq(first(["Clear", "AllClear"]), "disabled")
+  assert_eq(first(["Twin", "AllClear"]), "found_twice")
+  assert_eq(first(["Nowhere", "Neither"]), "not_found")
 }
 
 ///|
@@ -317,9 +485,10 @@ test "a text that never comes is not blamed on the flow alone" {
   )
   assert_eq(seen, {
     so: false,
-    seen: "no text is \"Up\"",
+    seen: "no text is \"Up\"; nearest: \"Main\"",
     there: true,
     greyed: false,
+    close: false,
   })
 }
 

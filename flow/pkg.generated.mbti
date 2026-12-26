@@ -6,6 +6,8 @@ import {
 }
 
 // Values
+pub fn essence(FixedArray[Step]) -> String
+
 pub let example : String
 
 pub fn kept(FixedArray[Step], FixedArray[Bool]) -> String
@@ -26,6 +28,7 @@ pub let usual : Int32
 #derive(Eq, @debug.Debug)
 pub(all) enum Act {
   Press(String)
+  PressFirst(FixedArray[String])
   Pick(String, String)
   Set(String, String)
   Type(String, String)
@@ -40,6 +43,7 @@ pub(all) enum Act {
 pub(all) enum Cause {
   Script
   App
+  Unknown
 }
 pub fn Cause::code(Self) -> String
 
@@ -53,6 +57,7 @@ pub(all) enum Check {
   Status(String, String)
 }
 pub fn Check::judge(Self, Screen, Status) -> Seen
+pub fn Check::same_of_other(Self, Self) -> Bool
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Control {
@@ -62,6 +67,7 @@ pub(all) struct Control {
   id : String
   names : FixedArray[String]
   value : String?
+  held : Bool
   enabled : Bool
   presses : Bool
   secure : Bool
@@ -125,8 +131,11 @@ pub(all) struct Known {
   failure : Failure
   first : Bool
   there : Bool
+  close : Bool
   moved : Bool
   late : Bool
+  passed : String?
+  contradicts : Bool
 }
 pub fn Known::cause(Self) -> (Cause, String)
 
@@ -171,6 +180,7 @@ pub(all) struct Screen {
 pub fn Screen::control_names(Self) -> Array[String]
 pub fn Screen::differs(Self, Self) -> Bool
 pub fn Screen::find(Self, String, Need) -> Found
+pub fn Screen::first(Self, FixedArray[String], Need) -> Found
 pub fn Screen::is_open(Self, Entry) -> Bool
 pub fn Screen::item(Self, Entry, String) -> FoundEntry
 pub fn Screen::may_be_pictured(Self) -> Bool
@@ -184,6 +194,7 @@ pub(all) struct Seen {
   seen : String
   there : Bool
   greyed : Bool
+  close : Bool
 }
 
 pub(all) enum Status {

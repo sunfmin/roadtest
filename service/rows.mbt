@@ -797,6 +797,62 @@ fn add_evidence(
 }
 
 ///|
+/// The build the very flow `steps` last passed on, `None` when it never did.
+fn flow_passed(
+  tx : @db.Tx,
+  app~ : String,
+  flow~ : String,
+  steps~ : String,
+) -> @run.Seen? raise {
+  let rows = tx.query(
+    "SELECT build FROM flows_passed WHERE app = ? AND flow = ? AND steps = ? ORDER BY id DESC LIMIT 1",
+    [Text(app), Text(flow), Text(steps)],
+  )
+  match rows {
+    [row, ..] => Some(@run.Seen::read(@json.parse(row.text_by("build"))))
+    _ => None
+  }
+}
+
+///|
+/// Keeps that the flow passed on `build`, once for each build.
+fn add_flow_passed(
+  tx : @db.Tx,
+  app~ : String,
+  flow~ : String,
+  steps~ : String,
+  build~ : @run.Seen,
+) -> Unit raise {
+  let build = ToJson::to_json(build)
+  let there = tx.query(
+    "SELECT id FROM flows_passed WHERE app = ? AND flow = ? AND steps = ? AND build = ?",
+    [Text(app), Text(flow), Text(steps), Text(build.stringify())],
+  )
+  if !there.is_empty() {
+    return
+  }
+  let at = now(tx)
+  tx.execute(
+    "INSERT INTO flows_passed (app, flow, steps, build, at) VALUES (?, ?, ?, ?, ?)",
+    [Text(app), Text(flow), Text(steps), Text(build.stringify()), Text(at)],
+  )
+  let id = inserted(tx)
+  tx.change(
+    kind="flow_passed",
+    id=id.to_string(),
+    from=None,
+    to=Some({
+      "id": Json(id),
+      "app": Json(app),
+      "flow": Json(flow),
+      "steps": Json(steps),
+      "build": build,
+      "at": Json(at),
+    }),
+  )
+}
+
+///|
 /// Forgets evidence whose files are deleted.
 fn remove_evidence(tx : @db.Tx, row : EvidenceRow) -> Unit raise {
   tx.execute("DELETE FROM evidence WHERE id = ?", [Int(row.id)])

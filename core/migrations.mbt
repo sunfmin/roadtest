@@ -27,4 +27,8 @@ pub let migrations : Array[String] = [
   // what its device held as it ended, and what was there as each thing was
   // recorded. Null for what is from before this was kept.
    "ALTER TABLE runs ADD COLUMN build TEXT; ALTER TABLE runs ADD COLUMN far_build TEXT; ALTER TABLE runs ADD COLUMN end_build TEXT; ALTER TABLE results ADD COLUMN build TEXT; ALTER TABLE results ADD COLUMN far_build TEXT; ALTER TABLE figures ADD COLUMN build TEXT; ALTER TABLE figures ADD COLUMN far_build TEXT; ALTER TABLE evidence ADD COLUMN build TEXT",
+  // A flow that passed whole, once for each build: `steps` is what it does
+  // and checks, so that a changed one is another. A later failure of the same
+  // speaks for the app.
+   "CREATE TABLE flows_passed (id INTEGER PRIMARY KEY AUTOINCREMENT, app TEXT NOT NULL, flow TEXT NOT NULL, steps TEXT NOT NULL, build TEXT NOT NULL, at TEXT NOT NULL)",
 ]

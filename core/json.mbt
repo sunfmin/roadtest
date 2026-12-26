@@ -66,6 +66,8 @@ pub impl ToJson for Answer with fn to_json(self) {
         "cursor": ToJson::to_json(cursor),
       }
     Exported(store~) => parsed(store)
+    DryRun(would~) =>
+      { "dry_run": true, "written": false, "would": parsed(would) }
     DeviceSet(device~, changed~, undo~) => {
       let object : Map[String, Json] = {
         "device": ToJson::to_json(device),
@@ -88,7 +90,20 @@ pub impl ToJson for Answer with fn to_json(self) {
     Project(dir~, app~) =>
       { "project": ToJson::to_json(dir), "app": parsed(app) }
     FlowsChecked(flows~) => { "flows": parsed(flows) }
-    FlowPlayed(played~) => parsed(played)
+    FlowPlayed(played~, fault=None) => parsed(played)
+    // The refusal's shape first, then what a refusal has not: the steps.
+    FlowPlayed(played~, fault=Some(fault)) => {
+      let object : Map[String, Json] = {
+        "error": ToJson::to_json(fault.message),
+        "faults": [ToJson::to_json(fault)],
+      }
+      if parsed(played) is Object(played) {
+        for key, value in played {
+          object[key] = value
+        }
+      }
+      Json::object(object)
+    }
     EvidenceTaken(evidence~) => { "evidence": parsed(evidence) }
     Measured(measured~) => parsed(measured)
     Compared(compared~) => parsed(compared)
@@ -135,7 +150,9 @@ pub impl @json.FromJson for Answer with fn from_json(json, path) {
   guard json is Object(object) else {
     raise path.error("an answer is an object")
   }
-  if object.get("findings") is Some(findings) {
+  if object.get("dry_run") is Some(True) && object.get("would") is Some(would) {
+    DryRun(would=would.stringify())
+  } else if object.get("findings") is Some(findings) {
     Doctor(findings=@json.from_json(findings, path~))
   } else if object.get("changes") is Some(Array(changes)) &&
     object.get("cursor") is Some(String(cursor)) {
@@ -145,6 +162,17 @@ pub impl @json.FromJson for Answer with fn from_json(json, path) {
     )
   } else if object.get("version") is Some(_) && object.get("tables") is Some(_) {
     Exported(store=json.stringify())
+  } else if object.contains("flow") && object.contains("steps") {
+    let played = object.copy()
+    played.remove("error")
+    played.remove("faults")
+    FlowPlayed(
+      played=Json::object(played).stringify(),
+      fault=match object.get("faults") {
+        Some(Array([fault, ..])) => Some(@json.from_json(fault, path~))
+        _ => None
+      },
+    )
   } else if object.get("error") is Some(String(error)) &&
     object.get("faults") is Some(faults) {
     Refused(error~, faults=@json.from_json(faults, path~))
@@ -174,8 +202,6 @@ pub impl @json.FromJson for Answer with fn from_json(json, path) {
     Project(dir~, app=app.stringify())
   } else if object.get("flows") is Some(flows) {
     FlowsChecked(flows=flows.stringify())
-  } else if object.get("flow") is Some(_) && object.get("steps") is Some(_) {
-    FlowPlayed(played=json.stringify())
   } else if object.get("evidence") is Some(evidence) {
     EvidenceTaken(evidence=evidence.stringify())
   } else if object.contains("comparisons") && object.contains("against") {

@@ -143,8 +143,80 @@ async fn World::play_flow(
 ) -> @core.Answer {
   let (dir, app) = self.project(project)
   let steps = steps_in(name, flow_text(dir, name))
-  let (_, json) = self.play_on_run(name, steps, app)
-  FlowPlayed(played=Json(json).stringify())
+  let essence = @flow.essence(steps)
+  let passed = self.store
+    .read(tx => flow_passed(tx, app=app.bundle_id, flow=name, steps=essence))
+    .map(on_build)
+  let (played, json, build) = self.play_on_run(name, steps, app, passed?)
+  if played.iter().all(one => one.came is Passed) {
+    self.store.write(dry_run=false, tx => {
+      add_flow_passed(tx, app=app.bundle_id, flow=name, steps=essence, build~)
+    })
+    |> ignore
+  }
+  FlowPlayed(
+    played=Json(json).stringify(),
+    fault=short_of_passing(name, played),
+  )
+}
+
+///|
+/// A side of a flow on `device`.
+fn World::side(
+  self : World,
+  device : @device.Device,
+  app : @project.App,
+) -> Side {
+  {
+    device,
+    cua: self.cua(device),
+    app,
+    quiet,
+    patience,
+    waited: 0,
+    fronted: false,
+  }
+}
+
+///|
+/// The build a flow passed on, in words.
+fn on_build(seen : @run.Seen) -> String {
+  match seen {
+    There({ version, number: Some(number), .. }) => "on \{version} (\{number})"
+    There({ version, .. }) => "on \{version}"
+    Absent | Unread(_) => "on a build that could not be read"
+  }
+}
+
+///|
+/// Why a played flow is not passed, `None` when it is: its answer keeps the
+/// steps, and its exit code is this fault's.
+fn short_of_passing(name : String, played : Array[Played]) -> @core.Fault? {
+  for one in played {
+    match one.came {
+      Failed(failure, seen) =>
+        return Some({
+          code: FlowFailed,
+          message: "the flow `\{name}` failed at line \{one.line}, \{failure.code()}: \{seen}",
+          fix: match one.cause {
+            Some((App, why)) =>
+              "likelier the app: \{why}. See it once more by hand, then `\{@core.binary} finding --help`"
+            Some((Script, why)) =>
+              "likelier the script: \{why}. `\{@core.binary} help doubt` has the usual mistakes"
+            _ =>
+              "nothing speaks yet for the script or for the app: look at the pictures of `evidence`, then `\{@core.binary} help doubt`"
+          },
+        })
+      Untested(why) =>
+        return Some({
+          code: FlowUntested,
+          message: "the flow `\{name}` is untested from line \{one.line}: \{why}",
+          fix: "take away what is in the way, then play it again: an untested step has not passed",
+        })
+      Passed | NotPlayed => ()
+    }
+  }
+  None
 }
 
 ///|
@@ -160,16 +232,28 @@ async fn World::record_flow(
   let (dir, app) = self.project(project)
   let file = flow_file(dir, name)
   let steps = steps_in("stdin", text)
-  let (played, json) = self.play_on_run(name, steps, app)
+  let (played, json, _) = self.play_on_run(name, steps, app)
   let passed = played.map(played => played.came is Passed)
   let kept = @flow.kept(steps, FixedArray::from_array(passed))
   if kept != "" {
     @fs.mkdir("\{dir}/\{flows_path}", recursive=true, allow_existing=true)
+    // The last line of a file written by hand may have no end.
+    let kept = if @fs.exists(file) &&
+      @fs.read_text(file) is there &&
+      there != "" &&
+      !there.has_suffix("\n") {
+      "\n" + kept
+    } else {
+      kept
+    }
     @fs.write_text(file, kept, append=true, create_mode=OpenOrCreate)
   }
   json["file"] = Json(file)
   json["kept"] = Json(passed.filter(passed => passed).length())
-  FlowPlayed(played=Json(json).stringify())
+  FlowPlayed(
+    played=Json(json).stringify(),
+    fault=short_of_passing(name, played),
+  )
 }
 
 ///|
@@ -180,7 +264,8 @@ async fn World::play_on_run(
   name : String,
   steps : FixedArray[@flow.Step],
   app : @project.App,
-) -> (Array[Played], Map[String, Json]) {
+  passed? : String,
+) -> (Array[Played], Map[String, Json], @run.Seen) {
   guard self.store.read(open_run) is Some(run) else {
     refuse(
       NoRun,
@@ -190,12 +275,12 @@ async fn World::play_on_run(
   }
   let device = self.device(run.device, Play)
   self.unblocked(device.name)
-  let here = { device, cua: self.cua(device), app, quiet, patience, }
+  let here = self.side(device, app)
   let far = match run.far {
     None => None
     Some(name) => {
       let device = self.device(name, Read)
-      Some({ device, cua: self.cua(device), app, quiet, patience, })
+      Some(self.side(device, app))
     }
   }
   let sides = match far {
@@ -210,7 +295,7 @@ async fn World::play_on_run(
     }
   })
   let evidence : Ref[Array[Json]] = Ref([])
-  let played = play(steps, here, far, () => {
+  let played = play(steps, here, far, passed?, () => {
     evidence.val = self.evidence(sides, app, 5, Some(run.id))
   })
   let (build, far_build) = self.both_seen(
@@ -241,6 +326,7 @@ async fn World::play_on_run(
       "far_build": @help.nullable(far_build),
       "uncounted": @help.nullable(run.uncounted(build)),
     },
+    build,
   )
 }
 
@@ -275,6 +361,12 @@ fn Played::json(self : Played) -> Json {
       out["why"] = Json(why)
     }
     NotPlayed => out["outcome"] = "not_played"
+  }
+  if self.waited > 0 {
+    out["waited_for_idle_ms"] = Json(self.waited)
+  }
+  if self.fronted {
+    out["took_front"] = Json(true)
   }
   Json(out)
 }

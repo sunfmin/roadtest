@@ -123,19 +123,106 @@ fn named(screen : Screen, name : String, texts : Bool) -> Array[Control] {
 }
 
 ///|
-/// Names like `name`, to help whoever wrote it.
-fn near(screen : Screen, name : String) -> Array[String] {
-  let low = name.to_lower()
+/// A text as it is compared for likeness: no spaces, and no capitals.
+fn compact(text : String) -> String {
+  let out = StringBuilder()
+  for c in text.to_lower() {
+    if !(c is (' ' | '\u{a0}' | '\u{202f}' | '\t' | '\n')) {
+      out.write_char(c)
+    }
+  }
+  out.to_string()
+}
+
+///|
+/// Whether two texts are one but for how it is written. One in the other is
+/// not: "Not connected" says the opposite of "connected".
+fn alike(a : String, b : String) -> Bool {
+  let a = compact(a)
+  a != "" && a == compact(b)
+}
+
+///|
+/// How like two texts are: 1000 for one but for how it is written, above 500
+/// where one is in the other, else by the pairs of letters they share.
+fn likeness(a : String, b : String) -> Int32 {
+  let a = compact(a)
+  let b = compact(b)
+  let (short, long) = if a.length() < b.length() { (a, b) } else { (b, a) }
+  if a == b {
+    1000
+  } else if short == "" {
+    0
+  } else if long.contains(short) {
+    500 + 100 * short.length() / long.length()
+  } else {
+    let pairs = (text : String) => {
+      let chars = text.to_array()
+      let out : Array[(Char, Char)] = []
+      for i in 1..<chars.length() {
+        if i > 200 {
+          break
+        }
+        out.push((chars[i - 1], chars[i]))
+      }
+      out
+    }
+    let (a, b) = (pairs(a), pairs(b))
+    let shared = a.filter(pair => b.contains(pair)).length()
+    if a.length() + b.length() == 0 {
+      0
+    } else {
+      200 * shared / (a.length() + b.length())
+    }
+  }
+}
+
+///|
+/// The three of `all` most like `wanted`, the likest first, in words; `none`
+/// where there is not one. They are named however unlike they are: that
+/// nothing is like it says that another view is shown.
+fn nearest(all : Array[String], wanted : String, none : String) -> String {
+  let scored : Array[(Int32, Int32, String)] = []
+  for i, text in all {
+    if text.trim() != "" {
+      scored.push((-likeness(text, wanted), i, text))
+    }
+  }
+  scored.sort_by((a, b) => {
+    if a.0 == b.0 {
+      a.1.compare(b.1)
+    } else {
+      a.0.compare(b.0)
+    }
+  })
+  if scored.length() == 0 {
+    return none
+  }
+  let named : Array[String] = []
+  for one in scored {
+    if named.length() == 3 {
+      break
+    }
+    let chars = one.2.to_array()
+    let text = if chars.length() > 80 {
+      String::from_array(chars[:80]) + "…"
+    } else {
+      one.2
+    }
+    named.push("\"\{text}\"")
+  }
+  "nearest: \{named.join(", ")}"
+}
+
+///|
+/// Every name a flow can call a control by, each once.
+fn callable(screen : Screen) -> Array[String] {
   let out : Array[String] = []
   for control in screen.controls {
-    if control.token != "" {
-      for full in [control.id, ..control.names] {
-        let other = full.to_lower()
-        if full != "" &&
-          out.length() < 3 &&
-          !out.contains(full) &&
-          (other.contains(low) || low.contains(other)) {
-          out.push(full)
+    if control.token != "" && !(control.role is ("AXWindow" | "AXSheet")) {
+      for name in [control.id, ..control.names] {
+        if name != "" && !out.contains(name) {
+          out.push(name)
         }
       }
     }
@@ -148,17 +235,12 @@ fn near(screen : Screen, name : String) -> Array[String] {
 fn Screen::locate(self : Screen, name : String, need : Need) -> Found {
   let mut all = named(self, name, need is ToRead)
   if all.length() == 0 {
-    let like = near(self, name)
-    let like = if like.length() == 0 {
-      ""
-    } else {
-      "; near it: \{like.map(name => "\"\{name}\"").join(", ")}"
-    }
+    let like = nearest(callable(self), name, "the windows show no control")
     let dialog = match self.dialog {
       Some(dialog) => "; the dialog \"\{dialog}\" is open"
       None => ""
     }
-    return NotOne(NotFound, "no control \"\{name}\"\{like}\{dialog}")
+    return NotOne(NotFound, "no control \"\{name}\"; \{like}\{dialog}")
   }
   let fit = all.filter(control => need.fits(control))
   if fit.length() > 0 {
@@ -202,6 +284,28 @@ pub fn Screen::find(self : Screen, name : String, need : Need) -> Found {
       }
     none => none
   }
+}
+
+///|
+/// Finds the first of `names` that is there, by [Screen::find]: one that is
+/// there and cannot be used is the one meant, and the next is not tried.
+pub fn Screen::first(
+  self : Screen,
+  names : FixedArray[String],
+  need : Need,
+) -> Found {
+  for name in names {
+    if !(self.locate(name, need) is NotOne(NotFound, _)) {
+      return self.find(name, need)
+    }
+  }
+  let all = names.iter().map(name => "\"\{name}\"").collect()
+  let like = if names.length() > 0 {
+    nearest(callable(self), names[0], "the windows show no control")
+  } else {
+    ""
+  }
+  NotOne(NotFound, "no control \{all.join(" or ")}; \{like}")
 }
 
 ///|
@@ -283,6 +387,20 @@ pub(all) struct Seen {
   /// It rests on a control being disabled, which it may be only because the
   /// app is behind another.
   greyed : Bool
+  /// It is not so, and what is wanted is there written otherwise: with other
+  /// spaces or capitals, or where no text shows it.
+  close : Bool
+}
+
+///|
+fn Seen::new(
+  so : Bool,
+  seen : String,
+  there~ : Bool = true,
+  greyed~ : Bool = false,
+  close~ : Bool = false,
+) -> Seen {
+  { so, seen, there, greyed, close, }
 }
 
 ///|
@@ -361,157 +479,184 @@ pub fn Check::judge(self : Check, screen : Screen, status : Status) -> Seen {
   match self {
     Value(name, wanted) =>
       match screen.locate(name, ToRead) {
-        One(control) =>
-          if control.secure {
-            {
-              so: false,
-              seen: "\"\{name}\" hides its value, which is not read",
-              there: true,
-              greyed: false,
-            }
-          } else {
-            let value = control.value.unwrap_or("")
-            {
-              so: same(control, value, wanted),
-              seen: "\"\{name}\" is \"\{value}\"",
-              there: true,
-              greyed: false,
-            }
+        NotOne(_, why) => Seen::new(false, why, there=false)
+        One({ secure: true, .. }) =>
+          Seen::new(false, "\"\{name}\" hides its value, which is not read")
+        One(control) => {
+          // An empty field may say nothing of its value; what is no field
+          // and says nothing has none, which is not an empty one.
+          let value = match control.value {
+            Some(value) => value
+            None if Need::ToSet.fits(control) || Need::ToType.fits(control) =>
+              ""
+            None =>
+              return Seen::new(
+                false,
+                "\"\{name}\" has no value to read",
+                there=false,
+              )
           }
-        NotOne(_, why) => { so: false, seen: why, there: false, greyed: false, }
+          let so = same(control, value, wanted)
+          Seen::new(
+            so,
+            "\"\{name}\" is \"\{value}\"",
+            close=!so && alike(value, wanted),
+          )
+        }
       }
     See(wanted) => {
       // Whether it is there is the question itself, so it is never lacking.
       let texts = screen.texts()
-      match texts.search_by(text => fits(text, wanted)) {
-        Some(i) =>
-          {
-            so: true,
-            seen: "\"\{texts[i]}\" is shown",
-            there: true,
-            greyed: false,
-          }
-        None => {
-          let core = wanted.trim(chars="…").to_lower()
-          let like = texts.filter(text => text.to_lower().contains(core))
-          if like.length() > 0 {
-            {
-              so: false,
-              seen: "no text is \"\{wanted}\"; there is \"\{like[0]}\"",
-              there: true,
-              greyed: false,
-            }
-          } else {
-            {
-              so: false,
-              seen: "no text is \"\{wanted}\"",
-              there: true,
-              greyed: false,
-            }
-          }
-        }
+      if texts.search_by(text => fits(text, wanted)) is Some(i) {
+        return Seen::new(true, "\"\{texts[i]}\" is shown")
       }
+      let core = wanted.trim(chars="…").to_owned()
+      let like = nearest(texts, core, "the windows show no text")
+      let holder = screen.controls
+        .iter()
+        .find_first(control => {
+          control.held && control.value is Some(value) && alike(value, core)
+        })
+      let holder = match holder {
+        Some({ id, value: Some(value), .. }) =>
+          "; no text shows it, but the control \"\{id}\" holds it: `value \"\{id}\" \"\{value}\"`"
+        _ => ""
+      }
+      Seen::new(
+        false,
+        "no text is \"\{wanted}\"; \{like}\{holder}",
+        close=holder != "" || texts.any(text => alike(text, core)),
+      )
     }
     Gone(text) => {
+      // A value no window shows is still there: more is asked of `gone`.
       let texts = screen.texts()
+      for control in screen.controls {
+        if control.held && control.value is Some(value) {
+          texts.push(value)
+        }
+      }
       match texts.search_by(shown => shown.contains(text)) {
-        Some(i) =>
-          {
-            so: false,
-            seen: "\"\{texts[i]}\" is still shown",
-            there: true,
-            greyed: false,
-          }
+        Some(i) => Seen::new(false, "\"\{texts[i]}\" is still shown")
+        None if screen.whole => Seen::new(true, "\"\{text}\" is not shown")
         None =>
-          if screen.whole {
-            {
-              so: true,
-              seen: "\"\{text}\" is not shown",
-              there: true,
-              greyed: false,
-            }
-          } else {
-            {
-              so: false,
-              seen: "the windows were read only in part, so nothing is known to be gone",
-              there: false,
-              greyed: false,
-            }
-          }
+          Seen::new(
+            false,
+            "the windows were read only in part, so nothing is known to be gone",
+            there=false,
+          )
       }
     }
     Usable(name) =>
       match screen.find(name, ToUse) {
-        One(_) =>
-          {
-            so: true,
-            seen: "\"\{name}\" can be used",
-            there: true,
-            greyed: false,
-          }
+        One(_) => Seen::new(true, "\"\{name}\" can be used")
         NotOne(why, seen) =>
-          {
-            so: false,
+          Seen::new(
+            false,
             seen,
-            there: why is (Disabled | Covered),
-            greyed: why is Disabled,
-          }
+            there=why is (Disabled | Covered),
+            greyed=why is Disabled,
+          )
       }
     Unusable(name) =>
       match screen.locate(name, ToUse) {
         One(control) =>
           if control.enabled {
-            {
-              so: false,
-              seen: "\"\{name}\" is not disabled",
-              there: true,
-              greyed: false,
-            }
+            Seen::new(false, "\"\{name}\" is not disabled")
           } else {
-            {
-              so: true,
-              seen: "\"\{name}\" is disabled",
-              there: true,
-              greyed: true,
-            }
+            Seen::new(true, "\"\{name}\" is disabled", greyed=true)
           }
-        NotOne(_, seen) => { so: false, seen, there: false, greyed: false, }
+        NotOne(_, seen) => Seen::new(false, seen, there=false)
       }
     Status(path, wanted) =>
       match status {
-        Unread(why) => { so: false, seen: why, there: false, greyed: false, }
-        Read(json) =>
-          match at(parsed(json), path) {
-            None =>
-              {
-                so: false,
-                seen: "the status has no `\{path}`",
-                there: false,
-                greyed: false,
-              }
+        Unread(why) => Seen::new(false, why, there=false)
+        Read(json) => {
+          let status = parsed(json)
+          match at(status, path) {
+            None => {
+              let like = nearest(fields(status), path, "it has no field")
+              Seen::new(
+                false,
+                "the status has no `\{path}`; \{like}",
+                there=false,
+              )
+            }
             Some(value) => {
               let value = match value {
                 String(text) => text
                 other => other.stringify()
               }
-              {
-                so: value == wanted,
-                seen: "`\{path}` is `\{value}`",
-                there: true,
-                greyed: false,
-              }
+              let so = value == wanted
+              Seen::new(
+                so,
+                "`\{path}` is `\{value}`",
+                close=!so && alike(value, wanted),
+              )
             }
           }
+        }
       }
   }
 }
 
 ///|
-/// Who is likelier at fault for a failure.
+/// The paths of a status's fields, as a flow writes them.
+fn fields(status : Json) -> Array[String] {
+  let out : Array[String] = []
+  fn walk(json : Json, above : String) -> Unit {
+    let go = (name : String, json : Json) => {
+      if out.length() < 500 {
+        let path = if above == "" { name } else { "\{above}.\{name}" }
+        if json is (Object(_) | Array(_)) {
+          walk(json, path)
+        } else {
+          out.push(path)
+        }
+      }
+    }
+    match json {
+      Object(object) =>
+        for name, json in object {
+          go(name, json)
+        }
+      Array(items) =>
+        for i, json in items {
+          go(i.to_string(), json)
+        }
+      _ => ()
+    }
+  }
+
+  walk(status, "")
+  out
+}
+
+///|
+/// Whether two checks want one and the same thing of the app's two accounts
+/// of itself, its status and its window: when one is so and the other is not,
+/// the app contradicts itself.
+pub fn Check::same_of_other(self : Check, other : Check) -> Bool {
+  let claim = (check : Check) => {
+    match check {
+      Value(_, wanted) | See(wanted) | Status(_, wanted) =>
+        compact(wanted.trim(chars="…").to_owned())
+      Gone(_) | Usable(_) | Unusable(_) => ""
+    }
+  }
+  (self is Status(_, _)) != (other is Status(_, _)) &&
+  claim(self) != "" &&
+  claim(self) == claim(other)
+}
+
+///|
+/// Who is likelier at fault for a failure: `Unknown` where nothing speaks
+/// for either.
 #derive(Eq, Debug)
 pub(all) enum Cause {
   Script
   App
+  Unknown
 }
 
 ///|
@@ -520,6 +665,7 @@ pub fn Cause::code(self : Cause) -> String {
   match self {
     Script => "script"
     App => "app"
+    Unknown => "unknown"
   }
 }
 
@@ -532,59 +678,92 @@ pub(all) struct Known {
   first : Bool
   /// The thing a failed check asks about was there.
   there : Bool
+  /// What was wanted is there, written otherwise.
+  close : Bool
   /// The app showed something else after the act than before it.
   moved : Bool
   /// What must be true was so when it was read again after the evidence.
   late : Bool
+  /// The very same flow passed before, and on which build, in words.
+  passed : String?
+  /// The app's status and its window say different things of what was
+  /// wanted.
+  contradicts : Bool
 }
 
 ///|
-/// The likelier cause, and why. The script is doubted first: the app is
-/// named only where what was read points at it.
+/// The likelier cause, and why. It is the script until something speaks for
+/// the app: most first failures are the script's, and a wrong word sends
+/// people to mend the wrong thing.
 pub fn Known::cause(self : Known) -> (Cause, String) {
   match self.failure {
-    NotRunning =>
-      (App, "the app was not running: it ended, or was never opened")
     NoStatus =>
-      (
+      return (
         Script,
         "the project's status command failed: try it by hand before the app is blamed",
+      )
+    NotSecure => return (Script, "the name is not a password field's")
+    OutOfReach =>
+      return (
+        Unknown,
+        "the driver has no way to it as the app is now, which says nothing of the app",
+      )
+    Refused =>
+      return (
+        Unknown,
+        "the driver did not carry the act out, which says nothing of the app",
+      )
+    NotRunning if self.first =>
+      return (
+        Script,
+        "the app was not running when the flow began: open it first",
+      )
+    _ => ()
+  }
+  if self.contradicts && !self.close {
+    return (
+      App,
+      "the app contradicts itself: of its status and its window, one says it and the other does not",
+    )
+  }
+  if self.passed is Some(build) {
+    return if self.first {
+      (
+        Unknown,
+        "this very flow passed before, \{build}, but it is the first step: the app was perhaps not where the flow begins",
+      )
+    } else {
+      (App, "this very flow passed before, \{build}")
+    }
+  }
+  match self.failure {
+    NotRunning =>
+      (
+        Unknown,
+        "the app ended while the flow was played: it crashed, or a step of the flow ended it",
       )
     NotFound =>
       (
         Script,
-        "a control of that name is not in the app's windows: it was renamed, or another view is shown",
+        "a control of that name is not in the app's windows: it has another name, or another view is shown",
       )
     FoundTwice => (Script, "the name is not one control's: use its identifier")
-    Covered =>
-      (
-        Script,
-        "the flow answers no dialog here: if none should have come, the app is at fault",
-      )
-    OutOfReach =>
-      (
-        Script,
-        "the driver has no way to it as the app is now, which says nothing of the app",
-      )
-    NotSecure => (Script, "the name is not a password field's")
-    Refused => (Script, "the driver sent nothing to the app")
+    Covered => (Script, "the flow answers no dialog here")
     Disabled =>
-      if self.first {
-        (
-          Script,
-          "it is the first step: the app was perhaps not where the flow begins",
-        )
-      } else {
-        (
-          App,
-          "every step before it passed by its result, and it is still disabled with the app in front",
-        )
-      }
-    NotSo =>
+      (
+        Script,
+        "it is there and disabled, also with the app in front: the app may want something else first",
+      )
+    _ =>
       if self.late {
         (
-          App,
+          Unknown,
           "it became so after its time was up: the app is slow, or the limit too short",
+        )
+      } else if self.close {
+        (
+          Script,
+          "it is there, written otherwise: `seen` has it as the app writes it",
         )
       } else if !self.there {
         (Script, "what the check names is not there to be read")
@@ -595,8 +774,8 @@ pub fn Known::cause(self : Known) -> (Cause, String) {
         )
       } else {
         (
-          App,
-          "the act arrived, and what the app then shows is not what must be true",
+          Script,
+          "this flow never passed here before, so nothing shows yet that what it wants is right",
         )
       }
   }

@@ -39,6 +39,37 @@ test "a refusal exits with its code, an answer 0" {
 }
 
 ///|
+test "a flow that did not pass answers its steps in a refusal's shape, and exits with its own code" {
+  let played = "{\"flow\":\"a\",\"steps\":[],\"evidence\":[]}"
+  let passed = @core.Answer::FlowPlayed(played~, fault=None)
+  assert_eq(passed.exit_code().get(), 0)
+  assert_eq(ToJson::to_json(passed).stringify(), played)
+  assert_eq(round_trip(passed), passed)
+  let codes = []
+  for code in [@core.Refusal::FlowFailed, FlowUntested] {
+    let answer = @core.Answer::FlowPlayed(
+      played~,
+      fault=Some({ code, message: "it failed", fix: "mend it", }),
+    )
+    assert_eq(round_trip(answer), answer)
+    assert_true(
+      answer.words().has_prefix("error: it failed\nfix: mend it\nflow: a\n"),
+      msg=answer.words(),
+    )
+    guard ToJson::to_json(answer)
+      is Object({ "error": "it failed", "faults": Array([_]), "steps": _, .. }) else {
+      fail("not both")
+    }
+    codes.push(answer.exit_code().get())
+  }
+  // No other refusal exits with either.
+  for refusal in @core.Refusal::all() {
+    let times = codes.filter(code => code == refusal.exit_code().get()).length()
+    assert_eq(times, if refusal is (FlowFailed | FlowUntested) { 1 } else { 0 })
+  }
+}
+
+///|
 /// A variant with an optional field, its JSON written as `Request` and
 /// `Answer` write theirs: by `@help.nullable` and
 /// `@core.optional_from`.

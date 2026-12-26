@@ -239,10 +239,21 @@ fn titles(
 ///|
 /// What a line does, from its verb and the words after it.
 fn act(verb : Word, rest : ArrayView[Word]) -> Act raise Bad {
-  let named = "press, pick, set, type, type-secret, key, menu, status-item or wait-until"
+  let named = "press, press-first, pick, set, type, type-secret, key, menu, status-item or wait-until"
   match verb.text {
     _ if verb.quoted => raise Bad("a line starts with \{named}, or `then`")
     "press" => Press(takes("press", rest, ["a control"])[0])
+    "press-first" => {
+      guard rest.length() >= 2 else {
+        raise Bad("`press-first` takes two controls or more: `press` takes one")
+      }
+      for word in rest {
+        guard word.text != "" else {
+          raise Bad("`press-first`: a control is empty")
+        }
+      }
+      PressFirst(FixedArray::from_array(rest.to_owned().map(word => word.text)))
+    }
     "pick" => {
       let a = takes("pick", rest, ["a control", "a choice"])
       Pick(a[0], a[1])

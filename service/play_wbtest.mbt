@@ -151,6 +151,8 @@ fn Bench::side(
     app: sample_app(),
     quiet: 10000,
     patience,
+    waited: 0,
+    fronted: false,
   }
 }
 
@@ -453,14 +455,28 @@ async test "a failure says whether the script or the app is the likelier cause" 
       }
     }
     let played = play(flow, slow.side(), None, trouble)
-    guard played[0].cause is Some((App, _)) else { fail("not the app") }
+    guard played[0].cause is Some((Unknown, _)) else { fail("not unknown") }
     let deaf = a_mac(root, "b", store)
     let played = play(flow, deaf.side(), None, nothing)
     guard played[0].cause is Some((Script, _)) else { fail("not the script") }
     let gone = a_mac(root, "c", store, running=false)
     let played = play(flow, gone.side(), None, nothing)
     assert_eq(came(played), ["not_running"])
-    guard played[0].cause is Some((App, _)) else { fail("not the app") }
+    guard played[0].cause is Some((Script, _)) else { fail("not the script") }
+    // The status says it, and the window does not: that speaks for the app.
+    let split = a_mac(root, "d", store)
+    @fs.write_text(
+      "\{split.dir}/status.json",
+      "{\"link\": {\"state\": \"up\"}}",
+    )
+    let one : async (String) -> @flow.Cause = check => {
+      let text = "press connect\n  then status link.state up\n  then see \{check} within 1ms\n"
+      let played = play(steps_of(text), split.side(), None, nothing)
+      guard played[0].cause is Some((cause, _)) else { fail("no failure") }
+      cause
+    }
+    assert_eq(one("Up"), App)
+    assert_eq(one("Elsewhere"), Script)
   })
 }
 
@@ -762,9 +778,66 @@ async test "what the driver cannot reach fails by a name of its own, never as a 
     for act in ["status-item Pause", "status-item", "menu Tools Mark"] {
       let played = one(act)
       assert_eq(came([played]), ["out_of_reach"])
-      guard played.cause is Some((Script, _)) else { fail("the app is blamed") }
+      guard played.cause is Some((Unknown, _)) else { fail("one is blamed") }
     }
     assert_eq(bench.count("click"), 0)
     assert_eq(bench.count("invoke_menu"), 0)
+  })
+}
+
+///|
+async test "a step says how long it waited for the device to be idle, and whether it took the front" {
+  on_benches((root, store) => {
+    let bench = a_mac(root, "a", store, rules=needs_front)
+    @fs.write_text("\{bench.dir}/idle", "1000000")
+    let flow = steps_of("press connect\n  then see Up\nwait-until see Up\n")
+    let played : Ref[Array[Played]] = Ref([])
+    @async.with_task_group(group => {
+      group.spawn_bg(() => {
+        @async.sleep(400)
+        @fs.write_text(
+          "\{bench.dir}/idle",
+          "99000000000",
+          create_mode=CreateOrTruncate,
+        )
+      })
+      played.val = play(
+        flow,
+        bench.side(tier=Own, patience=9000),
+        None,
+        nothing,
+      )
+    })
+    assert_eq(came(played.val), ["passed", "passed"])
+    let first = played.val[0]
+    assert_true(first.waited >= 900 && first.waited <= first.ms)
+    assert_true(first.fronted)
+    // What one step cost is not told of the next.
+    assert_eq(played.val[1].waited, 0)
+    assert_false(played.val[1].fronted)
+    let shown = first.json()
+    guard shown is Object({ "waited_for_idle_ms": _, "took_front": True, .. }) else {
+      fail(shown.stringify())
+    }
+  })
+}
+
+///|
+async test "a flow begins from a known place whatever the app was left in: press-first presses the name there is, once" {
+  on_benches((root, store) => {
+    let flow = steps_of("press-first all-clear clear\n  then see 0\n")
+    for name in ["clear", "all-clear"] {
+      let bench = a_mac(
+        root,
+        name,
+        store,
+        windows=[sample(more=[control(3, "AXButton", name)])],
+        rules=[
+          { "tool": "click", "on": Json(name), "patch": [{ "show": "0" }] },
+        ],
+      )
+      assert_eq(came(play(flow, bench.side(), None, nothing)), ["passed"])
+      assert_eq(bench.count("click"), 1)
+    }
   })
 }

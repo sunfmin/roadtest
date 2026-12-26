@@ -76,7 +76,7 @@ test "every fault of a flow is named at once, each with its line" {
       ),
     ),
     [
-      "1: `then` comes after an act, and there is none yet", "2: `push` is no act: press, pick, set, type, type-secret, key, menu, status-item or wait-until",
+      "1: `then` comes after an act, and there is none yet", "2: `push` is no act: press, press-first, pick, set, type, type-secret, key, menu, status-item or wait-until",
       "4: a quote is opened and never closed", "5: `11m` is out of bounds: a limit is 1ms to 10m",
       "6: `see`: any text fits `…`", "7: `press` takes a control; quote what holds a space",
       "8: `a..b` is no field: names joined by dots, as in `link.state`", "9: `cmd` is there twice",
@@ -128,5 +128,29 @@ test "a menu's item and a status item's are named by the titles down to them" {
   assert_eq(read[2].act, StatusItem(["Pause now"]))
   assert_eq(faults("menu Tools\nthen see x\nstatus-item \"\"\nthen see x\n"), [
     "1: `menu` takes a menu's title and then its item's", "3: `status-item`: a title is empty",
+  ])
+}
+
+///|
+test "a flow is the same one whatever its comments and blank lines, and another when a check changes" {
+  let essence = text => @flow.essence(steps(text))
+  let one = essence("press Go\n  then see Up\nwait-until see Down\n")
+  assert_eq(
+    essence("# why\n\npress Go\n  then see Up\n\nwait-until see Down\n"),
+    one,
+  )
+  assert_true(
+    essence("press Go\n  then see Down\nwait-until see Down\n") != one,
+  )
+}
+
+///|
+test "press-first takes two names or more" {
+  assert_eq(
+    steps("press-first Clear \"All Clear\"\nthen see 0\n")[0].act,
+    PressFirst(["Clear", "All Clear"]),
+  )
+  assert_eq(faults("press-first Clear\nthen see 0\n"), [
+    "1: `press-first` takes two controls or more: `press` takes one",
   ])
 }

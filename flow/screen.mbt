@@ -13,6 +13,8 @@ pub(all) struct Control {
   /// Every name it goes by: its label, its title, its description.
   names : FixedArray[String]
   value : String?
+  /// The value was read from its identifier: no window shows it as a text.
+  held : Bool
   enabled : Bool
   /// It says it can be pressed.
   presses : Bool
@@ -97,6 +99,17 @@ fn objects(
       })
     _ => []
   }
+}
+
+///|
+/// The identifier and the value of a control whose app writes its value into
+/// its identifier, as `Display;value:7+`. The value is all that follows, so
+/// that none is taken for another.
+fn in_identifier(raw : String) -> (String, String)? {
+  guard raw.find(";value:") is Some(at) && at > 0 else { return None }
+  let id = raw[:at].to_owned()
+  guard !id.contains(";") else { return None }
+  Some((id, raw[at + ";value:".length():].to_owned()))
 }
 
 ///|
@@ -241,6 +254,22 @@ pub fn Screen::read(readings : Array[Reading]) -> Screen {
       }
       let secure = role == "AXSecureTextField" ||
         text(element, "subrole") is Some("AXSecureTextField")
+      let raw = text(element, "automation_id").unwrap_or("")
+      let value : String? = if secure {
+        None
+      } else {
+        match element.get("value") {
+          Some(String(value)) => Some(value)
+          Some(Number(_) as number) => Some(number.stringify())
+          Some(True) => Some("1")
+          Some(False) => Some("0")
+          _ => None
+        }
+      }
+      let (id, value, held) = match in_identifier(raw) {
+        Some((id, inner)) if value is None && !secure => (id, Some(inner), true)
+        _ => (raw, value, false)
+      }
       controls.push({
         token: if acts {
           text(element, "element_token").unwrap_or("")
@@ -249,19 +278,10 @@ pub fn Screen::read(readings : Array[Reading]) -> Screen {
         },
         window: reading.window,
         role,
-        id: text(element, "automation_id").unwrap_or(""),
+        id,
         names: names_of(element),
-        value: if secure {
-          None
-        } else {
-          match element.get("value") {
-            Some(String(value)) => Some(value)
-            Some(Number(_) as number) => Some(number.stringify())
-            Some(True) => Some("1")
-            Some(False) => Some("0")
-            _ => None
-          }
-        },
+        value,
+        held,
         enabled: !(element.get("enabled") is Some(False)),
         presses: match element.get("actions") {
           Some(Array(actions)) =>
@@ -310,7 +330,10 @@ pub fn Screen::texts(self : Screen) -> Array[String] {
         out.push(name)
       }
     }
-    if control.value is Some(value) && value != "" && !out.contains(value) {
+    if control.value is Some(value) &&
+      value != "" &&
+      !control.held &&
+      !out.contains(value) {
       out.push(value)
     }
   }

@@ -8,6 +8,10 @@ priv struct Side {
   /// front, and how long to wait for that, in milliseconds.
   quiet : Int32
   patience : Int32
+  /// What the step being played cost its person: how long it waited for the
+  /// device to be idle, in milliseconds, and whether it took the front.
+  mut waited : Int32
+  mut fronted : Bool
 }
 
 ///|
@@ -52,6 +56,10 @@ priv struct Played {
   cause : (@flow.Cause, String)?
   /// What was already so before the act, which then proves little.
   already : Bool
+  /// How much of `ms` it waited for the devices to be left alone.
+  waited : Int32
+  /// It took the front of a device.
+  fronted : Bool
 }
 
 ///|
@@ -86,6 +94,10 @@ async fn Side::may_front(self : Side) -> Unit {
       raise Stop(Untested("a `connect` device is only read, never pressed"))
     WhenIdle => {
       let start = @async.now()
+      let waited = self.waited
+      defer {
+        self.waited = waited + since(start)
+      }
       while self.cua.world.idle(self.device) < self.quiet {
         guard since(start) < self.patience else {
           raise Stop(
@@ -112,6 +124,7 @@ async fn Side::to_front(self : Side) -> Unit {
       Failed(NotFound, "the app shows no window to bring to the front"),
     )
   }
+  self.fronted = true
   self.cua.to_front(pid, window)
   @async.sleep(settle)
 }
@@ -148,6 +161,7 @@ async fn Side::status_item(
   // The wait may have been long: what was read before it is old.
   let icon = look(screen => screen.status_item())
   let pid = self.pid()
+  self.fronted = true
   let sent = self.cua.open(pid, icon)
   // An open menu holds the app and the person's screen: never left behind.
   let close : async () -> Bool = () => {
@@ -229,7 +243,8 @@ async fn Side::send(
   delivery : Delivery,
 ) -> Unit {
   match (act, control) {
-    (Press(_), Some(control)) => self.cua.press(pid, control, delivery)
+    (Press(_) | PressFirst(_), Some(control)) =>
+      self.cua.press(pid, control, delivery)
     (Pick(_, value) | Set(_, value), Some(control)) =>
       self.cua.set(pid, control, value, delivery)
     (Type(_, text), Some(control)) =>
@@ -273,7 +288,7 @@ fn wanted(act : @flow.Act) -> (String, @flow.Need)? {
     Set(name, _) => Some((name, ToSet))
     Type(name, _) | TypeSecret(name) | Key(_, _, Some(name)) =>
       Some((name, ToType))
-    Key(_, _, None) | Menu(_) | StatusItem(_) | Wait => None
+    PressFirst(_) | Key(_, _, None) | Menu(_) | StatusItem(_) | Wait => None
   }
 }
 
@@ -312,6 +327,11 @@ async fn Side::act(self : Side, step : @flow.Step) -> Unit {
               Some(failure) => Err(failure)
             }
         }
+      (PressFirst(names), _) =>
+        match screen.first(names, ToPress) {
+          One(control) => Ok(Some(control))
+          NotOne(failure, why) => Err((failure, why))
+        }
       (_, None) => Ok(None)
       (_, Some((name, need))) =>
         match screen.find(name, need) {
@@ -325,6 +345,7 @@ async fn Side::act(self : Side, step : @flow.Step) -> Unit {
           NotSent(code~, front=true, ..) if delivery is Behind &&
             code != "stale_element_token" => {
             self.may_front()
+            self.fronted = true
             delivery = Front
             continue
           }
@@ -407,18 +428,53 @@ async fn already(step : @flow.Step, here : Side, far : Side?) -> Bool {
 }
 
 ///|
+/// Whether the app's status and its window contradict each other on what
+/// `failed` wants: another check of the step wants the same of the other of
+/// the two, on the same side, and has it.
+async fn contradicted(
+  step : @flow.Step,
+  failed : @flow.Expect,
+  here : Side,
+  far : Side?,
+) -> Bool {
+  for other in step.expects {
+    if other.far == failed.far && other.check.same_of_other(failed.check) {
+      let seen = read_on(other, here, far).judge(other.check) catch {
+        Stop(_) | NotSent(..) => continue
+        error => raise error
+      }
+      if seen.so {
+        return true
+      }
+    }
+  }
+  false
+}
+
+///|
 /// Plays one step to its result: `trouble` is called once when it fails, at
-/// once, and takes the evidence.
+/// once, and takes the evidence. `passed` says on which build the very flow
+/// passed before.
 async fn play_step(
   step : @flow.Step,
   first : Bool,
   here : Side,
   far : Side?,
+  passed : String?,
   trouble : async () -> Unit,
 ) -> Played {
   let start = @async.now()
+  let sides = match far {
+    Some(far) => [here, far]
+    None => [here]
+  }
+  for side in sides {
+    side.waited = 0
+    side.fronted = false
+  }
   let mut line = step.line
   let mut there = true
+  let mut close = false
   let mut pending : @flow.Expect? = None
   let mut before : @flow.Screen? = None
   let mut was = false
@@ -449,6 +505,7 @@ async fn play_step(
         }
         if pause == 0 {
           there = seen.there
+          close = seen.close
           pending = Some(expect)
           let failure : @flow.Failure = if expect.check is Status(_, _) &&
             side.cua.world.status(side.device, side.app) is Unread(_) {
@@ -471,6 +528,8 @@ async fn play_step(
     error => raise error
   }
   let ms = since(start)
+  let waited = sides.fold(init=0, (sum, side) => sum + side.waited)
+  let fronted = sides.any(side => side.fronted)
   let cause = match came {
     Failed(failure, _) => {
       trouble()
@@ -493,12 +552,34 @@ async fn play_step(
         // A wait sends no act that could have been lost.
         None => true
       }
-      let known : @flow.Known = { failure, first, there, moved, late, }
+      let contradicts = match pending {
+        Some(expect) if !late => contradicted(step, expect, here, far)
+        _ => false
+      }
+      let known : @flow.Known = {
+        failure,
+        first,
+        there,
+        close,
+        moved,
+        late,
+        passed,
+        contradicts,
+      }
       Some(known.cause())
     }
     _ => None
   }
-  { step, came, ms, line, cause, already: was && came is Passed, }
+  {
+    step,
+    came,
+    ms,
+    line,
+    cause,
+    already: was && came is Passed,
+    waited,
+    fronted,
+  }
 }
 
 ///|
@@ -508,6 +589,7 @@ async fn play(
   steps : FixedArray[@flow.Step],
   here : Side,
   far : Side?,
+  passed? : String,
   trouble : async () -> Unit,
 ) -> Array[Played] {
   let out : Array[Played] = []
@@ -521,10 +603,12 @@ async fn play(
         line: step.line,
         cause: None,
         already: false,
+        waited: 0,
+        fronted: false,
       })
       continue
     }
-    let played = play_step(step, i == 0, here, far, trouble)
+    let played = play_step(step, i == 0, here, far, passed, trouble)
     stopped = !(played.came is Passed)
     out.push(played)
   }

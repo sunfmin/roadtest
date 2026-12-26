@@ -74,7 +74,7 @@ fn Guide::text(self : Guide) -> String {
         #|4. Write `roadtest/app.json` in the app's repository; its keys are in `roadtest project --help`. Take each fact from the installed app and not from its source: `plutil -p <App>.app/Contents/Info.plist` has the bundle identifier and the version, `codesign -dv <App>.app` the team. Its data is what appears under `~/Library` once it has run. A command of the app that prints its state as JSON is worth a lot in `status`; without one, only the windows are read.
         #|5. Write one case for each area, then one for each main function. `situation` is where things stand before. `expected` is something that can be read, with a time: "the far side lists this device within 10 s", never "it works". An area that means nothing for this app has one case that says why in `does_not_apply`.
         #|6. `roadtest project check` until it is not refused, then commit the directory.
-        #|7. Start with a `quick` run, once the person agrees: `roadtest run start`. Its `--version` is what `roadtest app version` answers on the device, which must be the very package to be released; with no app there yet, the first one you install is held to it. Then do what `roadtest next` says, until its `command` is `null`.
+        #|7. Start with a `quick` run, once the person agrees: `roadtest run start`. Its `--version` is what `roadtest app version` answers on the device, which must be the very package to be released; with no app there yet, the first one you install is held to it. Then do what `roadtest next` says, until its `command` is `null`. Start with `full` instead when the person asks whether this version can be released: only a full run covers every area and can answer `ready`.
         #|
         #|No command opens the app for you: open it as its user would, or with `open -g -a <App>`, which leaves the front to the person.
         #|
@@ -178,7 +178,7 @@ fn Guide::text(self : Guide) -> String {
         #|
         #|Go in this order, and let nobody tune the app before its end. Changing an app against wrong figures costs whole builds, and makes it worse for real lines.
         #|
-        #|1. Who else is on the line? Above all, you: a Screen Sharing window you opened to watch the far side sends its whole screen over the very line you measure, the more the more moves there. Close it. `roadtest measure take` names the observers it sees, and says in `observer_check` what it cannot see.
+        #|1. Who else is on the line? Above all, you: a Screen Sharing window you opened to watch the far side sends its whole screen over the very line you measure, the more the more moves there. Close it. `roadtest measure take` names the observers it sees, says in `observes` which figures each can have changed, and in `observer_check` what it cannot see.
         #|2. What does the bare line give? `take` measures it in the same minute. On a weak line, a low figure is the line's; on a strong one, a good figure hides a slow app. Wi-Fi dozes when little is sent, so little traffic can be slower than much.
         #|3. Are both sides the version you think, awake, and idle but for this? A build or another agent's test on the same Mac is no quiet device.
         #|4. Is the same thing happening in the app each time? A still screen has few frames and is not slow, and a screen that refreshes 50 times a second shows no 60.
@@ -187,13 +187,13 @@ fn Guide::text(self : Guide) -> String {
         #|
         #|Do not trust one take, nor an average alone: read the samples and the worst of them, and repeat after some minutes, since some faults come only once the app has run a while.
         #|
-        #|When you find an observer late, every figure taken beside it is void, also those of versions before. Say so at once to everybody who uses them, and take them again.
+        #|When you find an observer late, every figure it can have changed is void, also those of versions before. Say so at once to everybody who uses them, and take them again.
       )
     Doubt =>
       (
         #|Doubts your own script before the app, since most first failures are the script's.
         #|
-        #|Read `likelier` and `because` of the failed step, then look at every picture of the series. The usual mistakes:
+        #|Read `likelier` and `because` of the failed step, and `seen`, which has what is nearest to what was wanted; then look at every picture of the series. `likelier` is `script` until something speaks for the app, so a flow that never passed is doubted first. The usual mistakes:
         #|
         #|- The press was never taken: a dialog lay over the control, it was disabled, or two controls have that name.
         #|- The app was on another page, left there by the test before. A flow begins by going to its own place.
