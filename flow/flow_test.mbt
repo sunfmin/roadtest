@@ -112,3 +112,8 @@ test "a pause never passes the limit and is none when the time is up" {
   assert_eq(limit.pause(1000, 150), 0)
   assert_eq(limit.pause(5000, 150), 0)
 }
+
+///|
+test "the manual's example is a flow" {
+  assert_eq(steps(@flow.example).length(), 4)
+}

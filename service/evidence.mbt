@@ -131,8 +131,58 @@ fn Taken::json(self : Taken) -> Json {
 }
 
 ///|
-/// `evidence`: takes pictures and the status.
-fn answer_evidence(
+/// Takes the evidence of `sides` and records it, a row for each device, its
+/// pictures in a directory of its own beside the store: they stay on this
+/// host, and no project gets one.
+async fn World::evidence(
+  self : World,
+  sides : Array[(@device.Device, Cua)],
+  app : @project.App,
+  count : Int32,
+  run : Int32?,
+) -> Array[Json] {
+  // The store knows its own file: the data directory is where that is.
+  let file = self.store.read(tx => {
+    let rows = tx.query(
+      "SELECT file FROM pragma_database_list WHERE name = 'main'",
+      [],
+    )
+    rows[0].text_by("file")
+  })
+  let data = match file.rev_find("/") {
+    Some(at) => file[:at].to_owned()
+    None => "."
+  }
+  let dir = "\{data}/evidence/\{@async.now()}"
+  let all = take(sides, app, count, dir)
+  all.map(taken => {
+    let row = self.store.write(dry_run=false, tx => {
+        add_evidence(
+          tx,
+          run~,
+          finding=None,
+          device=taken.device,
+          files=taken.pictures,
+          status=match taken.status {
+            Ok(text) => Some(text)
+            Err(_) => None
+          },
+        )
+      }).0
+    guard taken.json() is Object(json) else { Json::null() }
+    json["id"] = Json(row.id)
+    Json(json)
+  })
+}
+
+///|
+/// The most pictures one series has of a window.
+let most_pictures : Int32 = 50
+
+///|
+/// `evidence`: takes pictures and the status of the devices named, by hand.
+/// They belong to the open run, when there is one.
+async fn answer_evidence(
   world : World,
   verb : @core.EvidenceVerb,
   device~ : String,
@@ -140,11 +190,40 @@ fn answer_evidence(
   count~ : Int32,
   project~ : String?,
 ) -> @core.Answer {
-  ignore(world)
-  ignore(verb)
-  ignore(device)
-  ignore(far)
-  ignore(count)
-  ignore(project)
-  not_built("evidence")
+  match verb {
+    Take => {
+      guard count >= 1 && count <= most_pictures else {
+        raise Refuse(
+          @core.Answer::usage(
+            "`--count` is 1 to \{most_pictures}, not \{count}",
+            command="evidence",
+          ),
+        )
+      }
+      let (_, app) = world.project(project)
+      let devices = [world.device(device, Read)]
+      if far is Some(far) {
+        guard far != device else {
+          raise Refuse(
+            @core.Answer::usage(
+              "`--far` is another device than `--device`",
+              command="evidence",
+            ),
+          )
+        }
+        devices.push(world.device(far, Read))
+      }
+      let sides = devices.map(device => (device, world.cua(device)))
+      defer @async.protect_from_cancel(() => {
+        for side in sides {
+          side.1.end() catch {
+            _ => ()
+          }
+        }
+      })
+      let run = world.store.read(open_run).map(run => run.id)
+      let taken = world.evidence(sides, app, count, run)
+      EvidenceTaken(evidence=Json(taken).stringify())
+    }
+  }
 }

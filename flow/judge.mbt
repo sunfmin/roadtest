@@ -304,6 +304,7 @@ pub fn Check::judge(self : Check, screen : Screen, status : Status) -> Seen {
         NotOne(_, why) => { so: false, seen: why, there: false, }
       }
     See(wanted) => {
+      // Whether it is there is the question itself, so it is never lacking.
       let texts = screen.texts()
       match texts.search_by(text => fits(text, wanted)) {
         Some(i) => { so: true, seen: "\"\{texts[i]}\" is shown", there: true, }
@@ -314,10 +315,10 @@ pub fn Check::judge(self : Check, screen : Screen, status : Status) -> Seen {
             {
               so: false,
               seen: "no text is \"\{wanted}\"; there is \"\{like[0]}\"",
-              there: false,
+              there: true,
             }
           } else {
-            { so: false, seen: "no text is \"\{wanted}\"", there: false, }
+            { so: false, seen: "no text is \"\{wanted}\"", there: true, }
           }
         }
       }
@@ -463,7 +464,7 @@ pub fn Known::cause(self : Known) -> (Cause, String) {
       } else {
         (
           App,
-          "the act arrived, what the check names is there, and it is not so",
+          "the act arrived, and what the app then shows is not what must be true",
         )
       }
   }

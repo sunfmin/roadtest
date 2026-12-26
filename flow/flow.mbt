@@ -166,3 +166,16 @@ pub fn kept(steps : FixedArray[Step], passed : FixedArray[Bool]) -> String {
   }
   out.to_string()
 }
+
+///|
+/// A flow as the manual shows one.
+pub let example : String =
+  #|# The picture follows the choice, on both sides.
+  #|wait-until see "Connected" within 30s
+  #|press "Settings…"
+  #|  then see "Picture quality"
+  #|pick quality "High"
+  #|  then value quality "High"
+  #|  then far status link.quality "high" within 10s
+  #|key escape
+  #|  then gone "Picture quality"

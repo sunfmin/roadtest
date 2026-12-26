@@ -294,3 +294,12 @@ test "two readings of the same windows do not differ, whatever their tokens" {
   assert_false(read(one).differs(read(again)))
   assert_true(read(one).differs(read(other)))
 }
+
+///|
+test "a text that never comes is not blamed on the flow alone" {
+  let seen = @flow.Check::See("Up").judge(
+    @flow.Screen::read([window([])]),
+    Unread("none"),
+  )
+  assert_eq(seen, { so: false, seen: "no text is \"Up\"", there: true, })
+}
