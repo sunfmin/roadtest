@@ -194,12 +194,8 @@ fn tie_evidence(tx : @db.Tx, piece : EvidenceRow, id : Int32) -> Unit raise {
       Int(id),
       Int(piece.id),
     ])
-    tx.change(
-      kind="evidence",
-      id=piece.id.to_string(),
-      from=Some(ToJson::to_json(piece)),
-      to=Some(ToJson::to_json({ ..piece, finding: Some(id), })),
-    )
+    let tied = { ..piece, finding: Some(id), }
+    record_change(tx, "evidence", piece.id, from=piece, to=tied)
   }
 }
 

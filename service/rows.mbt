@@ -1,19 +1,18 @@
 ///|
-/// A text column's value: `NULL` for none.
-fn text(value : String?) -> @moondb.Value {
-  match value {
-    Some(value) => Text(value)
-    None => Null
-  }
-}
-
-///|
-/// A whole number column's value: `NULL` for none.
-fn whole(value : Int32?) -> @moondb.Value {
-  match value {
-    Some(value) => Int(value)
-    None => Null
-  }
+/// A change keeps the same JSON as the command that shows the row.
+fn[Id : Show, T : ToJson] record_change(
+  tx : @db.Tx,
+  kind : String,
+  id : Id,
+  from? : T,
+  to? : T,
+) -> Unit raise {
+  tx.change(
+    kind~,
+    id=id.to_string(),
+    from=from.map(ToJson::to_json),
+    to=to.map(ToJson::to_json),
+  )
 }
 
 ///|
@@ -87,45 +86,31 @@ fn add_device(tx : @db.Tx, device : @device.Device) -> Unit raise {
       Text(@help.Table::code(device.platform)),
       Text(@help.Table::code(device.tier)),
       Text(@help.Table::code(device.reach)),
-      text(device.address),
-      text(device.password_command),
+      @moondb.ToValue::to_value(device.address),
+      @moondb.ToValue::to_value(device.password_command),
     ],
   )
-  tx.change(
-    kind="device",
-    id=device.name,
-    from=None,
-    to=Some(ToJson::to_json(device)),
-  )
+  record_change(tx, "device", device.name, to=device)
 }
 
 ///|
 /// Forgets `device`.
 fn remove_device(tx : @db.Tx, device : @device.Device) -> Unit raise {
   tx.execute("DELETE FROM devices WHERE name = ?", [Text(device.name)])
-  tx.change(
-    kind="device",
-    id=device.name,
-    from=Some(ToJson::to_json(device)),
-    to=None,
-  )
+  record_change(tx, "device", device.name, from=device)
 }
 
 ///|
 fn undo_of(row : @moondb.Row) -> @journal.Undo raise {
-  let program = column => {
-    let words : Array[String] = @json.from_json(json_of(row, column))
-    FixedArray::from_array(words)
-  }
   {
     id: row.int64_by("id"),
     device: row.text_by("device"),
     what: row.text_by("what"),
     state: coded(row, "state"),
     before: row.text_by("before"),
-    read: program("read"),
-    back: program("back"),
-    clean: program("clean"),
+    read: @json.from_json(json_of(row, "read")),
+    back: @json.from_json(json_of(row, "back")),
+    clean: @json.from_json(json_of(row, "clean")),
     password: row.int_by("password") != 0,
     owner: row.text_by("owner"),
     problem: row.text_by("problem"),
@@ -139,15 +124,14 @@ fn open_undos(tx : @db.Tx, device : String?) -> Array[@journal.Undo] raise {
   tx
   .query(
     "SELECT * FROM undos WHERE state <> 'closed' AND (?1 IS NULL OR device = ?1) ORDER BY id",
-    [text(device)],
+    [@moondb.ToValue::to_value(device)],
   )
   .map(undo_of)
 }
 
 ///|
-/// The undo `id`, which the store holds.
-fn undo_row(tx : @db.Tx, id : Int64) -> @journal.Undo raise {
-  undo_of(tx.query("SELECT * FROM undos WHERE id = ?", [Int64(id)])[0])
+fn undo_row(tx : @db.Tx, id : Int64) -> @journal.Undo? raise {
+  tx.query("SELECT * FROM undos WHERE id = ?", [Int64(id)]).get(0).map(undo_of)
 }
 
 ///|
@@ -160,30 +144,23 @@ fn add_undo(
   before : String,
   owner : String,
 ) -> @journal.Undo raise {
-  let program = (words : Array[String]) => {
-    @moondb.Value::Text(ToJson::to_json(words).stringify())
-  }
   tx.execute(
     "INSERT INTO undos (device, what, state, before, read, back, clean, password, owner, problem, at) VALUES (?, ?, 'halfway', ?, ?, ?, ?, ?, ?, '', ?)",
     [
       Text(device),
       Text(change.what),
       Text(before),
-      program(change.read),
-      program(change.back),
-      program(change.clean),
+      kept(Some(change.read)),
+      kept(Some(change.back)),
+      kept(Some(change.clean)),
       Int(if change.password { 1 } else { 0 }),
       Text(owner),
       Text(now(tx)),
     ],
   )
-  let undo = undo_row(tx, inserted(tx).to_int64())
-  tx.change(
-    kind="undo",
-    id=undo.id.to_string(),
-    from=None,
-    to=Some(ToJson::to_json(undo)),
-  )
+  let id = inserted(tx).to_int64()
+  guard undo_row(tx, id) is Some(undo) else { fail("undo \{id} is not there") }
+  record_change(tx, "undo", undo.id, to=undo)
   undo
 }
 
@@ -197,30 +174,12 @@ fn set_undo(
   owner~ : String,
   problem~ : String,
 ) -> Unit raise {
-  let from = undo_row(tx, id)
+  guard undo_row(tx, id) is Some(from) else { fail("undo \{id} is not there") }
   tx.execute(
     "UPDATE undos SET state = ?, owner = ?, problem = ? WHERE id = ?",
     [Text(@help.Table::code(state)), Text(owner), Text(problem), Int64(id)],
   )
-  tx.change(
-    kind="undo",
-    id=id.to_string(),
-    from=Some(ToJson::to_json(from)),
-    to=Some(ToJson::to_json(undo_row(tx, id))),
-  )
-}
-
-///|
-/// Puts `owner` at work on `undo`, unless it was closed or taken since it
-/// was read: whether it did.
-fn claim_undo(tx : @db.Tx, undo : @journal.Undo, owner : String) -> Bool raise {
-  let now = undo_row(tx, undo.id)
-  if now.state is Closed || now.owner != undo.owner {
-    return false
-  }
-  // Halfway from here on: cut off, it is no longer whole.
-  set_undo(tx, undo.id, Halfway, owner~, problem=now.problem)
-  true
+  record_change(tx, "undo", id, from~, to={ ..from, state, owner, problem, })
 }
 
 ///|
@@ -298,7 +257,7 @@ fn unseen() -> @run.Seen {
 ///|
 /// `value` as its JSON in a column, null for none.
 fn[T : ToJson] kept(value : T?) -> @moondb.Value {
-  text(value.map(value => ToJson::to_json(value).stringify()))
+  @moondb.ToValue::to_value(value.map(v => Json(v).stringify()))
 }
 
 ///|
@@ -351,7 +310,7 @@ fn add_run(
       Text(@help.Table::code(kind)),
       Text(version),
       Text(device),
-      text(far),
+      @moondb.ToValue::to_value(far),
       Text(project),
       Text(now(tx)),
       kept(build),
@@ -360,12 +319,7 @@ fn add_run(
   )
   let id = inserted(tx)
   guard run_row(tx, id) is Some(run) else { fail("run \{id} is not there") }
-  tx.change(
-    kind="run",
-    id=id.to_string(),
-    from=None,
-    to=Some(ToJson::to_json(run)),
-  )
+  record_change(tx, "run", id, to=run)
   run
 }
 
@@ -380,12 +334,7 @@ fn end_run(tx : @db.Tx, run : RunRow, seen : @run.Seen) -> RunRow raise {
     Int(run.id),
   ])
   let ended = { ..run, ended_at: Some(at), end_build: Some(seen), }
-  tx.change(
-    kind="run",
-    id=run.id.to_string(),
-    from=Some(ToJson::to_json(run)),
-    to=Some(ToJson::to_json(ended)),
-  )
+  record_change(tx, "run", run.id, from=run, to=ended)
   ended
 }
 
@@ -402,12 +351,7 @@ fn settle_build(tx : @db.Tx, run : RunRow, seen : @run.Seen) -> RunRow raise {
     Int(run.id),
   ])
   let settled = { ..run, build, }
-  tx.change(
-    kind="run",
-    id=run.id.to_string(),
-    from=Some(ToJson::to_json(run)),
-    to=Some(ToJson::to_json(settled)),
-  )
+  record_change(tx, "run", run.id, from=run, to=settled)
   settled
 }
 
@@ -505,19 +449,14 @@ fn set_result(
       Int(run),
       Text(case_id),
       Text(@help.Table::code(outcome)),
-      text(why),
-      whole(finding),
+      @moondb.ToValue::to_value(why),
+      @moondb.ToValue::to_value(finding),
       Text(row.at),
       kept(Some(build)),
       kept(far_build),
     ],
   )
-  tx.change(
-    kind="result",
-    id="\{run}/\{case_id}",
-    from=from.map(row => ToJson::to_json(row)),
-    to=Some(ToJson::to_json(row)),
-  )
+  record_change(tx, "result", "\{run}/\{case_id}", from?, to=row)
   row
 }
 
@@ -591,18 +530,13 @@ fn add_finding(
 ) -> FindingRow raise {
   tx.execute(
     "INSERT INTO findings (run, state, record, at) VALUES (?, 'open', ?, ?)",
-    [whole(run), Text(ToJson::to_json(record).stringify()), Text(now(tx))],
+    [@moondb.ToValue::to_value(run), kept(Some(record)), Text(now(tx))],
   )
   let id = inserted(tx)
   guard finding_row(tx, id) is Some(row) else {
     fail("finding \{id} is not there")
   }
-  tx.change(
-    kind="finding",
-    id=id.to_string(),
-    from=None,
-    to=Some(ToJson::to_json(row)),
-  )
+  record_change(tx, "finding", id, to=row)
   row
 }
 
@@ -613,18 +547,13 @@ fn set_finding(tx : @db.Tx, from : FindingRow, to : FindingRow) -> Unit raise {
     "UPDATE findings SET state = ?, record = ?, fixed_in = ?, why = ? WHERE id = ?",
     [
       Text(@help.Table::code(to.state)),
-      Text(ToJson::to_json(to.record).stringify()),
-      text(to.fixed_in),
-      text(to.why),
+      kept(Some(to.record)),
+      @moondb.ToValue::to_value(to.fixed_in),
+      @moondb.ToValue::to_value(to.why),
       Int(from.id),
     ],
   )
-  tx.change(
-    kind="finding",
-    id=from.id.to_string(),
-    from=Some(ToJson::to_json(from)),
-    to=Some(ToJson::to_json(to)),
-  )
+  record_change(tx, "finding", from.id, from~, to~)
 }
 
 ///|
@@ -690,19 +619,14 @@ fn add_figures(
     [
       Int(run),
       Text(figures.stringify()),
-      text(line.map(line => line.stringify())),
+      kept(line),
       Text(at),
       kept(Some(build)),
       kept(far_build),
     ],
   )
   let row = { id: inserted(tx), run, figures, line, at, build, far_build, }
-  tx.change(
-    kind="figures",
-    id=row.id.to_string(),
-    from=None,
-    to=Some(ToJson::to_json(row)),
-  )
+  record_change(tx, "figures", row.id, to=row)
   row
 }
 
@@ -768,11 +692,11 @@ fn add_evidence(
   tx.execute(
     "INSERT INTO evidence (run, finding, device, files, status, at, build) VALUES (?, ?, ?, ?, ?, ?, ?)",
     [
-      whole(run),
-      whole(finding),
+      @moondb.ToValue::to_value(run),
+      @moondb.ToValue::to_value(finding),
       Text(device),
-      Text(ToJson::to_json(files).stringify()),
-      text(status),
+      kept(Some(files)),
+      @moondb.ToValue::to_value(status),
       Text(at),
       kept(Some(build)),
     ],
@@ -787,12 +711,7 @@ fn add_evidence(
     at,
     build,
   }
-  tx.change(
-    kind="evidence",
-    id=row.id.to_string(),
-    from=None,
-    to=Some(ToJson::to_json(row)),
-  )
+  record_change(tx, "evidence", row.id, to=row)
   row
 }
 
@@ -808,10 +727,7 @@ fn flow_passed(
     "SELECT build FROM flows_passed WHERE app = ? AND flow = ? AND steps = ? ORDER BY id DESC LIMIT 1",
     [Text(app), Text(flow), Text(steps)],
   )
-  match rows {
-    [row, ..] => Some(@run.Seen::read(@json.parse(row.text_by("build"))))
-    _ => None
-  }
+  rows.get(0).bind(row => seen_of(row, "build"))
 }
 
 ///|
@@ -837,29 +753,20 @@ fn add_flow_passed(
     [Text(app), Text(flow), Text(steps), Text(build.stringify()), Text(at)],
   )
   let id = inserted(tx)
-  tx.change(
-    kind="flow_passed",
-    id=id.to_string(),
-    from=None,
-    to=Some({
-      "id": Json(id),
-      "app": Json(app),
-      "flow": Json(flow),
-      "steps": Json(steps),
-      "build": build,
-      "at": Json(at),
-    }),
-  )
+  let pass : Json = {
+    "id": Json(id),
+    "app": Json(app),
+    "flow": Json(flow),
+    "steps": Json(steps),
+    "build": build,
+    "at": Json(at),
+  }
+  record_change(tx, "flow_passed", id, to=pass)
 }
 
 ///|
 /// Forgets evidence whose files are deleted.
 fn remove_evidence(tx : @db.Tx, row : EvidenceRow) -> Unit raise {
   tx.execute("DELETE FROM evidence WHERE id = ?", [Int(row.id)])
-  tx.change(
-    kind="evidence",
-    id=row.id.to_string(),
-    from=Some(ToJson::to_json(row)),
-    to=None,
-  )
+  record_change(tx, "evidence", row.id, from=row)
 }

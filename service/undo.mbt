@@ -71,7 +71,10 @@ async fn World::claim(
     if open_undos(tx, Some(undo.device)) != prior {
       return false
     }
-    claim_undo(tx, undo, owner)
+    // The whole open list still matches, including this undo's owner.
+    // Mark it halfway before any part of its way back can be interrupted.
+    set_undo(tx, undo.id, Halfway, owner~, problem=undo.problem)
+    true
   }).0
 }
 
@@ -153,10 +156,7 @@ async fn World::undo_one(
   id : Int64,
   dry_run~ : Bool,
 ) -> @core.Answer {
-  let found = self.store.read(tx => {
-    tx.query("SELECT * FROM undos WHERE id = ?", [Int64(id)]).map(undo_of)
-  })
-  guard found is [undo, ..] else {
+  guard self.store.read(tx => undo_row(tx, id)) is Some(undo) else {
     refuse(
       NotThere,
       "there is no undo \{id}",
