@@ -18,10 +18,10 @@
     "wifi-power": "agree"
   },
   "date": "2026-12-26",
-  "digest": "9ff28a3297dc2d71d4304e597dc09bc1d06058a0a7a1d5740b8e3c2ae6832028",
+  "digest": "02d635d69993bd9b11235aaaebf2f210a9441957898bbbaf737522dc6001241c",
   "inputs": {
-    "service/hand.mbt": "380947d65919aa9202c7732f6f101a9dd73689781f5c8a55a0725d2aa49e2245",
-    "tests/contract/mac": "1b5ed6853cf136acee0c57252216687928c48940dd84eced6fe2f8e67ade2a94",
+    "service/hand.mbt": "461d7440937c723df370414bdf13c6f3a8c2603c7e3de469e370b89e35b19c5b",
+    "tests/contract/mac": "c7751830f31f98de1cfb4d084d93693abce1792e7448062cfc909f20787c145a",
     "tests/standins/mac": "27b0c60b047b8d08ff10a2550d2489bd1b803c0f993c9fb61e539ad34e3cbad3",
     "truefit.toml [[standin]]": "04823bf2961ec487fa29ce080d6422257849530ecebe3c98afd1d52701f1785e"
   },
