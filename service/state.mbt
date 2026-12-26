@@ -35,7 +35,7 @@ async fn answer_state(
         errdefer @async.protect_from_cancel(() => world.reopen(device, id))
         let plan = data_plan(device, app)
         let change = move_change(id, plan, what=data_aside(app))
-        world.change_from(device, MoveData, change, agreed~, before => {
+        world.change(device, MoveData, change, agreed~, before => {
           world.move_aside(device, id, plan, before)
         })
       }

@@ -800,7 +800,7 @@ async fn World::close_app(
     back=("open", [..which, move_id]),
     left=true,
   )
-  self.change(device, act, change, agreed~, expected="open\n", () => {
+  self.change(device, act, change, agreed~, expected="open\n", _ => {
     self.by_hand(device, "quit", [id, ..which], what="closing the app")
     |> ignore
   })

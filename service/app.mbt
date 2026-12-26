@@ -45,7 +45,7 @@ async fn answer_app(
         plan,
         what="`\{app.bundle_id}` \{now.version.unwrap_or("")} is removed",
       )
-      world.change_from(device, RemoveApp, change, agreed~, before => {
+      world.change(device, RemoveApp, change, agreed~, before => {
         world.move_aside(device, id, plan, before)
       })
       Written(
@@ -301,7 +301,7 @@ async fn World::install(
       plan,
       what="`\{app.bundle_id}` \{found.version.unwrap_or("")} is installed, in place of \{before.version.unwrap_or("none")}",
     )
-    let now = self.change_from(device, Install, change, async fn(was) {
+    let now = self.change(device, Install, change, async fn(was) {
       self.by_hand(
         device,
         "receive",

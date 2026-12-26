@@ -98,7 +98,7 @@ fn open(world : World) -> Array[@journal.Undo] raise {
 ///|
 async test "each change writes its undo to the store and commits it before it acts" {
   on_a_device((world, spare, dir) => {
-    world.change(spare, Install, thing(dir, false), async fn() {
+    world.change(spare, Install, thing(dir, false), async fn(_) {
       // Another process opens the store: what is not committed is not there.
       let other = @db.open("\{dir}/store.db", migrations=@core.migrations)
       defer other.close()
@@ -118,7 +118,7 @@ async test "an undo closes only when the device was read again and matches" {
   on_a_device((world, spare, dir) => {
     // Its way back does nothing, and says that it went well.
     let change = { ..thing(dir, true), back: ["/usr/bin/true"], }
-    world.change(spare, Install, change, () => write_over(dir))
+    world.change(spare, Install, change, _ => write_over(dir))
     let answer = answer_undo(world, All(device=None, dry_run=false))
     guard answer is Undone(done~, left~) else { fail("no answer") }
     assert_eq((done.length(), left.length()), (0, 1))
@@ -146,13 +146,13 @@ async test "commands that change a device with an undo an ended command left hal
     )
     let acted = Ref(false)
     let (code, fix) = refused_for(async fn() {
-      world.change(spare, Install, thing(dir, false), () => acted.val = true)
+      world.change(spare, Install, thing(dir, false), _ => acted.val = true)
     })
     assert_eq(code, UndoOpen)
     assert_true(fix.contains("roadtest undo one "), msg=fix)
     assert_false(acted.val)
     answer_undo(world, All(device=Some("spare"), dry_run=false)) |> ignore
-    world.change(spare, Install, thing(dir, false), () => acted.val = true)
+    world.change(spare, Install, thing(dir, false), _ => acted.val = true)
     assert_true(acted.val)
   })
 }
@@ -160,14 +160,14 @@ async test "commands that change a device with an undo an ended command left hal
 ///|
 async test "a change left on purpose does not refuse the next one" {
   on_a_device((world, spare, dir) => {
-    world.change(spare, MoveData, thing(dir, true), () => write_over(dir))
+    world.change(spare, MoveData, thing(dir, true), _ => write_over(dir))
     assert_eq(open(world).map(undo => undo.state), [Kept])
     let next = {
       ..thing(dir, true),
       back: ["/bin/sh", "-c", "printf changed > \"$0\"", "\{dir}/thing"],
       clean: [],
     }
-    world.change(spare, Install, next, async fn() {
+    world.change(spare, Install, next, async fn(_) {
       @fs.write_text("\{dir}/thing", "twice", create_mode=TruncateExisting)
     })
     guard answer_undo(world, All(device=None, dry_run=false))
@@ -217,7 +217,7 @@ async test "undos are done last first; one that cannot be done stays open and is
 async test "a copy is deleted only after the original is back and verified" {
   on_a_device((world, spare, dir) => {
     let change = { ..thing(dir, true), back: ["/usr/bin/true"], }
-    world.change(spare, Install, change, () => write_over(dir))
+    world.change(spare, Install, change, _ => write_over(dir))
     answer_undo(world, All(device=None, dry_run=false)) |> ignore
     assert_eq(@fs.read_text("\{dir}/copy"), "as it was")
     @fs.write_text("\{dir}/thing", "as it was", create_mode=TruncateExisting)
@@ -230,7 +230,7 @@ async test "a copy is deleted only after the original is back and verified" {
 async test "a change that fails is put back at once, and says why it failed" {
   on_a_device((world, spare, dir) => {
     let (code, _) = refused_for(async fn() {
-      world.change(spare, Install, thing(dir, true), async fn() {
+      world.change(spare, Install, thing(dir, true), async fn(_) {
         write_over(dir)
         refuse(Unreachable, "gone", "wait")
       })
@@ -270,7 +270,7 @@ async test "every command that acts asks the tier first: nothing is run, read or
         read: ["/usr/bin/touch", "\{dir}/read"],
       }
       let (code, _) = refused_for(async fn() {
-        world.change(device, Disturb(Lock), change, () => write_over(dir))
+        world.change(device, Disturb(Lock), change, _ => write_over(dir))
       })
       assert_eq(code, TierForbids)
     }
@@ -285,7 +285,7 @@ async test "a device that is not registered is refused and never touched" {
   on_a_device((world, spare, dir) => {
     world.store.write(dry_run=false, tx => remove_device(tx, spare)) |> ignore
     let (code, _) = refused_for(async fn() {
-      world.change(spare, Install, thing(dir, true), () => write_over(dir))
+      world.change(spare, Install, thing(dir, true), _ => write_over(dir))
     })
     assert_eq(code, UnknownDevice)
     assert_eq(@fs.read_text("\{dir}/thing"), "as it was")
@@ -409,7 +409,7 @@ async test "a late change is put back even when clean succeeds" {
       ..thing(dir, true),
       clean: ["/bin/sh", "-c", late, "sh", dir],
     }
-    world.change(spare, Disturb(InputMethod), change, () => ())
+    world.change(spare, Disturb(InputMethod), change, _ => ())
     guard answer_undo(world, All(device=None, dry_run=false))
       is Undone(left~, ..) else {
       fail("no answer")
@@ -427,7 +427,7 @@ async test "a second change after clean leaves the undo halfway" {
       ..thing(dir, true),
       clean: ["/bin/sh", "-c", "printf changed > \"$1\"", "sh", "\{dir}/thing"],
     }
-    world.change(spare, Disturb(Lock), change, () => ())
+    world.change(spare, Disturb(Lock), change, _ => ())
     guard answer_undo(world, All(device=None, dry_run=false))
       is Undone(done~, left~) else {
       fail("no answer")

@@ -119,23 +119,9 @@ let undo_limit : Int32 = 600
 /// read, the undo committed, and only then does `body` run. A `body` that
 /// fails is put back at once; so is one whose change is not `left`. Where
 /// that cannot be done the undo stays open and the refusal says so. This is
-/// the only way a command changes a device.
+/// the only way a command changes a device. A move checks the copies
+/// against the very reading passed to its body.
 async fn[T] World::change(
-  self : World,
-  device : @device.Device,
-  act : @device.Act,
-  change : Change,
-  body : async () -> T,
-  agreed~ : Bool = false,
-  expected? : String,
-) -> T {
-  self.change_from(device, act, change, agreed~, expected?, _ => body())
-}
-
-///|
-/// Gives the change the very reading committed to the store. A move can
-/// then verify that the copies still match it before moving anything.
-async fn[T] World::change_from(
   self : World,
   device : @device.Device,
   act : @device.Act,

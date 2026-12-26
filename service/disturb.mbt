@@ -101,7 +101,7 @@ async fn Trouble::make(
     change,
     agreed=self.agreed,
     expected~,
-    async fn() {
+    async fn(_) {
       self.world.by_hand(
         self.device,
         verb.0,
@@ -378,7 +378,7 @@ async fn Trouble::network_off(self : Trouble) -> @core.Answer {
     left=false,
   )
   let expected = things.map(thing => "\{thing} on\n").join("")
-  self.world.change(self.device, Disturb(NetworkOff), change, expected~, async fn() {
+  self.world.change(self.device, Disturb(NetworkOff), change, expected~, _ => {
     self.world.by_hand(
       self.device,
       "net-cut",
@@ -456,7 +456,7 @@ async fn Trouble::sleep(self : Trouble) -> @core.Answer {
     left=false,
   )
   let expected = "\{locked}, wake not set\n"
-  self.world.change(self.device, Disturb(Sleep), change, expected~, async fn() {
+  self.world.change(self.device, Disturb(Sleep), change, expected~, _ => {
     self.world.by_hand(
       self.device,
       "sleep",

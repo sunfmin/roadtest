@@ -79,7 +79,7 @@ async test "a refused secret keystroke does not repeat the driver's code or mess
 ///|
 async test "an old literal password command is withheld without blocking recovery" {
   on_a_device(async fn(world, spare, dir) {
-    world.change(spare, Install, thing(dir, true), () => write_over(dir))
+    world.change(spare, Install, thing(dir, true), _ => write_over(dir))
     world.store.write(dry_run=false, tx => {
       tx.execute("UPDATE devices SET password_command = ? WHERE name = ?", [
         Text("echo\tprivate"),

@@ -352,7 +352,7 @@ async fn Sampler::measure(
         password: false,
         left: false,
       }
-      self.world.change(self.device, Disturb(Kill), change, () => {
+      self.world.change(self.device, Disturb(Kill), change, _ => {
         let opened = @async.now()
         self.world.must(
           self.device,
