@@ -9,11 +9,11 @@
     "the-apps": "agree"
   },
   "date": "2026-12-26",
-  "digest": "159796dce03abed3ceddfd208b81946c11733f976282cc9b2ab5eea0e319d184",
+  "digest": "c61b751d0391c285c28ed776f92fa73ca6f91cf70e79b4601609cfc81fcf8382",
   "inputs": {
     "tests/contract/cua-driver": "f79ea8c04d7d3fef115ff1b439cbed4fe7fe2e627448d9140d52bdbb309f5a5c",
-    "tests/standins/cua-driver.sh": "b379de716229cb5b3a31ea7b7c00bd19d411cb8af86eda21b5eb8383f72e1609",
-    "tests/standins/cua-driver/main.mbt": "d07ebe4393d45d07ac8f7f1fb4e269736fcb0c6cea9e1ea80556fafcc0cb2f81",
+    "tests/standins/cua-driver.sh": "2611e6571067871229bd5faa24afa0f467ebe5a7d472cf3ef1be5419ba8b4e4c",
+    "tests/standins/cua-driver/main.mbt": "2d9863bd7971a143397f0ba50c1ae534a51ebe6e9e585139730140564def07a6",
     "truefit.toml [[standin]]": "99317d124d5ee49c642ddceb8e4cfb3b9e7e09c4c8b99557480fecd750ec6783"
   },
   "target": null,
